@@ -10,6 +10,7 @@
 #include <QDateTime>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
+#include <QDBusServiceWatcher>
 #include <QIcon>
 #include <QMenu>
 #include <QSystemTrayIcon>
@@ -30,7 +31,51 @@ TrayController::TrayController(StorageManager *storage, SettingsManager *setting
     m_menu->setSeparatorsCollapsible(false);
     connect(m_menu, &QMenu::aboutToShow, this, &TrayController::rebuildMenu);
 
+    m_statusNotifierWatcher = new QDBusServiceWatcher(
+        QStringLiteral("org.kde.StatusNotifierWatcher"), QDBusConnection::sessionBus(),
+        QDBusServiceWatcher::WatchForOwnerChange, this);
+    connect(m_statusNotifierWatcher, &QDBusServiceWatcher::serviceOwnerChanged, this,
+            [this](const QString &, const QString &, const QString &newOwner) {
+                if (newOwner.isEmpty() && m_sni) {
+                    delete m_sni;
+                    m_sni = nullptr;
+                }
+                setupTrayIntegration();
+            });
+    setupTrayIntegration();
+
+    // TrayMode is live: re-evaluate visibility on every settings change, and
+    // refresh tooltip/icon on every capture — no restart, no menu rebuild
+    // storm (the menu itself stays lazily built on aboutToShow).
+    if (m_settings)
+        connect(m_settings, &SettingsManager::changed, this, &TrayController::applyVisibility);
+    if (m_storage) {
+        connect(m_storage, &StorageManager::entryAdded, this,
+                &TrayController::refreshTooltipAndIcon);
+        connect(m_storage, &StorageManager::entryTouched, this,
+                &TrayController::refreshTooltipAndIcon);
+        connect(m_storage, &StorageManager::entriesRemoved, this,
+                &TrayController::refreshTooltipAndIcon);
+        connect(m_storage, &StorageManager::storageReset, this,
+                &TrayController::refreshTooltipAndIcon);
+        connect(m_storage, &StorageManager::entryAdded, this, &TrayController::applyVisibility);
+        connect(m_storage, &StorageManager::entriesRemoved, this, &TrayController::applyVisibility);
+        connect(m_storage, &StorageManager::storageReset, this, &TrayController::applyVisibility);
+    }
+    refreshTooltipAndIcon();
+    applyVisibility();
+}
+
+void TrayController::setupTrayIntegration()
+{
     if (statusNotifierHostAvailable()) {
+        if (m_fallbackIcon) {
+            delete m_fallbackIcon;
+            m_fallbackIcon = nullptr;
+        }
+        if (m_sni)
+            return;
+
         m_sni = new KStatusNotifierItem(QStringLiteral("egoboard"), this);
         m_sni->setTitle(QStringLiteral("Egoboard"));
         m_appIcon = QIcon::fromTheme(QStringLiteral("egoboard"),
@@ -62,7 +107,17 @@ TrayController::TrayController(StorageManager *storage, SettingsManager *setting
                     // Wheel up walks back in history, like Klipper.
                     emit wheelSteps(delta > 0 ? 1 : -1);
                 });
-    } else if (QSystemTrayIcon::isSystemTrayAvailable()) {
+    } else {
+        if (m_sni) {
+            delete m_sni;
+            m_sni = nullptr;
+        }
+        if (m_fallbackIcon || !QSystemTrayIcon::isSystemTrayAvailable()) {
+            if (!m_fallbackIcon)
+                qWarning("egoboard: no system tray available");
+            return;
+        }
+
         m_appIcon = QIcon::fromTheme(QStringLiteral("egoboard"),
                                      QIcon(QStringLiteral(":/icons/egoboard.svg")));
         m_pausedIcon = QIcon::fromTheme(QStringLiteral("media-playback-paused"), m_appIcon);
@@ -77,28 +132,8 @@ TrayController::TrayController(StorageManager *storage, SettingsManager *setting
                     else if (reason == QSystemTrayIcon::MiddleClick)
                         runClickAction(true);
                 });
-    } else {
-        qWarning("egoboard: no system tray available");
     }
 
-    // TrayMode is live: re-evaluate visibility on every settings change, and
-    // refresh tooltip/icon on every capture — no restart, no menu rebuild
-    // storm (the menu itself stays lazily built on aboutToShow).
-    if (m_settings)
-        connect(m_settings, &SettingsManager::changed, this, &TrayController::applyVisibility);
-    if (m_storage) {
-        connect(m_storage, &StorageManager::entryAdded, this,
-                &TrayController::refreshTooltipAndIcon);
-        connect(m_storage, &StorageManager::entryTouched, this,
-                &TrayController::refreshTooltipAndIcon);
-        connect(m_storage, &StorageManager::entriesRemoved, this,
-                &TrayController::refreshTooltipAndIcon);
-        connect(m_storage, &StorageManager::storageReset, this,
-                &TrayController::refreshTooltipAndIcon);
-        connect(m_storage, &StorageManager::entryAdded, this, &TrayController::applyVisibility);
-        connect(m_storage, &StorageManager::entriesRemoved, this, &TrayController::applyVisibility);
-        connect(m_storage, &StorageManager::storageReset, this, &TrayController::applyVisibility);
-    }
     refreshTooltipAndIcon();
     applyVisibility();
 }

@@ -7,6 +7,7 @@
 
 class KStatusNotifierItem;
 class QAction;
+class QDBusServiceWatcher;
 class QMenu;
 class QSystemTrayIcon;
 class SettingsManager;
@@ -20,7 +21,8 @@ class StorageManager;
 // settings change and capture without a restart; paused and capture states
 // refresh the tooltip and icon. What the primary and secondary clicks do, and
 // whether the wheel walks the recent entries, comes from the settings (read
-// on each event, so a change needs no reload).
+// on each event, so a change needs no reload). StatusNotifierWatcher owner
+// changes are observed so late startup and Plasma restarts restore the icon.
 class TrayController : public QObject {
     Q_OBJECT
 public:
@@ -43,6 +45,7 @@ signals:
     void wheelSteps(int steps);
 
 private:
+    void setupTrayIntegration();
     void rebuildMenu();
     // Re-evaluates TrayMode against the history count; touches the SNI
     // status / fallback visibility only when the outcome changed.
@@ -54,6 +57,7 @@ private:
 
     StorageManager *m_storage = nullptr;
     SettingsManager *m_settings = nullptr;
+    QDBusServiceWatcher *m_statusNotifierWatcher = nullptr;
     KStatusNotifierItem *m_sni = nullptr;
     QSystemTrayIcon *m_fallbackIcon = nullptr;
     QMenu *m_menu = nullptr;
