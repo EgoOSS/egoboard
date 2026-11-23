@@ -16,6 +16,7 @@ private slots:
     void expandSnippet();
     void validatesWritesAndEmitsChanges();
     void preservesUnknownPlaceholders();
+    void cleanupTestCase();
 
 private:
     QTemporaryDir m_dir;
@@ -30,6 +31,14 @@ void TestSnippets::init()
     const QString path = m_dir.filePath(QStringLiteral("snip-%1.db").arg(QRandomGenerator::global()->generate64()));
     m_storage = new StorageManager(path);
     m_mgr = new SnippetManager(m_storage->database());
+}
+
+void TestSnippets::cleanupTestCase()
+{
+    delete m_mgr;
+    m_mgr = nullptr;
+    delete m_storage; // final fixture; without this LSAN flags it at exit
+    m_storage = nullptr;
 }
 
 void TestSnippets::createAndFetch()

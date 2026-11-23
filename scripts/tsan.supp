@@ -1,0 +1,56 @@
+# Egoboard TSan suppressions (P4-9) — third-party runtime noise only.
+#
+# Qt 6, GLib and libdbus are not TSan-instrumented on this host. Their internal
+# synchronization (futex-based QMutex/QWaitCondition, queued-signal and
+# QThreadPool task handoff, QDBus worker dispatch, GLib main-context eventfd
+# wakeups) is invisible to ThreadSanitizer, so properly ordered handoffs
+# delivered by those runtimes are reported as races: typically the task/event
+# allocation on one thread against its use on another, or a wait against the
+# destruction of the wait primitive after the waiter returned.
+#
+# Every entry below suppresses only reports whose racing access instruction
+# lives inside the named third-party library (called_from_lib) or whose stacks
+# run through the named framework task plumbing (race:). An unsynchronized
+# access in egoboard code keeps failing the run. Known blind spot: a race on
+# egoboard state executed inside QtConcurrent::run() functors (used by the
+# tst_uidesign thread-handoff stress) or a wrong-thread Qt GUI call would be
+# suppressed with the framework noise; the ASan/UBSan pass and the per-module
+# concurrency design (atomic m_cancel, snapshotted OCR settings, per-run
+# connection names, QPointer queued handoffs) remain the backstop.
+
+# --- Qt runtime handoffs (uninstrumented locks) ---
+called_from_lib:*libQt6Core*
+called_from_lib:*libQt6Gui*
+called_from_lib:*libQt6Widgets*
+called_from_lib:*libQt6DBus*
+called_from_lib:*libQt6Test*
+
+# --- GLib/libdbus wakeup and dispatch protocols (racy by design) ---
+called_from_lib:*libglib-2.0*
+called_from_lib:*libdbus-1*
+
+# --- Qt callable/queued-event handoff: TSan flags the allocation and
+# capture-copy of an invokeMethod/queued-signal callable against its
+# execution on the receiver thread, and a slot object's destruction against
+# an in-flight queued call. The ordering edge is Qt's event-queue lock and
+# slot-object refcount, both in uninstrumented Qt. Blind spot: a genuine
+# race on egoboard state from inside a Qt-invoked callback matches these
+# frames too; direct cross-thread member access (the classic unsynchronised
+# flag/counter bug) has pure egoboard frames and still fails. ---
+race:QtPrivate::*
+race:QtConcurrent::*
+
+# --- QTest watchdog teardown: a std::condition_variable on the test main
+# stack is destroyed while the framework watchdog thread is still in wait.
+# egoboard owns no std::condition_variable (grep-proven), so this pattern
+# cannot mask egoboard state. ---
+race:std::condition_variable*
+mutex:std::condition_variable*
+
+# --- Qt runtime threads are process-lifetime (QThreadPool workers, the QDBus
+# dispatch thread, the QTest watchdog) and are reaped at static teardown
+# after TSan's exit check. ---
+thread:QThread::start
+thread:QtTest Watchdog
+thread:QDBusConnection
+thread:Thread (pooled)

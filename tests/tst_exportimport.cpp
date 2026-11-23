@@ -87,6 +87,7 @@ private slots:
     void copyQCancelRollsBack();
     void copyQRefusesEncryptedAndCorrupt();
     void copyQTenThousandEntriesWithinBudget();
+    void cleanupTestCase();
 
 private:
     void seed(StorageManager *storage, BookmarkManager *bookmarks);
@@ -120,6 +121,18 @@ void TestExportImport::init()
     m_bookmarks = new BookmarkManager(m_storage->database(), this);
     m_snippets = new SnippetManager(m_storage->database(), this);
     m_io = new ExportImportManager(m_storage, m_bookmarks, m_snippets, this);
+}
+
+void TestExportImport::cleanupTestCase()
+{
+    delete m_io;
+    delete m_bookmarks;
+    delete m_snippets;
+    delete m_storage; // final fixture; without this LSAN flags it at exit
+    m_io = nullptr;
+    m_bookmarks = nullptr;
+    m_snippets = nullptr;
+    m_storage = nullptr;
 }
 
 void TestExportImport::seed(StorageManager *storage, BookmarkManager *bookmarks)

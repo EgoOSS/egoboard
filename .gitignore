@@ -1,5 +1,8 @@
 # CMake build directory
 build/
+# Sanitizer analysis build dirs (EGOBOARD_SANITIZE; never the default build)
+build-asan/
+build-tsan/
 
 # CMake generated files
 CMakeCache.txt

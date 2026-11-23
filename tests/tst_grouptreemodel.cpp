@@ -36,6 +36,7 @@ private slots:
     void dropEntryCountDecodesIds();
     void decorationRoleStaysHeadlessSafe();
     void orphanedGroupsStayVisibleAsRepairRows();
+    void cleanupTestCase();
 
 private:
     QTemporaryDir m_dir;
@@ -51,6 +52,14 @@ void TestGroupTreeModel::init()
         QStringLiteral("groups-%1.db").arg(QRandomGenerator::global()->generate64()));
     m_storage = new StorageManager(path);
     m_bookmarks = new BookmarkManager(m_storage->database(), this);
+}
+
+void TestGroupTreeModel::cleanupTestCase()
+{
+    delete m_bookmarks; // managers release their handle copies before storage
+    m_bookmarks = nullptr;
+    delete m_storage; // final fixture; without this LSAN flags it at exit
+    m_storage = nullptr;
 }
 
 void TestGroupTreeModel::emptyTree()

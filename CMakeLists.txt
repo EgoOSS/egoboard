@@ -10,6 +10,42 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
+# --- Sanitizer / static-analysis build wiring ---------------------------------
+# Analysis builds live in separate dirs so the release build stays clean:
+#   cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+#         -DEGOBOARD_SANITIZE=address,undefined
+#   cmake -S . -B build-tsan -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+#         -DEGOBOARD_SANITIZE=thread
+set(EGOBOARD_SANITIZE "" CACHE STRING
+    "Sanitizer instrumentation ('address,undefined' or 'thread'); separate analysis build dirs only")
+if(EGOBOARD_SANITIZE)
+    get_filename_component(_egoboard_binary_dir "${CMAKE_CURRENT_BINARY_DIR}" ABSOLUTE)
+    get_filename_component(_egoboard_default_build_dir "${CMAKE_CURRENT_SOURCE_DIR}/build" ABSOLUTE)
+    if(_egoboard_binary_dir STREQUAL _egoboard_default_build_dir)
+        message(FATAL_ERROR
+            "EGOBOARD_SANITIZE is set but this is the default build dir; "
+            "configure a separate analysis dir (build-asan / build-tsan)")
+    endif()
+    add_compile_options(-fsanitize=${EGOBOARD_SANITIZE} -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=${EGOBOARD_SANITIZE})
+    # UBSan findings must fail the run instead of printing and continuing.
+    if(EGOBOARD_SANITIZE MATCHES "undefined")
+        add_compile_options(-fno-sanitize-recover=undefined)
+    endif()
+endif()
+
+# Opt-in clang-tidy preset (.clang-tidy, report-only): off by default so the
+# normal build stays fast.
+option(EGOBOARD_ENABLE_CLANG_TIDY "Run clang-tidy during compilation (report-only)" OFF)
+if(EGOBOARD_ENABLE_CLANG_TIDY)
+    find_program(EGOBOARD_CLANG_TIDY_EXE NAMES clang-tidy)
+    if(EGOBOARD_CLANG_TIDY_EXE)
+        set(CMAKE_CXX_CLANG_TIDY "${EGOBOARD_CLANG_TIDY_EXE}")
+    else()
+        message(WARNING "EGOBOARD_ENABLE_CLANG_TIDY is ON but clang-tidy was not found")
+    endif()
+endif()
+
 # Human-facing release label. CMake's project VERSION remains numeric for
 # package tooling; the app and generated artifacts use this full label.
 set(EGOBOARD_VERSION "0.2")
@@ -314,7 +350,7 @@ endif()
 # --- Warnings + hardening --------------------------------------------------------
 
 foreach(target egoboard_core egoboard)
-    target_compile_options(${target} PRIVATE -Wall -Wextra -Werror=format-security
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror=format-security
         -fstack-protector-strong -D_FORTIFY_SOURCE=3)
 endforeach()
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

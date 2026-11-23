@@ -27,6 +27,7 @@ private slots:
     void danglingAssignmentRejectedWithoutForeignKeys();
     void duplicateAssignmentEmitsNoSignals();
     void nestedDeleteInsideOuterTransaction();
+    void cleanupTestCase();
 
 private:
     QTemporaryDir m_dir;
@@ -41,6 +42,14 @@ void TestBookmarks::init()
     m_storage = new StorageManager(m_dir.filePath(QStringLiteral("history-%1.db").arg(
         QRandomGenerator::global()->generate64())));
     m_bookmarks = new BookmarkManager(m_storage->database(), this);
+}
+
+void TestBookmarks::cleanupTestCase()
+{
+    delete m_bookmarks; // managers release their handle copies before storage
+    m_bookmarks = nullptr;
+    delete m_storage; // final fixture; without this LSAN flags it at exit
+    m_storage = nullptr;
 }
 
 void TestBookmarks::crudAndNesting()

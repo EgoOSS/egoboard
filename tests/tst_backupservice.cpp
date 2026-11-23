@@ -8,6 +8,7 @@
 #include "StorageManager.h"
 
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -62,6 +63,9 @@ void TestBackupService::serviceBacksUpOffThreadAndPrunes()
     settings.setBackupsEnabled(true);
     settings.setBackupFolder(dir.filePath(QStringLiteral("backups")));
     settings.setBackupKeep(1);
+    // Hermetic intent, spelled out: a stale lastBackupMs from an earlier slot
+    // (shared KConfig) must not suppress the automatic first backup below.
+    settings.setLastBackupMs(0);
 
     BackupService service(dbPath, &settings);
     QSignalSpy spy(&service, &BackupService::finished);
@@ -110,6 +114,11 @@ void TestBackupService::serviceRestoresBackupOverwrite()
     settings.setBackupsEnabled(true);
     settings.setBackupFolder(dir.filePath(QStringLiteral("backups")));
     settings.setBackupKeep(5);
+    // Hermetic: suppress the automatic first backup (start() below would race
+    // the explicit runNow() for the same m_running slot when lastBackupMs is 0,
+    // which is what made this slot pass only after earlier slots had written
+    // lastBackupMs into the shared config).
+    settings.setLastBackupMs(QDateTime::currentMSecsSinceEpoch());
 
     BackupService service(dbPath, &settings);
     QSignalSpy backupSpy(&service, &BackupService::finished);

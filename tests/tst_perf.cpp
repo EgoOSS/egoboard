@@ -38,6 +38,7 @@ private slots:
     void benchFetchPageRecents();
     void benchFetchPageSearch();
     void benchSoftDeleteAndRestoreRoundTrip();
+    void cleanupTestCase();
 
 private:
     void populate(const QString &prefix, int count, qint64 *lastId = nullptr);
@@ -52,6 +53,12 @@ void TestPerf::init()
     const QString path = m_dir.filePath(
         QStringLiteral("perf-%1.db").arg(QRandomGenerator::global()->generate64()));
     m_storage = new StorageManager(path);
+}
+
+void TestPerf::cleanupTestCase()
+{
+    delete m_storage; // final fixture; without this LSAN flags it at exit
+    m_storage = nullptr;
 }
 
 namespace {

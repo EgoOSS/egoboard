@@ -1,0 +1,46 @@
+# Egoboard clang-tidy preset — report-only (WarningsAsErrors is empty).
+# Enforces AGENT.md naming: PascalCase types/namespaces, camelBack
+# functions/methods/variables/params, m_ member prefix, k constant prefix.
+# The no-get-prefix rule has no stock check — it stays a grep/review rule
+# (Wayland C symbols such as get_data_device must not be flagged).
+---
+WarningsAsErrors: ''
+Checks: >
+  -*,
+  readability-identifier-naming,
+  bugprone-*,
+  misc-*,
+  performance-*,
+  modernize-use-nullptr,
+  modernize-use-override
+CheckOptions:
+  - key: readability-identifier-naming.ClassCase
+    value: CamelCase
+  - key: readability-identifier-naming.StructCase
+    value: CamelCase
+  - key: readability-identifier-naming.EnumCase
+    value: CamelCase
+  - key: readability-identifier-naming.EnumConstantCase
+    value: CamelCase
+  - key: readability-identifier-naming.NamespaceCase
+    value: CamelCase
+  - key: readability-identifier-naming.FunctionCase
+    value: camelBack
+  - key: readability-identifier-naming.MethodCase
+    value: camelBack
+  - key: readability-identifier-naming.VariableCase
+    value: camelBack
+  - key: readability-identifier-naming.ParameterCase
+    value: camelBack
+  - key: readability-identifier-naming.PrivateMemberPrefix
+    value: m_
+  - key: readability-identifier-naming.PrivateMemberCase
+    value: camelBack
+  - key: readability-identifier-naming.GlobalConstantPrefix
+    value: k
+  - key: readability-identifier-naming.ConstexprVariablePrefix
+    value: k
+  - key: readability-identifier-naming.GlobalConstantCase
+    value: CamelCase
+  - key: readability-identifier-naming.ConstexprVariableCase
+    value: CamelCase

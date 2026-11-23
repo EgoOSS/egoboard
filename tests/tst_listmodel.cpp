@@ -28,6 +28,7 @@ private slots:
     void initialPageLoadedSignalReportsEmptiness();
     void incrementalSignalsPatchTheWindow();
     void accessibleRolesDescribeEntry();
+    void cleanupTestCase();
 
 private:
     ClipboardRecord makeRecord(const QByteArray &hash, const QString &text, qint64 timestamp);
@@ -41,6 +42,12 @@ void TestListModel::init()
     const QString path = m_dir.filePath(
         QStringLiteral("model-%1.db").arg(QRandomGenerator::global()->generate64()));
     m_storage = new StorageManager(path);
+}
+
+void TestListModel::cleanupTestCase()
+{
+    delete m_storage; // final fixture; without this LSAN flags it at exit
+    m_storage = nullptr;
 }
 
 ClipboardRecord TestListModel::makeRecord(const QByteArray &hash, const QString &text,

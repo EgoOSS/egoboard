@@ -296,8 +296,12 @@ void TimelineStrip::setFocusedBar(int index)
     m_focusedBar = index;
     update();
     if (QAccessibleInterface *iface = QAccessible::queryAccessibleInterface(this)) {
-        if (QAccessibleInterface *bar = iface->child(index))
-            QAccessible::updateAccessibility(new QAccessibleEvent(bar, QAccessible::Focus));
+        if (QAccessibleInterface *bar = iface->child(index)) {
+            // The caller owns the event (same pattern as UiHelpers/DashboardDialog);
+            // heap-allocating it here leaked one event per focus move.
+            QAccessibleEvent focusEvent(bar, QAccessible::Focus);
+            QAccessible::updateAccessibility(&focusEvent);
+        }
     }
 }
 

@@ -55,6 +55,7 @@ private slots:
     void legacyDatabaseGainsTrashTables();
     void dedupKeepsBlobWhenPayloadMissing();
     void freshInsertCarriesOcrText();
+    void cleanupTestCase();
 
 private:
     ClipboardRecord makeRecord(const QByteArray &hash, const QString &text, qint64 timestamp);
@@ -71,6 +72,12 @@ void TestStorage::init()
     const QString path = m_dir.filePath(
         QStringLiteral("history-%1.db").arg(QRandomGenerator::global()->generate64()));
     m_storage = new StorageManager(path);
+}
+
+void TestStorage::cleanupTestCase()
+{
+    delete m_storage; // final fixture; without this LSAN flags it at exit
+    m_storage = nullptr;
 }
 
 ClipboardRecord TestStorage::makeRecord(const QByteArray &hash, const QString &text,

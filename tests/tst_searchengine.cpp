@@ -38,6 +38,7 @@ private slots:
     void parsesBooleanOperators();
     void appliesOrAndNotEndToEnd();
     void parsesAndAppliesRegex();
+    void cleanupTestCase();
 
 private:
     QTemporaryDir m_dir;
@@ -50,6 +51,12 @@ void TestSearchEngine::init()
     const QString path = m_dir.filePath(
         QStringLiteral("search-%1.db").arg(QRandomGenerator::global()->generate64()));
     m_storage = new StorageManager(path);
+}
+
+void TestSearchEngine::cleanupTestCase()
+{
+    delete m_storage; // final fixture; without this LSAN flags it at exit
+    m_storage = nullptr;
 }
 
 void TestSearchEngine::buildFtsQueryEmptyAndWhitespace()
