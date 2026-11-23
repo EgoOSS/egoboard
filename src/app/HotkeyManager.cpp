@@ -4,6 +4,7 @@
 #include <KGlobalAccel>
 
 #include <QAction>
+#include <QCoreApplication>
 
 #include <algorithm>
 
@@ -39,6 +40,22 @@ QList<QKeySequence> HotkeyManager::reservedSequences()
         }
     }
     return reserved;
+}
+
+QString HotkeyManager::registrationProblem(const QString &name, const QKeySequence &requested,
+                                           const QKeySequence &effective)
+{
+    if (requested.isEmpty() || !effective.isEmpty())
+        return {};
+    // The read-back cannot tell a refusal (key grabbed by another application)
+    // apart from an earlier unbind, so the wording covers both and points at
+    // the fix.
+    return QCoreApplication::translate(
+               "HotkeyManager",
+               "\"%1\": the global shortcut %2 is not active — it was refused (likely "
+               "already in use by another application) or unbound earlier. Pick a "
+               "shortcut on this page to fix it.")
+        .arg(name, requested.toString(QKeySequence::NativeText));
 }
 
 QVector<HotkeyManager::SnippetBinding>

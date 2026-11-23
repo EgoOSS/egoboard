@@ -2139,8 +2139,63 @@ QWidget *SettingsDialog::buildHotkeysPage()
         pauseKey->setKeySequence(HotkeyManager::defaultPauseShortcut().value(0));
     });
     hotkeyForm->addRow(QString(), resetKeys);
+    // Global-shortcut problems (a requested key that is not active — refused
+    // or unbound) are reported here instead of silently leaving a dead
+    // hotkey, same pattern as the snippet-shortcut problems.
+    m_hotkeyProblems = new QLabel(hotkeyBox);
+    m_hotkeyProblems->setWordWrap(true);
+    m_hotkeyProblems->setTextFormat(Qt::RichText);
+    m_hotkeyProblems->setStyleSheet(UiHelpers::warningStyle());
+    m_hotkeyProblems->setVisible(false);
+    hotkeyForm->addRow(QString(), m_hotkeyProblems);
     auto *hotkeyHint = makeHint(tr("Shortcuts are registered with KWin via KGlobalAccel. They work even when Egoboard is hidden. The palette (Ctrl+K) is local to the window and needs no registration."), hotkeyBox);
     hotkeyForm->addRow(QString(), hotkeyHint);
+
+    // Re-checked after every edit and reset: the widget holds what was
+    // requested, KGlobalAccel what is actually active. When a widget is empty
+    // the registered default counts as the request, so a shortcut that never
+    // came up is still reported.
+    const auto refreshHotkeyProblems = [this, toggleKey, quickKey, deleteKey, pauseKey] {
+        const struct Row {
+            QString name;
+            QKeySequence requested;
+            QKeySequence fallback;
+            QAction *action;
+        } rows[] = {
+            {tr("Show/hide history window"), toggleKey->keySequence(),
+             HotkeyManager::defaultToggleShortcut().value(0), m_ctx.hotkeys()->toggleAction()},
+            {tr("Quick paste menu"), quickKey->keySequence(),
+             HotkeyManager::defaultQuickPasteShortcut().value(0), m_ctx.hotkeys()->quickPasteAction()},
+            {tr("Delete last entry"), deleteKey->keySequence(),
+             HotkeyManager::defaultDeleteLastShortcut().value(0), m_ctx.hotkeys()->deleteLastAction()},
+            {tr("Pause/resume capture"), pauseKey->keySequence(),
+             HotkeyManager::defaultPauseShortcut().value(0), m_ctx.hotkeys()->pauseAction()},
+        };
+        QStringList problems;
+        for (const Row &row : rows) {
+            const QKeySequence requested =
+                row.requested.isEmpty() ? row.fallback : row.requested;
+            const QString problem = HotkeyManager::registrationProblem(
+                row.name, requested,
+                KGlobalAccel::self()->shortcut(row.action).value(0));
+            if (!problem.isEmpty())
+                problems << problem;
+        }
+        if (!m_hotkeyProblems)
+            return;
+        m_hotkeyProblems->setVisible(!problems.isEmpty());
+        m_hotkeyProblems->setText(problems.isEmpty()
+                                     ? QString()
+                                     : tr("<b>Global shortcut problems:</b><br>%1")
+                                           .arg(problems.join(QStringLiteral("<br>"))));
+    };
+    for (KKeySequenceWidget *key : {toggleKey, quickKey, deleteKey, pauseKey}) {
+        connect(key, &KKeySequenceWidget::keySequenceChanged, this,
+                [refreshHotkeyProblems](const QKeySequence &) { refreshHotkeyProblems(); });
+    }
+    connect(resetKeys, &QPushButton::clicked, this,
+            [refreshHotkeyProblems] { refreshHotkeyProblems(); });
+    refreshHotkeyProblems();
     hotkeyLayout->addWidget(hotkeyBox);
     hotkeyLayout->addStretch(1);
     return makeScrollable(hotkeyPage); // scrolls like every other page

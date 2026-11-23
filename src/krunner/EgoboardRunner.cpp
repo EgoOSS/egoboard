@@ -12,11 +12,14 @@
 #endif
 
 #include <QDBusConnection>
+#include <QDBusError>
 #include <QDBusMessage>
-#include <QDBusReply>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QIcon>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QTimer>
 
 #include <memory>
 
@@ -25,6 +28,12 @@ K_PLUGIN_CLASS_WITH_JSON(EgoboardRunner, "egoboardrunner.json")
 namespace {
 constexpr int kMaxMatches = 8;
 constexpr int kServerPreviewChars = 200; // legacy Search() rows
+// One lookup per keystroke must give up quickly: a hung Egoboard stops
+// feeding matches instead of holding the query open forever.
+constexpr int kQueryTimeoutMs = 5000;
+constexpr auto kService = "org.egoboard.Egoboard";
+constexpr auto kPath = "/org/egoboard/Egoboard";
+constexpr auto kIface = "org.egoboard.Egoboard";
 }
 
 EgoboardRunner::EgoboardRunner(QObject *parent, const KPluginMetaData &metaData)
@@ -33,16 +42,6 @@ EgoboardRunner::EgoboardRunner(QObject *parent, const KPluginMetaData &metaData)
     addSyntax(KRunner::RunnerSyntax(QStringLiteral("eb :q:"), QStringLiteral("Search Egoboard clipboard history")));
     setTriggerWords({QStringLiteral("eb ")});
     setMinLetterCount(1);
-}
-
-QDBusInterface *EgoboardRunner::iface()
-{
-    // Freed by the caller's std::unique_ptr; a fresh proxy per call keeps the
-    // runner usable when Egoboard is (re)started while KRunner stays alive.
-    return new QDBusInterface(QStringLiteral("org.egoboard.Egoboard"),
-                              QStringLiteral("/org/egoboard/Egoboard"),
-                              QStringLiteral("org.egoboard.Egoboard"),
-                              QDBusConnection::sessionBus());
 }
 
 QString EgoboardRunner::iconForType(const QString &typeId)
@@ -117,43 +116,99 @@ void EgoboardRunner::match(KRunner::RunnerContext &context)
     if (!query.startsWith(QStringLiteral("eb "), Qt::CaseInsensitive))
         return;
     const QString needle = query.mid(3).trimmed();
+    // KRunner calls match() on a transient worker thread where timers and
+    // D-Bus watchers cannot live safely; queue the lookup to this object's
+    // thread. The context copy shares the live query, so matches added when
+    // the reply arrives land on it — and are dropped once KRunner moves on.
+    QMetaObject::invokeMethod(
+        this, [this, needle, context] { startSearch(needle, context); },
+        Qt::QueuedConnection);
+}
 
-    std::unique_ptr<QDBusInterface> proxy(iface());
-    if (!proxy->isValid()) {
-        KRunner::QueryMatch m(this);
-        m.setText(i18n("Start Egoboard"));
-        m.setSubtext(i18n("Egoboard is not running"));
-        m.setIconName(QStringLiteral("edit-paste"));
-        m.setData(QStringLiteral("__launch__"));
-        context.addMatch(m);
-        return;
-    }
+void EgoboardRunner::startSearch(const QString &needle,
+                                 const KRunner::RunnerContext &context)
+{
+    auto state = std::make_shared<QueryState>(context);
+    auto *timer = new QTimer(this);
+    timer->setSingleShot(true);
+    connect(timer, &QTimer::timeout, this, [state, timer] {
+        state->abandoned = true; // stop waiting: no stale matches after this
+        timer->deleteLater();
+    });
+    timer->start(kQueryTimeoutMs);
+    callSearchDetailed(needle, state);
+}
 
-    // Detailed rows carry type/app/pinned, but an older running instance only
-    // knows Search(); fall back so the runner keeps working after an upgrade
-    // that has not restarted the application yet.
-    QStringList rows;
-    const QDBusReply<QStringList> detailedReply =
-        proxy->call(QStringLiteral("SearchDetailed"), needle, kMaxMatches);
-    if (detailedReply.isValid()) {
-        rows = detailedReply.value();
-    } else {
-        const QDBusReply<QStringList> legacyReply =
-            proxy->call(QStringLiteral("Search"), needle, kMaxMatches);
-        if (!legacyReply.isValid())
-            return;
-        for (const QString &row : legacyReply.value()) {
-            const int tab = row.indexOf(QLatin1Char('\t'));
-            if (tab < 0)
-                continue;
-            EntryRow entry; // id + preview only; the rest stays unknown
-            entry.id = row.left(tab).toLongLong();
-            entry.preview = row.mid(tab + 1).left(kServerPreviewChars);
-            if (entry.isValid())
-                rows.append(entry.encode());
-        }
-    }
+void EgoboardRunner::callSearchDetailed(const QString &needle,
+                                        std::shared_ptr<QueryState> state)
+{
+    QDBusMessage msg = QDBusMessage::createMethodCall(
+        QString::fromLatin1(kService), QString::fromLatin1(kPath),
+        QString::fromLatin1(kIface), QStringLiteral("SearchDetailed"));
+    msg.setArguments({needle, kMaxMatches});
+    auto *watcher =
+        new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(msg), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this, watcher, needle, state](QDBusPendingCall *call) {
+                watcher->deleteLater();
+                if (state->abandoned)
+                    return;
+                const QDBusPendingReply<QStringList> reply = *call;
+                if (reply.isError()) {
+                    if (reply.error().type() == QDBusError::ServiceUnknown) {
+                        addLaunchMatch(state->context);
+                        return;
+                    }
+                    // An older running instance only knows Search(); fall
+                    // back so the runner keeps working after an upgrade that
+                    // has not restarted the application yet.
+                    callSearchLegacy(needle, state);
+                    return;
+                }
+                addRows(reply.value(), needle, state->context);
+            });
+}
 
+void EgoboardRunner::callSearchLegacy(const QString &needle,
+                                      std::shared_ptr<QueryState> state)
+{
+    QDBusMessage msg = QDBusMessage::createMethodCall(
+        QString::fromLatin1(kService), QString::fromLatin1(kPath),
+        QString::fromLatin1(kIface), QStringLiteral("Search"));
+    msg.setArguments({needle, kMaxMatches});
+    auto *watcher =
+        new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(msg), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this, watcher, needle, state](QDBusPendingCall *call) {
+                watcher->deleteLater();
+                if (state->abandoned)
+                    return;
+                const QDBusPendingReply<QStringList> reply = *call;
+                if (reply.isError()) {
+                    if (reply.error().type() == QDBusError::ServiceUnknown)
+                        addLaunchMatch(state->context);
+                    return;
+                }
+                QStringList rows;
+                for (const QString &row : reply.value()) {
+                    const int tab = row.indexOf(QLatin1Char('\t'));
+                    if (tab < 0)
+                        continue;
+                    EntryRow entry; // id + preview only; the rest stays unknown
+                    entry.id = row.left(tab).toLongLong();
+                    entry.preview = row.mid(tab + 1).left(kServerPreviewChars);
+                    if (entry.isValid())
+                        rows.append(entry.encode());
+                }
+                addRows(rows, needle, state->context);
+            });
+}
+
+void EgoboardRunner::addRows(const QStringList &rows, const QString &needle,
+                             KRunner::RunnerContext &context)
+{
+    if (!context.isValid())
+        return; // the query moved on while Egoboard was answering
     int shown = 0;
     for (const QString &row : rows) {
         const EntryRow entry = EntryRow::decode(row);
@@ -200,6 +255,18 @@ void EgoboardRunner::match(KRunner::RunnerContext &context)
     }
 }
 
+void EgoboardRunner::addLaunchMatch(KRunner::RunnerContext &context)
+{
+    if (!context.isValid())
+        return;
+    KRunner::QueryMatch m(this);
+    m.setText(i18n("Start Egoboard"));
+    m.setSubtext(i18n("Egoboard is not running"));
+    m.setIconName(QStringLiteral("edit-paste"));
+    m.setData(QStringLiteral("__launch__"));
+    context.addMatch(m);
+}
+
 void EgoboardRunner::run(const KRunner::RunnerContext &context, const KRunner::QueryMatch &match)
 {
     Q_UNUSED(context)
@@ -230,17 +297,19 @@ void EgoboardRunner::run(const KRunner::RunnerContext &context, const KRunner::Q
     if (!ok)
         return;
 
-    std::unique_ptr<QDBusInterface> proxy(iface());
-    if (!proxy->isValid())
-        return;
     // The selected action (KRunner passes its id back); the plain Enter match
     // pastes, which is also the fallback for an id we do not know.
     const RunnerActions::Kind kind = RunnerActions::kindForId(match.selectedAction().id());
     const QString method = RunnerActions::dbusMethod(kind);
+    QDBusMessage msg = QDBusMessage::createMethodCall(
+        QString::fromLatin1(kService), QString::fromLatin1(kPath),
+        QString::fromLatin1(kIface), method);
     if (method == QLatin1String("Pin"))
-        proxy->call(method, id, RunnerActions::pinnedFlag(kind));
+        msg.setArguments({QVariant::fromValue(id), RunnerActions::pinnedFlag(kind)});
     else
-        proxy->call(method, id);
+        msg.setArguments({QVariant::fromValue(id)});
+    // Fire-and-forget: activation must not block KRunner's thread either.
+    QDBusConnection::sessionBus().asyncCall(msg);
 }
 
 #include "EgoboardRunner.moc"

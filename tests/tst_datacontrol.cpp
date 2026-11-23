@@ -14,6 +14,7 @@ private slots:
     void suppressNoCrash();
     void protocolStateIsSafeBeforeStart();
     void repeatedLifecycleCallsRemainInactiveOffscreen();
+    void seatRetriesAreBounded();
 };
 
 void TestDataControl::platformNameNotEmpty()
@@ -99,6 +100,15 @@ void TestDataControl::repeatedLifecycleCallsRemainInactiveOffscreen()
     helper.stop();
     helper.stop();
     QVERIFY(!helper.isActive());
+}
+
+void TestDataControl::seatRetriesAreBounded()
+{
+    // The wl_seat retry loop must give up instead of polling forever when a
+    // compositor never publishes a seat (500 ms apart; see the helper).
+    const int limit = WlrDataControlHelper::seatRetryLimit();
+    QVERIFY(limit > 0);
+    QVERIFY(limit <= 120);
 }
 
 QTEST_MAIN(TestDataControl)

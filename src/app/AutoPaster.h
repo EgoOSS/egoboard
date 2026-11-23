@@ -33,11 +33,19 @@ public:
     static bool canSimulateKeys();
 
 signals:
+    // A paste keystroke was actually delivered (XTest, xdotool, or portal
+    // keysyms) — emitted only for real injection, never for the fallback.
     void pasted(qint64 id);
+    // The notification fallback ran instead: the payload is on the clipboard
+    // and the user was asked to press Ctrl+V themselves.
+    void manualPasteRequested(qint64 id);
     void failed(const QString &reason);
 
 private:
-    void simulateCtrlV();
+    // Delivers Ctrl+V through the first usable method and shows the manual
+    // notification when none injects; returns true only when a keystroke
+    // was actually delivered.
+    bool simulateCtrlV();
     bool xtestPaste();
     bool xdotoolPaste();
 

@@ -246,6 +246,9 @@ private:
     QLabel *m_scriptStatus = nullptr;
     QListWidget *m_scriptList = nullptr;
 
+    // Hotkeys page: refused/missing global-shortcut registrations
+    QLabel *m_hotkeyProblems = nullptr;
+
     // Platform & diagnostics
     QLabel *m_platformStatus = nullptr;
     QLabel *m_dataControlStatus = nullptr;

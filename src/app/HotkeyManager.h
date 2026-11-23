@@ -47,6 +47,16 @@ public:
         QString problem;       // user-facing reason, empty when usable
     };
 
+    // Pure, same problem-string pattern as SnippetBinding.problem: `requested`
+    // is the shortcut handed to KGlobalAccel, `effective` what it actually
+    // kept. A kept shortcut is success even when it is a user customization
+    // (Autoloading keeps the stored sequence over the default); the problem
+    // case is a requested shortcut that is not active — the registration was
+    // refused (typically already grabbed by another application) or it had
+    // been unbound earlier.
+    static QString registrationProblem(const QString &name, const QKeySequence &requested,
+                                       const QKeySequence &effective);
+
     // Resolves stored snippet shortcuts into bindable key sequences: entries
     // without a shortcut are left out, unreachable/invalid ones and the
     // reserved sequences are rejected, and of two snippets sharing a sequence

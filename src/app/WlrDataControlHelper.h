@@ -31,6 +31,9 @@ public:
     static bool isWayland();
     static QString platformName();
     static bool isSupported();
+    // The wl_seat retry loop is bounded (500 ms apart) so a compositor that
+    // never publishes a seat cannot keep the helper polling forever.
+    static int seatRetryLimit();
 
     bool isActive() const;
     int protocolVersion() const;
@@ -59,6 +62,13 @@ private:
     void onExtOfferMime(void *offerId, const QString &mime);
     void handleSelection(void *offerId, bool primary);
     void handleExtSelection(void *offerId, bool primary);
+    // Shared first half of both selection handlers (kept in one place so the
+    // wlr and ext paths cannot drift apart): paused/suppress guards, capture
+    // type flags, the disabled-type pre-filter, mime ordering and the async
+    // fetch. `receive` issues one receive() call against the protocol's
+    // offer object.
+    void dispatchSelection(const QStringList &mimes,
+                           const std::function<void(const QString &, int)> &receive);
     // Async mime fetch: pipes are created + receive() is issued on the GUI
     // thread (Wayland objects are not thread-safe), then the blocking
     // poll/read loop runs on a worker thread. The completion rebuilds the
@@ -78,6 +88,9 @@ private:
     void tryCreateExtDevice();
     void destroyDevice();
     void destroyExtDevice();
+    // One bounded retry counter per protocol (see seatRetryLimit()).
+    int m_wlrSeatAttempts = 0;
+    int m_extSeatAttempts = 0;
 
     struct OfferState {
         void *id = nullptr;

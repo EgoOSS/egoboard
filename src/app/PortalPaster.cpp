@@ -7,6 +7,7 @@
 #include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDBusServiceWatcher>
 #include <QUuid>
 
 namespace {
@@ -31,7 +32,18 @@ PortalPaster::PortalPaster(QObject *parent)
     : QObject(parent)
 {
     m_guard.setSingleShot(true);
-    connect(&m_guard, &QTimer::timeout, this, &PortalPaster::failAttempt);
+    connect(&m_guard, &QTimer::timeout, this,
+            [this] { failAttempt(Failure::Timeout); });
+    // A portal restart kills every session handle it issued and brings the
+    // service back under a new owner; watch that so a wanted session heals
+    // itself instead of silently staying down until the next toggle.
+    m_serviceWatcher = new QDBusServiceWatcher(
+        portalServiceName(), QDBusConnection::sessionBus(),
+        QDBusServiceWatcher::WatchForOwnerChange, this);
+    connect(m_serviceWatcher, &QDBusServiceWatcher::serviceOwnerChanged, this,
+            [this](const QString &, const QString &, const QString &newOwner) {
+                onPortalServiceChanged(!newOwner.isEmpty());
+            });
 }
 
 QString PortalPaster::portalServiceName()
@@ -64,8 +76,44 @@ PortalPaster::Method PortalPaster::pasteMethod(bool isWayland, bool portalReady)
     return portalReady ? Method::Portal : Method::Notification;
 }
 
+PortalPaster::Method PortalPaster::pasteMethodForPlatform(const QString &platformName,
+                                                          bool portalReady)
+{
+    if (platformName == QLatin1String("wayland"))
+        return pasteMethod(true, portalReady);
+    if (platformName == QLatin1String("xcb"))
+        return pasteMethod(false, portalReady);
+    return Method::Notification; // offscreen & friends: no key injection here
+}
+
+QString PortalPaster::reToggleHint(Failure failure)
+{
+    switch (failure) {
+    case Failure::Denied:
+        return tr("Permission for portal paste was denied or dismissed. Pastes fall "
+                  "back to the manual Ctrl+V notification. Toggle the portal paste "
+                  "setting off and on to ask again.");
+    case Failure::Timeout:
+        return tr("Plasma did not answer the portal paste request in time. Pastes "
+                  "fall back to the manual Ctrl+V notification. Toggle the portal "
+                  "paste setting off and on to try again.");
+    case Failure::PortalError:
+        break;
+    }
+    return tr("The desktop portal stopped answering (it may have restarted). Pastes "
+              "fall back to the manual Ctrl+V notification meanwhile. Toggle the "
+              "portal paste setting off and on to try again.");
+}
+
+bool PortalPaster::shouldReestablish(bool wanted, bool attemptInFlight, bool hasSession,
+                                     bool servicePresent)
+{
+    return wanted && servicePresent && !attemptInFlight && !hasSession;
+}
+
 void PortalPaster::ensureSession()
 {
+    m_wanted = true; // intent survives portal restarts (see onPortalServiceChanged)
     if (hasSession() || m_step != Step::Idle)
         return; // live, or an attempt already in flight
     if (!isAvailable()) {
@@ -92,6 +140,7 @@ void PortalPaster::ensureSession()
 
 void PortalPaster::closeSession()
 {
+    m_wanted = false; // opt-out stops any automatic re-establish as well
     m_guard.stop();
     m_step = Step::Idle;
     if (!m_requestPath.isEmpty()) {
@@ -130,7 +179,16 @@ bool PortalPaster::paste()
     return true;
 }
 
-void PortalPaster::failAttempt()
+void PortalPaster::failAttempt(Failure failure)
+{
+    endAttempt();
+    emit sessionChanged(false);
+    // Never silent: the hint tells the user what happened and that toggling
+    // the portal paste setting off and on retries the consent flow.
+    emit attemptFailed(reToggleHint(failure));
+}
+
+void PortalPaster::endAttempt()
 {
     m_guard.stop();
     m_step = Step::Idle;
@@ -140,17 +198,32 @@ void PortalPaster::failAttempt()
             QStringLiteral("Response"), this, SLOT(onPortalResponse(uint, QVariantMap)));
         m_requestPath.clear();
     }
-    if (!m_sessionPath.isEmpty())
-        m_sessionPath.clear();
+    m_sessionPath.clear();
     delete m_portal;
     m_portal = nullptr;
-    emit sessionChanged(false);
+}
+
+void PortalPaster::onPortalServiceChanged(bool present)
+{
+    if (!present) {
+        // The portal went away (restart or crash): any session handle died
+        // with it. Teardown without a failure hint — the return below heals it.
+        if (m_step != Step::Idle || hasSession()) {
+            const bool hadSession = hasSession();
+            endAttempt();
+            if (hadSession)
+                emit sessionChanged(false);
+        }
+        return;
+    }
+    if (shouldReestablish(m_wanted, m_step != Step::Idle, hasSession(), present))
+        ensureSession();
 }
 
 void PortalPaster::callRemoteDesktop(const QString &method, const QVariantList &args)
 {
     if (!m_portal) {
-        failAttempt();
+        failAttempt(Failure::PortalError);
         return;
     }
     QDBusMessage call = QDBusMessage::createMethodCall(
@@ -164,7 +237,7 @@ void PortalPaster::callRemoteDesktop(const QString &method, const QVariantList &
                 watcher->deleteLater();
                 const QDBusPendingReply<QDBusObjectPath> reply = *call;
                 if (reply.isError() || !reply.isValid()) {
-                    failAttempt();
+                    failAttempt(Failure::PortalError);
                     return;
                 }
                 // The method result is the request path; the outcome arrives
@@ -186,13 +259,13 @@ void PortalPaster::onPortalResponse(uint response, const QVariantMap &results)
         QStringLiteral("Response"), this, SLOT(onPortalResponse(uint, QVariantMap)));
     m_requestPath.clear();
     if (response != 0) { // denied or dismissed: fall back, never retry alone
-        failAttempt();
+        failAttempt(Failure::Denied);
         return;
     }
     if (m_step == Step::Creating) {
         const QString session = results.value(QStringLiteral("session_handle")).toString();
         if (session.isEmpty()) {
-            failAttempt();
+            failAttempt(Failure::PortalError);
             return;
         }
         m_sessionPath = session;

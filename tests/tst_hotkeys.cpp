@@ -16,6 +16,9 @@ private slots:
     void keepsFirstOfDuplicateShortcuts();
     void rejectsReservedSequences();
     void reservedSequencesCoverTheAppHotkeys();
+    void registrationProblemSilentWhenKept();
+    void registrationProblemAcceptsUserCustomizedShortcut();
+    void registrationProblemReportsMissingRequestedShortcut();
 
 private:
     static Snippet snippet(qint64 id, const QString &name, const QString &shortcut);
@@ -146,6 +149,41 @@ void TestHotkeys::rejectsReservedSequences()
     // which is what makes the check a separate concern from parsing.
     const auto unreserved = HotkeyManager::resolveSnippetShortcuts(snippets, {});
     QVERIFY(problems(unreserved).isEmpty());
+}
+
+void TestHotkeys::registrationProblemSilentWhenKept()
+{
+    const QKeySequence metaV(QStringLiteral("Meta+V"));
+    QCOMPARE(HotkeyManager::registrationProblem(QStringLiteral("Quick paste"), metaV, metaV),
+             QString());
+    // Nothing requested → nothing to complain about.
+    QCOMPARE(HotkeyManager::registrationProblem(QStringLiteral("Quick paste"), QKeySequence(),
+                                                QKeySequence()),
+             QString());
+}
+
+void TestHotkeys::registrationProblemAcceptsUserCustomizedShortcut()
+{
+    // KGlobalAccel Autoloading keeps the user's stored sequence over the
+    // default: a kept-but-different shortcut is success, not a conflict.
+    const QString problem = HotkeyManager::registrationProblem(
+        QStringLiteral("Quick paste"), QKeySequence(QStringLiteral("Meta+V")),
+        QKeySequence(QStringLiteral("Meta+Alt+V")));
+    QCOMPARE(problem, QString());
+}
+
+void TestHotkeys::registrationProblemReportsMissingRequestedShortcut()
+{
+    // A requested key that never became active (registration refused —
+    // typically grabbed by another application — or unbound earlier) is
+    // reported with the name and the key that is missing.
+    const QString problem = HotkeyManager::registrationProblem(
+        QStringLiteral("Quick paste"), QKeySequence(QStringLiteral("Meta+V")),
+        QKeySequence());
+    QVERIFY(!problem.isEmpty());
+    QVERIFY(problem.contains(QStringLiteral("Quick paste")));
+    QVERIFY(problem.contains(
+        QKeySequence(QStringLiteral("Meta+V")).toString(QKeySequence::NativeText)));
 }
 
 void TestHotkeys::reservedSequencesCoverTheAppHotkeys()

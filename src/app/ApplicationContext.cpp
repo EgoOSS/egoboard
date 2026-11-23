@@ -331,6 +331,13 @@ void ApplicationContext::start()
         KNotification::event(QStringLiteral("pasteFailed"), QObject::tr("Paste failed"), reason,
                              QStringLiteral("dialog-warning"), KNotification::CloseOnTimeout);
     });
+    // A denied or timed-out portal consent attempt is never silent either:
+    // the hint says what happened and how to retry (re-toggle the setting).
+    connect(m_portal, &PortalPaster::attemptFailed, this, [](const QString &hint) {
+        KNotification::event(QStringLiteral("portalPasteFailed"),
+                             QObject::tr("Portal paste unavailable"), hint,
+                             QStringLiteral("dialog-warning"), KNotification::CloseOnTimeout);
+    });
 
     // Auto-expire rules: apply at startup + every 15 min + after capture bursts.
     connect(m_watcher, &ClipboardWatcher::captured, m_expire,

@@ -119,37 +119,39 @@ void AutoPaster::paste(const ClipboardRecord &record, QWidget *windowToHide)
         windowToHide->hide();
 
     QTimer::singleShot(kFocusReturnDelayMs, this, [this, id = record.id] {
-        simulateCtrlV();
-        emit pasted(id);
+        if (simulateCtrlV())
+            emit pasted(id);
+        else
+            emit manualPasteRequested(id);
     });
 }
 
-void AutoPaster::simulateCtrlV()
+bool AutoPaster::simulateCtrlV()
 {
-    const bool isX11 = QGuiApplication::platformName() == QLatin1String("xcb");
+    const bool portalReady = QGuiApplication::platformName() != QLatin1String("xcb")
+        && m_settings && m_settings->portalPasteEnabled()
+        && m_portal && m_portal->hasSession();
     // Opt-in Wayland portal: only through a live consented session; anything
     // else (flag off, no portal, session down) keeps the notification below.
-    const bool portalReady = !isX11 && m_settings && m_settings->portalPasteEnabled()
-        && m_portal && m_portal->hasSession();
-    if (PortalPaster::pasteMethod(isX11, portalReady) == PortalPaster::Method::Portal
-        && m_portal->paste())
-        return;
-    if (!isX11) {
-        KNotification::event(
-            QStringLiteral("pasteReady"),
-            QObject::tr("Ready to paste"),
-            QObject::tr("Copied to clipboard — press Ctrl+V to paste it."),
-            QStringLiteral("edit-paste"),
-            KNotification::CloseOnTimeout);
-        return;
-    }
-
+    // The platform name goes in directly — passing a negated flag here once
+    // kept the portal path unreachable on Wayland.
+    switch (PortalPaster::pasteMethodForPlatform(QGuiApplication::platformName(),
+                                                 portalReady)) {
+    case PortalPaster::Method::Portal:
+        if (m_portal && m_portal->paste())
+            return true;
+        break;
+    case PortalPaster::Method::XTest:
 #ifdef EGOBOARD_HAVE_XTEST
-    if (xtestPaste())
-        return;
+        if (xtestPaste())
+            return true;
 #endif
-    if (xdotoolPaste())
-        return;
+        if (xdotoolPaste())
+            return true;
+        break;
+    case PortalPaster::Method::Notification:
+        break;
+    }
 
     KNotification::event(
         QStringLiteral("pasteReady"),
@@ -157,6 +159,7 @@ void AutoPaster::simulateCtrlV()
         QObject::tr("Copied to clipboard — press Ctrl+V to paste it."),
         QStringLiteral("edit-paste"),
         KNotification::CloseOnTimeout);
+    return false;
 }
 
 bool AutoPaster::xtestPaste()

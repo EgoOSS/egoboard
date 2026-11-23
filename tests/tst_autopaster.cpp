@@ -26,6 +26,10 @@ private slots:
     void copiesValidImagePayload();
     void rejectsMissingAndInvalidImagePayloads();
     void portalMethodDecisionMatrix();
+    void platformPasteMethodMatrix();
+    void pasteSignalsSeparateInjectionFromManualFallback();
+    void portalFailureHintsTellHowToRetry();
+    void portalReestablishDecisionMatrix();
     void portalCtrlVPlanPressesKeysyms();
     void portalAbsentFailsFastWithoutSession();
 };
@@ -136,6 +140,82 @@ void TestAutoPaster::portalMethodDecisionMatrix()
     QCOMPARE(PortalPaster::pasteMethod(false, true), Method::XTest);
     QCOMPARE(PortalPaster::pasteMethod(true, false), Method::Notification);
     QCOMPARE(PortalPaster::pasteMethod(true, true), Method::Portal);
+}
+
+void TestAutoPaster::platformPasteMethodMatrix()
+{
+    // The platform-name entry point pins the real call path: Wayland uses the
+    // portal only when opted in AND its session is live, X11 tries key
+    // injection first, and other platforms (offscreen tests) have no
+    // injection path. A flipped isX11/isWayland argument once made the portal
+    // path unreachable on Wayland — this matrix is its guard.
+    using Method = PortalPaster::Method;
+    QCOMPARE(PortalPaster::pasteMethodForPlatform(QStringLiteral("wayland"), true),
+             Method::Portal);
+    QCOMPARE(PortalPaster::pasteMethodForPlatform(QStringLiteral("wayland"), false),
+             Method::Notification);
+    QCOMPARE(PortalPaster::pasteMethodForPlatform(QStringLiteral("xcb"), true), Method::XTest);
+    QCOMPARE(PortalPaster::pasteMethodForPlatform(QStringLiteral("xcb"), false), Method::XTest);
+    QCOMPARE(PortalPaster::pasteMethodForPlatform(QStringLiteral("offscreen"), true),
+             Method::Notification);
+    QCOMPARE(PortalPaster::pasteMethodForPlatform(QStringLiteral("offscreen"), false),
+             Method::Notification);
+}
+
+void TestAutoPaster::pasteSignalsSeparateInjectionFromManualFallback()
+{
+    if (QGuiApplication::platformName() == QLatin1String("xcb"))
+        QSKIP("X11 would inject real keystrokes");
+    AutoPaster paster(nullptr);
+    ClipboardRecord record;
+    record.id = 7;
+    record.type = ContentType::Text;
+    record.textData = QStringLiteral("paste outcome");
+    record.hash = QByteArrayLiteral("paste-outcome");
+
+    QSignalSpy pastedSpy(&paster, &AutoPaster::pasted);
+    QSignalSpy manualSpy(&paster, &AutoPaster::manualPasteRequested);
+
+    // Copy alone never claims a paste happened.
+    QVERIFY(paster.copyToClipboard(record));
+    QTest::qWait(250);
+    QCOMPARE(pastedSpy.count(), 0);
+    QCOMPARE(manualSpy.count(), 0);
+
+    // No injection path on this platform: the notification fallback runs and
+    // reports itself — pasted() is reserved for real keystrokes (portal
+    // keysyms, XTest, xdotool).
+    paster.paste(record);
+    QTest::qWait(500);
+    QCOMPARE(pastedSpy.count(), 0);
+    QCOMPARE(manualSpy.count(), 1);
+    QCOMPARE(manualSpy.first().first().toLongLong(), qint64(7));
+}
+
+void TestAutoPaster::portalFailureHintsTellHowToRetry()
+{
+    // Denied/timeout are surfaced as re-toggle hints — never silently.
+    const QString denied = PortalPaster::reToggleHint(PortalPaster::Failure::Denied);
+    const QString timeout = PortalPaster::reToggleHint(PortalPaster::Failure::Timeout);
+    const QString portalError = PortalPaster::reToggleHint(PortalPaster::Failure::PortalError);
+    for (const QString &hint : {denied, timeout, portalError}) {
+        QVERIFY(!hint.isEmpty());
+        QVERIFY(hint.contains(QStringLiteral("Toggle the portal paste setting")));
+        QVERIFY(hint.contains(QStringLiteral("notification"))); // fallback stays
+    }
+    QVERIFY(denied != timeout);
+    QVERIFY(timeout != portalError);
+}
+
+void TestAutoPaster::portalReestablishDecisionMatrix()
+{
+    // Auto re-establish after a portal restart: only when the caller still
+    // wants a session, no attempt/session is in place, and the service is back.
+    QVERIFY(!PortalPaster::shouldReestablish(false, false, false, true)); // opted out
+    QVERIFY(!PortalPaster::shouldReestablish(true, true, false, true));   // attempt in flight
+    QVERIFY(!PortalPaster::shouldReestablish(true, false, true, true));   // already live
+    QVERIFY(!PortalPaster::shouldReestablish(true, false, false, false)); // portal absent
+    QVERIFY(PortalPaster::shouldReestablish(true, false, false, true));   // portal returned
 }
 
 void TestAutoPaster::portalCtrlVPlanPressesKeysyms()

@@ -36,6 +36,11 @@ constexpr qint64 kSuppressMs = 2000;
 constexpr qint64 kMaxOfferBytes = 5 * 1024 * 1024;
 constexpr qint64 kReadBudgetMs = 1200; // total mime-read budget per selection
 constexpr qint64 kMaxImagePixels = 16 * 1024 * 1024;
+// wl_seat may not exist yet when the manager becomes active (the seat
+// registry entry races us); retry on a timer, but bounded — a compositor
+// that never publishes a seat must not keep the helper polling forever.
+constexpr int kSeatRetryIntervalMs = 500;
+constexpr int kSeatRetryLimit = 24; // ≈12 s of retries before giving up
 
 // Decompression guard: pipe bytes are capped, but the decoded bitmap can be
 // orders of magnitude larger (decompression bomb). Drop oversized images
@@ -383,6 +388,7 @@ WlrDataControlHelper::~WlrDataControlHelper() { stop(); }
 bool WlrDataControlHelper::isWayland() { return QGuiApplication::platformName() == QLatin1String("wayland"); }
 QString WlrDataControlHelper::platformName() { return QGuiApplication::platformName(); }
 bool WlrDataControlHelper::isSupported() { return isWayland(); }
+int WlrDataControlHelper::seatRetryLimit() { return kSeatRetryLimit; }
 
 bool WlrDataControlHelper::isActive() const
 {
@@ -452,12 +458,14 @@ void WlrDataControlHelper::suppressOwnSets() { m_suppressUntilMs = QDateTime::cu
 
 void WlrDataControlHelper::onManagerActiveChanged() {
     if (!m_manager || !m_manager->isActive()) { destroyDevice(); emit activeChanged(isActive()); return; }
+    m_wlrSeatAttempts = 0; // a fresh registry gets a fresh retry budget
     tryCreateDevice();
     emit activeChanged(isActive());
 }
 
 void WlrDataControlHelper::onExtManagerActiveChanged() {
     if (!m_extManager || !m_extManager->isActive()) { destroyExtDevice(); emit activeChanged(isActive()); return; }
+    m_extSeatAttempts = 0;
     tryCreateExtDevice();
     emit activeChanged(isActive());
 }
@@ -474,7 +482,16 @@ void WlrDataControlHelper::tryCreateDevice() {
     if (m_device) return;
     if (!m_manager || !m_manager->isActive()) return;
     struct wl_seat *seat = waylandSeat();
-    if (!seat) { qDebug() << "WlrDataControlHelper: no wl_seat yet, retry"; QTimer::singleShot(500, this, &WlrDataControlHelper::tryCreateDevice); return; }
+    if (!seat) {
+        if (++m_wlrSeatAttempts >= kSeatRetryLimit) {
+            qWarning() << "WlrDataControlHelper: no wl_seat after" << kSeatRetryLimit
+                       << "tries, giving up (wlr; diagnostics will say inactive)";
+            return;
+        }
+        qDebug() << "WlrDataControlHelper: no wl_seat yet, retry";
+        QTimer::singleShot(kSeatRetryIntervalMs, this, &WlrDataControlHelper::tryCreateDevice);
+        return;
+    }
     struct ::zwlr_data_control_device_v1 *devRaw = m_manager->get_data_device(seat);
     if (!devRaw) { qWarning() << "WlrDataControlHelper: wlr get_data_device failed"; return; }
     m_device = new Device(this, devRaw);
@@ -485,7 +502,16 @@ void WlrDataControlHelper::tryCreateExtDevice() {
     if (m_extDevice) return;
     if (!m_extManager || !m_extManager->isActive()) return;
     struct wl_seat *seat = waylandSeat();
-    if (!seat) { qDebug() << "WlrDataControlHelper: no wl_seat yet, retry (ext)"; QTimer::singleShot(500, this, &WlrDataControlHelper::tryCreateExtDevice); return; }
+    if (!seat) {
+        if (++m_extSeatAttempts >= kSeatRetryLimit) {
+            qWarning() << "WlrDataControlHelper: no wl_seat after" << kSeatRetryLimit
+                       << "tries, giving up (ext; diagnostics will say inactive)";
+            return;
+        }
+        qDebug() << "WlrDataControlHelper: no wl_seat yet, retry (ext)";
+        QTimer::singleShot(kSeatRetryIntervalMs, this, &WlrDataControlHelper::tryCreateExtDevice);
+        return;
+    }
     struct ::ext_data_control_device_v1 *devRaw = m_extManager->get_data_device(seat);
     if (!devRaw) { qWarning() << "WlrDataControlHelper: ext get_data_device failed"; return; }
     m_extDevice = new ExtDevice(this, devRaw);
@@ -820,15 +846,37 @@ void WlrDataControlHelper::buildMimeFromBlobs(const QHash<QString, QByteArray> &
 void WlrDataControlHelper::handleSelection(void *offerId, bool primary) {
     Q_UNUSED(primary)
     if (!offerId) return;
-    if (m_paused) return; // capture paused (manual or session locked)
-    if (QDateTime::currentMSecsSinceEpoch() < m_suppressUntilMs) return;
-
     auto it = m_offers.find(offerId);
-    QStringList mimes = (it != m_offers.end()) ? it->mimes : QStringList{};
+    const QStringList mimes = (it != m_offers.end()) ? it->mimes : QStringList{};
     auto offerIt = m_offerObjects.find(offerId);
     if (offerIt == m_offerObjects.end()) return;
     Offer *offerWrap = offerIt.value();
     if (!offerWrap) return;
+    dispatchSelection(mimes, [offerWrap](const QString &mime, int writeFd) {
+        offerWrap->receive(mime, writeFd);
+    });
+}
+
+void WlrDataControlHelper::handleExtSelection(void *offerId, bool primary) {
+    Q_UNUSED(primary)
+    if (!offerId) return;
+    auto it = m_extOffers.find(offerId);
+    const QStringList mimes = (it != m_extOffers.end()) ? it->mimes : QStringList{};
+    auto offerIt = m_extOfferObjects.find(offerId);
+    if (offerIt == m_extOfferObjects.end()) return;
+    ExtOffer *offerWrap = offerIt.value();
+    if (!offerWrap) return;
+    dispatchSelection(mimes, [offerWrap](const QString &mime, int writeFd) {
+        offerWrap->receive(mime, writeFd);
+    });
+}
+
+void WlrDataControlHelper::dispatchSelection(
+    const QStringList &mimes,
+    const std::function<void(const QString &, int)> &receive)
+{
+    if (m_paused) return; // capture paused (manual or session locked)
+    if (QDateTime::currentMSecsSinceEpoch() < m_suppressUntilMs) return;
 
     auto *native = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>();
     struct wl_display *display = native ? native->display() : nullptr;
@@ -874,69 +922,7 @@ void WlrDataControlHelper::handleSelection(void *offerId, bool primary) {
     // loop runs on a worker thread, so a slow-loris source cannot freeze
     // the UI for the whole read budget.
     fetchMimesAsync(candidates, mimes, cap, wantFiles, wantImage, wantText, wantRich,
-                    [offerWrap](const QString &mime, int writeFd) {
-                        offerWrap->receive(mime, writeFd);
-                    });
-    wl_display_flush(display);
-}
-
-void WlrDataControlHelper::handleExtSelection(void *offerId, bool primary) {
-    Q_UNUSED(primary)
-    if (!offerId) return;
-    if (m_paused) return; // capture paused (manual or session locked)
-    if (QDateTime::currentMSecsSinceEpoch() < m_suppressUntilMs) return;
-
-    auto it = m_extOffers.find(offerId);
-    QStringList mimes = (it != m_extOffers.end()) ? it->mimes : QStringList{};
-    auto offerIt = m_extOfferObjects.find(offerId);
-    if (offerIt == m_extOfferObjects.end()) return;
-    ExtOffer *offerWrap = offerIt.value();
-    if (!offerWrap) return;
-
-    auto *native = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>();
-    struct wl_display *display = native ? native->display() : nullptr;
-    if (!display) return;
-
-    const qint64 maxBytes = m_settings ? m_settings->maxItemBytes() : kMaxOfferBytes;
-    const qint64 cap = (maxBytes > 0) ? qMin(maxBytes, kMaxOfferBytes) : kMaxOfferBytes;
-
-    // Snapshot type flags on the GUI thread: SettingsManager is only ever
-    // touched here, never on the reader worker.
-    const bool wantFiles = !m_settings || m_settings->captureTypeEnabled(ContentType::Files);
-    const bool wantImage = !m_settings || m_settings->captureTypeEnabled(ContentType::Image);
-    const bool wantText = !m_settings || m_settings->captureTypeEnabled(ContentType::Text);
-    const bool wantRich =
-        !m_settings || m_settings->captureTypeEnabled(ContentType::RichText);
-    if (!mimes.isEmpty()) {
-        ContentType primaryType = ContentType::Text;
-        const auto advertises = [&mimes](const char *mime) {
-            for (const QString &m : mimes)
-                if (m == QLatin1String(mime))
-                    return true;
-            return false;
-        };
-        if (advertises("image/png") || advertises("image/jpeg"))
-            primaryType = ContentType::Image;
-        else if (advertises("text/uri-list"))
-            primaryType = ContentType::Files;
-        else if (advertises("text/html"))
-            primaryType = ContentType::RichText;
-        const bool primaryEnabled = !m_settings || m_settings->captureTypeEnabled(primaryType);
-        if (!primaryEnabled)
-            return;
-    }
-
-    const QStringList candidates =
-        orderedMimeCandidates(wantFiles, wantImage, wantText, wantRich, mimes);
-    if (candidates.isEmpty())
-        return;
-    // Pipes + receive() run here on the GUI thread; the blocking poll/read
-    // loop runs on a worker thread, so a slow-loris source cannot freeze
-    // the UI for the whole read budget.
-    fetchMimesAsync(candidates, mimes, cap, wantFiles, wantImage, wantText, wantRich,
-                    [offerWrap](const QString &mime, int writeFd) {
-                        offerWrap->receive(mime, writeFd);
-                    });
+                    receive);
     wl_display_flush(display);
 }
 
