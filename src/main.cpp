@@ -78,9 +78,42 @@ int runCrashReportMode(const QString &targetDir, const QString &reportFile, bool
             << QStringLiteral("Write to %1 failed: %2.\n").arg(path, file.errorString());
         return 1;
     }
+    file.close();
+    // The bundle is redacted, but it still lists apps and session details:
+    // keep it owner-only instead of the umask's typical 0644 in /tmp.
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
     out << QStringLiteral("Report written to %1.\n").arg(path);
     out << CrashReport::renderSummary(data);
     return 0;
+}
+
+// Scratch database directory for --smoke/--bench. The path is fixed under
+// the temp dir so repeated runs are idempotent, which means an attacker on a
+// shared system could pre-create it: as a symlink (removeRecursively would
+// then empty the target) or as a world-readable directory that stages our
+// files. Prepare the dir in-process: refuse symlinked paths and keep it 0700.
+static bool prepareScratchDir(const QString &dirPath, const char *label)
+{
+    const QFileInfo info(dirPath);
+    if (info.isSymLink()) {
+        QTextStream(stderr)
+            << QStringLiteral("%1 scratch path is a symlink; refusing.\n").arg(label);
+        return false;
+    }
+    if (info.exists() && !QDir(dirPath).removeRecursively()) {
+        QTextStream(stderr)
+            << QStringLiteral("Cannot clear the %1 scratch folder %2.\n")
+                   .arg(label, dirPath);
+        return false;
+    }
+    if (!QDir().mkpath(dirPath)) {
+        QTextStream(stderr)
+            << QStringLiteral("Cannot create the %1 scratch folder %2.\n")
+                   .arg(label, dirPath);
+        return false;
+    }
+    QFile::setPermissions(dirPath, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    return true;
 }
 
 int main(int argc, char *argv[])
@@ -139,12 +172,14 @@ int main(int argc, char *argv[])
     if (smoke) {
         // Start from a clean scratch database so repeated runs are idempotent.
         const QString smokeDir = QDir(QDir::tempPath()).filePath(QStringLiteral("egoboard-smoke"));
-        QDir(smokeDir).removeRecursively();
+        if (!prepareScratchDir(smokeDir, "smoke"))
+            return 1;
         databasePath = QDir(smokeDir).filePath(QStringLiteral("history.db"));
     } else if (bench) {
         // Start from a clean scratch database so the timings are comparable.
         const QString benchDir = QDir(QDir::tempPath()).filePath(QStringLiteral("egoboard-bench"));
-        QDir(benchDir).removeRecursively();
+        if (!prepareScratchDir(benchDir, "bench"))
+            return 1;
         databasePath = QDir(benchDir).filePath(QStringLiteral("history.db"));
     }
 
