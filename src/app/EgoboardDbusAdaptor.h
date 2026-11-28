@@ -3,6 +3,7 @@
 #include "EntryRow.h"
 
 #include <QDBusContext>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QStringList>
 
@@ -40,31 +41,35 @@ signals:
 
 public slots:
     // Returns previews (joined as "id<TAB>preview" strings) for quick scripting.
-    QStringList Search(const QString &query, int limit);
+    Q_SCRIPTABLE QStringList Search(const QString &query, int limit);
     // Richer variant of Search(): one EntryRow per entry (see EntryRow.h).
-    QStringList SearchDetailed(const QString &query, int limit);
+    Q_SCRIPTABLE QStringList SearchDetailed(const QString &query, int limit);
     // The entry's text (capped), for previews. Empty when the id is unknown.
-    QString Preview(qint64 id);
-    bool Paste(qint64 id);
+    Q_SCRIPTABLE QString Preview(qint64 id);
+    Q_SCRIPTABLE bool Paste(qint64 id);
     // Clipboard only: no keystroke is simulated, so it is safe from KRunner.
-    bool Copy(qint64 id);
+    Q_SCRIPTABLE bool Copy(qint64 id);
     // Returns false when the entry does not exist (KRunner actions report that).
-    bool Pin(qint64 id, bool pinned);
-    bool Delete(qint64 id);
+    Q_SCRIPTABLE bool Pin(qint64 id, bool pinned);
+    Q_SCRIPTABLE bool Delete(qint64 id);
     // Ensures the main window is visible and active.
-    bool ShowWindow();
+    Q_SCRIPTABLE bool ShowWindow();
     // Opens the quick-paste popup at the cursor (automation / debugging).
-    bool ShowQuickPaste();
+    Q_SCRIPTABLE bool ShowQuickPaste();
     // KWin scripting reports the global cursor position here (Wayland).
     // The script rounds the coordinates so they arrive as D-Bus integers.
-    void ReportCursorPos(int x, int y);
+    Q_SCRIPTABLE void ReportCursorPos(int x, int y);
     int Ping(int v) { return v; }
 
 private:
     bool entryExists(qint64 id) const;
+    // Token bucket for read calls from the session bus (in-process calls are free).
+    bool takeReadToken();
     // Same-UID peer check for session-bus callers. Direct (non-D-Bus)
     // in-process calls are allowed (tests, local wiring).
     bool isCallerAuthorized() const;
 
     IClipboardStorage *m_storage = nullptr;
+    double m_readTokens = 0.0;
+    QElapsedTimer m_readClock;
 };

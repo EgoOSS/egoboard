@@ -444,7 +444,7 @@ void WlrDataControlHelper::stop() {
     m_started = false;
 }
 
-void WlrDataControlHelper::suppressOwnSets() { m_suppressUntilMs = QDateTime::currentMSecsSinceEpoch() + kSuppressMs; }
+void WlrDataControlHelper::suppressOwnSets() { m_suppressUntil = QDeadlineTimer(kSuppressMs); }
 
 void WlrDataControlHelper::onManagerActiveChanged() {
     if (!m_manager || !m_manager->isActive()) { destroyDevice(); emit activeChanged(isActive()); return; }
@@ -738,7 +738,7 @@ void WlrDataControlHelper::fetchMimesAsync(
                     return; // superseded by a newer selection, or stopped
                 if (m_paused)
                     return;
-                if (QDateTime::currentMSecsSinceEpoch() < m_suppressUntilMs)
+                if (!m_suppressUntil.hasExpired())
                     return; // a paste-back landed while reading
                 buildMimeFromBlobs(watcher->result(), wantFiles, wantImage, wantText,
                                    wantRich, generation);
@@ -866,7 +866,7 @@ void WlrDataControlHelper::dispatchSelection(
     const std::function<void(const QString &, int)> &receive)
 {
     if (m_paused) return; // capture paused (manual or session locked)
-    if (QDateTime::currentMSecsSinceEpoch() < m_suppressUntilMs) return;
+    if (!m_suppressUntil.hasExpired()) return;
 
     auto *native = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>();
     struct wl_display *display = native ? native->display() : nullptr;

@@ -215,7 +215,9 @@ void QuickPasteMenu::refreshList()
             item->setText(metrics.elidedText(title, Qt::ElideRight, 460));
         }
         item->setData(Qt::UserRole, record.id);
-        item->setToolTip(metaLine(record));
+        // Tooltips auto-detect rich text: wrap explicitly so escaped metadata
+        // renders as literal text, never as markup.
+        item->setToolTip(QStringLiteral("<qt>%1</qt>").arg(metaLine(record).toHtmlEscaped()));
     }
     if (m_list->count() > 0)
         m_list->setCurrentRow(0);

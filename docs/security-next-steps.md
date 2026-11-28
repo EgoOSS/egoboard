@@ -12,30 +12,25 @@ history, not here:
 - `includeSensitive=false` default on user exports (backups opt in)
 - Icon/color-scheme traversal + symlink + display-name hardening
 - Import/drag/regex/OCR/portal/token/pixel caps
+- D-Bus exports are explicit `Q_SCRIPTABLE` slots (no signal export); bus read
+  calls are token-bucket limited and search text is capped
+- HTML preview uses `SafeHtmlView` (no local resources, links need confirmation);
+  source app/window are HTML-escaped; `Files` paste entries must be absolute
+- Encrypted history never falls back to plaintext backup JSON
+- Suppress windows use `QDeadlineTimer` (monotonic)
 
 ## P0 — data disclosure
 
-- [ ] **Split the D-Bus interface into read vs. write.** Replace
-  `ExportAllSlots` with an explicit adaptor + XML (`Search/Preview` vs.
-  `Paste/Copy/Pin/Delete`), rate-limit `Search`/`Preview`, and consider a
-  caller allowlist beyond same-UID (e.g. KRunner only for automation).
-- [ ] **Sanitize the HTML preview.** Untrusted clipboard HTML reaches
-  `QTextBrowser::setHtml`: set `searchPaths({})`, `openLinks(false)` with
-  click-to-confirm, `toHtmlEscaped()` all `sourceApp`/`sourceWindow` metadata,
-  and re-validate `Files` paths at paste time (no `exists()` oracle at
-  capture: treat `/`-leading text as text unless trusted `hasUrls()` says
-  otherwise).
-- [ ] **Encrypt backups when the DB is encrypted.** Backups are `0600` but
-  still plaintext JSON; reuse the KWallet-held SQLCipher key (or warn +
-  explicit opt-in) so an encrypted history does not leak through its backups.
+- [ ] **Split the D-Bus interface into read vs. write (remaining).** Still
+  open: a checked-in XML interface file (`Search/Preview` vs.
+  `Paste/Copy/Pin/Delete`) and a caller allowlist beyond same-UID (e.g. KRunner
+  only for automation). Paste/copy/pin/delete still accept any same-UID caller.
 
 ## P1 — local robustness
 
-- [ ] **Monotonic suppress/debounce clocks.** `suppressOwnSets()` and the
-  data-control suppress window use wall-clock time; an NTP/manual jump
-  stretches or collapses them. Move to `QElapsedTimer`/`steady_clock` and
-  keep a single hash-based dedup gate for the dual QClipboard +
-  data-control capture path.
+- [ ] **Single dedup gate.** Suppress windows are monotonic now; still open:
+  one hash-based dedup gate shared by the QClipboard and data-control capture
+  paths.
 - [ ] **Theme TOCTOU.** `exists()` → `openConfig()` and
   `isIconTheme()` → `themeGroup()` re-resolve the path; open by fd +
   `fstat` + canonical-prefix re-check instead.

@@ -10,10 +10,36 @@
 
 #include <unistd.h>
 
+namespace {
+
+// Read calls (Search/SearchDetailed/Preview) from the session bus. KRunner
+// queries on every keystroke, so the burst is generous; the sustained rate
+// only stops a same-UID script from scraping the history in a tight loop.
+constexpr double kReadBurst = 60.0;
+constexpr double kReadPerSecond = 20.0;
+// Search text is bounded before it reaches FTS.
+constexpr int kMaxQueryChars = 256;
+
+} // namespace
+
 EgoboardDbusAdaptor::EgoboardDbusAdaptor(IClipboardStorage *storage, QObject *parent)
     : QObject(parent)
     , m_storage(storage)
+    , m_readTokens(kReadBurst)
 {
+    m_readClock.start();
+}
+
+bool EgoboardDbusAdaptor::takeReadToken()
+{
+    if (!calledFromDBus())
+        return true;
+    const double elapsedSec = m_readClock.restart() / 1000.0;
+    m_readTokens = qMin(kReadBurst, m_readTokens + elapsedSec * kReadPerSecond);
+    if (m_readTokens < 1.0)
+        return false;
+    m_readTokens -= 1.0;
+    return true;
 }
 
 bool EgoboardDbusAdaptor::registerService()
@@ -23,8 +49,10 @@ bool EgoboardDbusAdaptor::registerService()
         return false;
     if (!bus.registerService(QStringLiteral("org.egoboard.Egoboard")))
         return false;
+    // Only Q_SCRIPTABLE slots are exported, and no signals: the internal
+    // paste/pin/delete signals are wired in-process and never go on the bus.
     bus.registerObject(QStringLiteral("/org/egoboard/Egoboard"), this,
-                       QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals);
+                       QDBusConnection::ExportScriptableSlots);
     return true;
 }
 
@@ -51,10 +79,14 @@ QStringList EgoboardDbusAdaptor::Search(const QString &query, int limit)
         sendErrorReply(QDBusError::AccessDenied, QStringLiteral("Not authorized"));
         return out;
     }
+    if (!takeReadToken()) {
+        sendErrorReply(QDBusError::LimitsExceeded, QStringLiteral("Too many requests"));
+        return out;
+    }
     if (limit <= 0) limit = 10;
     limit = qBound(1, limit, 50);
     FilterSpec filter;
-    filter.searchText = query;
+    filter.searchText = query.left(kMaxQueryChars);
     bool hasMore = false;
     const auto page = m_storage->fetchPage(filter, {}, limit, &hasMore);
     out.reserve(page.size());
@@ -74,10 +106,14 @@ QStringList EgoboardDbusAdaptor::SearchDetailed(const QString &query, int limit)
         sendErrorReply(QDBusError::AccessDenied, QStringLiteral("Not authorized"));
         return out;
     }
+    if (!takeReadToken()) {
+        sendErrorReply(QDBusError::LimitsExceeded, QStringLiteral("Too many requests"));
+        return out;
+    }
     if (limit <= 0) limit = 10;
     limit = qBound(1, limit, 50);
     FilterSpec filter;
-    filter.searchText = query;
+    filter.searchText = query.left(kMaxQueryChars);
     bool hasMore = false;
     const auto page = m_storage->fetchPage(filter, {}, limit, &hasMore);
     out.reserve(page.size());
@@ -103,6 +139,10 @@ QString EgoboardDbusAdaptor::Preview(qint64 id)
         return {};
     if (!isCallerAuthorized()) {
         sendErrorReply(QDBusError::AccessDenied, QStringLiteral("Not authorized"));
+        return {};
+    }
+    if (!takeReadToken()) {
+        sendErrorReply(QDBusError::LimitsExceeded, QStringLiteral("Too many requests"));
         return {};
     }
     ClipboardRecord record;

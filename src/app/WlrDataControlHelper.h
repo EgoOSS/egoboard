@@ -1,4 +1,5 @@
 #pragma once
+#include <QDeadlineTimer>
 #include <QObject>
 #include <QTimer>
 #include <QHash>
@@ -124,7 +125,7 @@ private:
     void *m_extPendingOffer = nullptr;
     bool m_extPendingPrimary = false;
 
-    qint64 m_suppressUntilMs = 0;
+    QDeadlineTimer m_suppressUntil; // monotonic: immune to wall-clock jumps
     bool m_started = false;
     bool m_paused = false;
     // Invalidates in-flight async reads: a completion whose generation no

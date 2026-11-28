@@ -636,6 +636,14 @@ bool write(StorageManager *storage, ExportImportManager *io, const QString &fold
     const QString payloadName = QStringLiteral("database.sqlite");
     const QString payloadFormat = QStringLiteral("sqlite");
 #else
+    // No SQLite means no keyed snapshot: refuse instead of writing an encrypted
+    // history out as plaintext JSON.
+    if (encrypted) {
+        if (error)
+            *error = QObject::tr("An encrypted history cannot be backed up in this build "
+                                 "(SQLite backup support is missing).");
+        return false;
+    }
     const QString payloadPath = staging.filePath(QStringLiteral("history.json"));
     ExportImportManager::ExportRequest request;
     request.scope = ExportImportManager::Scope::Everything;

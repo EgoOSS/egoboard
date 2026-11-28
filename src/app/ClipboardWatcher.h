@@ -3,6 +3,7 @@
 #include "ClipboardRecord.h"
 
 #include <QClipboard>
+#include <QDeadlineTimer>
 #include <QObject>
 #include <QTimer>
 
@@ -55,7 +56,7 @@ private:
     QTimer m_debounce;
     QClipboard::Mode m_pendingMode = QClipboard::Clipboard;
     int m_pendingSelfSets = 0;
-    qint64 m_selfSetDeadlineMs = 0;
+    QDeadlineTimer m_selfSetDeadline; // monotonic: immune to wall-clock jumps
     bool m_paused = false;
     bool m_started = false;
     bool m_primaryConnected = false; // mirrors syncPrimarySelection() state

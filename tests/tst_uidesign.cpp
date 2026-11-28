@@ -17,6 +17,7 @@
 #include "EntryDelegate.h"
 #include "FirstRunTour.h"
 #include "GroupsDock.h"
+#include "SafeHtmlView.h"
 #include "SettingsStructure.h"
 #include "TextAppearance.h"
 #include "TimelineStrip.h"
@@ -132,6 +133,7 @@ private slots:
     void timelineCollapsesBelowItsWidth();
     void timelineDayOptionsFeedNarrowCombo();
     void groupsOverlayDrawerFloats();
+    void safeHtmlViewRefusesLocalResources();
     void touchScrollGrabbedOnViewport();
     void pseudoLongExpandsGermanStyle();
     void longTranslationsDoNotClip();
@@ -927,6 +929,26 @@ void TestUiDesign::timelineKeyboardMovesAndActivates()
     QCOMPARE(selected.count(), 3);
     // The focus ring paints without warnings or crashes.
     strip.grab();
+}
+
+void TestUiDesign::safeHtmlViewRefusesLocalResources()
+{
+    SafeHtmlView view;
+    QVERIFY(!view.openLinks());
+    QVERIFY(!view.openExternalLinks());
+
+    // Copied HTML must not pull local files through QTextDocument resources.
+    QVariant fileImage;
+    QMetaObject::invokeMethod(&view, "loadResource", Q_RETURN_ARG(QVariant, fileImage),
+                              Q_ARG(int, QTextDocument::ImageResource),
+                              Q_ARG(QUrl, QUrl::fromLocalFile(QStringLiteral("/etc/hostname"))));
+    QVERIFY(!fileImage.isValid());
+
+    QVariant relativeImage;
+    QMetaObject::invokeMethod(&view, "loadResource", Q_RETURN_ARG(QVariant, relativeImage),
+                              Q_ARG(int, QTextDocument::ImageResource),
+                              Q_ARG(QUrl, QUrl(QStringLiteral("../../secret.png"))));
+    QVERIFY(!relativeImage.isValid());
 }
 
 void TestUiDesign::timelineAccessibleNamesBars()

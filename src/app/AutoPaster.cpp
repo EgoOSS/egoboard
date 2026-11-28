@@ -7,6 +7,7 @@
 #include <KNotification>
 
 #include <QClipboard>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -57,7 +58,11 @@ std::unique_ptr<QMimeData> buildMimeData(const ClipboardRecord &record)
         QList<QUrl> urls;
         QStringList paths;
         for (const auto &value : array) {
+            // Stored paths are untrusted at paste time: only absolute local
+            // paths go back onto the clipboard, never relative or URL forms.
             const QString path = value.toString();
+            if (!QFileInfo(path).isAbsolute() || path.contains(QLatin1Char('\0')))
+                continue;
             paths.append(path);
             urls.append(QUrl::fromLocalFile(path));
         }

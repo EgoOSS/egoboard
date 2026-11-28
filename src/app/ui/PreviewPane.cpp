@@ -1,6 +1,7 @@
 #include "PreviewPane.h"
 
 #include "CodePreviewHighlighter.h"
+#include "SafeHtmlView.h"
 #include "DesignTokens.h"
 #include "UiHelpers.h"
 #include "../OcrWorker.h"
@@ -21,6 +22,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QMessageBox>
 #include <QListWidget>
 #include <QMenu>
 #include <QPlainTextEdit>
@@ -416,8 +418,21 @@ QWidget *PreviewPane::pageText()
 
 QWidget *PreviewPane::pageHtml()
 {
-    m_htmlView = new QTextBrowser(this);
-    m_htmlView->setOpenExternalLinks(true);
+    // Copied HTML is untrusted: no resources beyond inline images, no
+    // navigation on click. Web links open only after an explicit confirmation.
+    m_htmlView = new SafeHtmlView(this);
+    connect(m_htmlView, &QTextBrowser::anchorClicked, this, [this](const QUrl &url) {
+        if (url.scheme() != QLatin1String("http") && url.scheme() != QLatin1String("https"))
+            return;
+        QMessageBox box(this);
+        box.setIcon(QMessageBox::Question);
+        box.setTextFormat(Qt::PlainText);
+        box.setText(tr("Open this link in your browser?\n\n%1").arg(url.toString()));
+        box.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
+        box.setDefaultButton(QMessageBox::No);
+        if (box.exec() == QMessageBox::Yes)
+            QDesktopServices::openUrl(url);
+    });
     return m_htmlView;
 }
 
@@ -750,9 +765,9 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
     QStringList meta;
     meta << QLocale::system().toString(timestamp, QLocale::ShortFormat);
     if (!record.sourceApp.isEmpty())
-        meta << record.sourceApp;
+        meta << record.sourceApp.toHtmlEscaped();
     if (!record.sourceWindow.isEmpty())
-        meta << tr("from “%1”").arg(record.sourceWindow);
+        meta << tr("from “%1”").arg(record.sourceWindow.toHtmlEscaped());
     const QString sizeText = UiHelpers::humanSize(record.sizeBytes);
     if (!sizeText.isEmpty())
         meta << sizeText;

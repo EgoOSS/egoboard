@@ -225,7 +225,7 @@ void ClipboardWatcher::suppressOwnSets()
     const qint64 graceMs = qBound(kSelfSetTokenGraceMs,
                                   qint64(m_debounce.interval()) * 2 + 100,
                                   kSelfSetTokenMaxMs);
-    m_selfSetDeadlineMs = QDateTime::currentMSecsSinceEpoch() + graceMs;
+    m_selfSetDeadline = QDeadlineTimer(graceMs);
 }
 
 void ClipboardWatcher::syncPrimarySelection()
@@ -269,7 +269,7 @@ void ClipboardWatcher::processPending()
     }
 
     if (m_pendingSelfSets > 0) {
-        if (QDateTime::currentMSecsSinceEpoch() <= m_selfSetDeadlineMs) {
+        if (!m_selfSetDeadline.hasExpired()) {
             // Our own paste-back write; consume its token and stop.
             --m_pendingSelfSets;
             emit suppressedOwnChange();
