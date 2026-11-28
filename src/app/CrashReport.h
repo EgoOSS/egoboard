@@ -83,6 +83,11 @@ struct Env {
     int signalNumber = 0;
     QString crashingThread;
     QString gdbBacktraceRaw; // pre-captured `bt` output, or empty
+    // INVARIANT (security, P2): callers must never pass clipboard payload
+    // strings here — these lines are bundled into the shareable report.
+    // Defense-in-depth: every bundled string is scrubbed of home paths and
+    // sensitive patterns (credit cards, credentials, tokens) in
+    // redactForSharing() before it leaves collect().
     QStringList extraLogs; // recent in-app lines (redacted inside)
     bool runToolProbes = true; // QProcess probes (off in hermetic tests)
 };

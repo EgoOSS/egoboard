@@ -8,6 +8,7 @@
 #include <QTemporaryDir>
 
 #ifdef Q_OS_UNIX
+#include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -24,6 +25,11 @@ private slots:
     void sendShowFailsWithoutServer();
     void ignoresNonShowMessages();
     void recoversLockLeftBehindByCrash();
+    // Security hardening: lock nonce + peer credentials + absolute socket path
+    void rejectsShowWithoutTheNonce();
+    void nonceFileIsOwnerOnlyAndRemovedWithTheLock();
+    void peerIsSameUserChecksOwnSockets();
+    void acceptsAnAbsoluteServerName();
 
 private:
     QTemporaryDir m_tempDir;
@@ -118,6 +124,74 @@ void TestSingleInstance::recoversLockLeftBehindByCrash()
 #else
     QSKIP("POSIX-only crash simulation");
 #endif
+}
+
+void TestSingleInstance::rejectsShowWithoutTheNonce()
+{
+    SingleInstanceGuard primary(m_lockPath, m_serverName);
+    QVERIFY(primary.tryLock());
+    QSignalSpy showSpy(&primary, &SingleInstanceGuard::showRequested);
+
+    const auto sendRaw = [this](const QByteArray &line) {
+        QLocalSocket socket;
+        socket.connectToServer(m_serverName);
+        QVERIFY(socket.waitForConnected(300));
+        socket.write(line);
+        socket.flush();
+        socket.waitForBytesWritten(300);
+        socket.disconnectFromServer();
+    };
+    // The protocol is "show <nonce>" — bare or wrong-nonce lines from stray
+    // clients must not trigger show.
+    sendRaw("show\n");
+    sendRaw("show not-the-nonce\n");
+    QTest::qWait(50);
+    QCOMPARE(showSpy.count(), 0);
+}
+
+void TestSingleInstance::nonceFileIsOwnerOnlyAndRemovedWithTheLock()
+{
+    const QString noncePath = m_lockPath + QStringLiteral(".nonce");
+    {
+        SingleInstanceGuard primary(m_lockPath, m_serverName);
+        QVERIFY(primary.tryLock());
+        const QFileInfo info(noncePath);
+        QVERIFY(info.exists());
+        const QFile::Permissions perms = info.permissions();
+        QVERIFY(!(perms & (QFile::ReadGroup | QFile::WriteGroup | QFile::ReadOther
+                           | QFile::WriteOther)));
+    }
+    QVERIFY(!QFileInfo::exists(noncePath)); // released with the lock
+}
+
+void TestSingleInstance::peerIsSameUserChecksOwnSockets()
+{
+#ifdef Q_OS_UNIX
+    int fds[2] = {-1, -1};
+    QVERIFY(::socketpair(AF_UNIX, SOCK_STREAM, 0, fds) == 0);
+    QVERIFY(SingleInstanceGuard::peerIsSameUser(fds[0]));
+    QVERIFY(SingleInstanceGuard::peerIsSameUser(fds[1]));
+    ::close(fds[0]);
+    ::close(fds[1]);
+#endif
+#ifdef Q_OS_LINUX
+    QVERIFY(!SingleInstanceGuard::peerIsSameUser(-1)); // garbage descriptor
+#endif
+}
+
+void TestSingleInstance::acceptsAnAbsoluteServerName()
+{
+    // The default server name is an absolute path under the per-UID runtime
+    // dir; the guard must accept one (and the protocol still works over it).
+    const QString socketPath = m_tempDir.filePath(QStringLiteral("absolute.sock"));
+    SingleInstanceGuard guard(m_lockPath, socketPath);
+    QVERIFY(guard.tryLock());
+    QSignalSpy showSpy(&guard, &SingleInstanceGuard::showRequested);
+
+    SingleInstanceGuard secondary(m_lockPath, socketPath);
+    QVERIFY(!secondary.tryLock());
+    QVERIFY(secondary.sendShow());
+    QTRY_COMPARE(showSpy.count(), 1);
 }
 
 QTEST_GUILESS_MAIN(TestSingleInstance)

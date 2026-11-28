@@ -204,7 +204,10 @@ ApplicationContext::ApplicationContext(const QString &databasePath, bool fullGui
     m_watcher = new ClipboardWatcher(QGuiApplication::clipboard(), m_settings, m_tracker.get(),
                                      this);
     m_dataControl = new WlrDataControlHelper(m_settings, m_tracker.get(), this);
-    m_paster = new AutoPaster(m_watcher, this);
+    // One self-write dedup gate shared by both capture paths and the paster.
+    m_watcher->setCaptureGate(&m_captureGate);
+    m_dataControl->setCaptureGate(&m_captureGate);
+    m_paster = new AutoPaster(&m_captureGate, this);
     m_portal = new PortalPaster(this);
     m_paster->setSettingsManager(m_settings);
     m_paster->setPortalPaster(m_portal);
@@ -640,7 +643,6 @@ void ApplicationContext::pasteEntry(qint64 entryId, PasteVariant variant)
     if (m_settings->bumpOnPaste())
         m_storage->touchEntry(entryId);
 
-    if (m_dataControl) m_dataControl->suppressOwnSets();
     QWidget *hideTarget = nullptr;
     if (m_settings->closeAfterPaste()) {
         if (m_window->isVisible())
@@ -838,8 +840,6 @@ void ApplicationContext::pasteSnippet(qint64 snippetId)
     record.preview = expanded.left(120);
     record.sizeBytes = expanded.toUtf8().size();
 
-    if (m_dataControl)
-        m_dataControl->suppressOwnSets();
     QWidget *hideTarget = nullptr;
     if (m_settings->closeAfterPaste() && m_window->isVisible())
         hideTarget = m_window.get();
@@ -865,8 +865,6 @@ void ApplicationContext::cycleRecentClipboard(int steps)
     if (!m_storage->fetchFull(record.id, &full))
         full = record;
 
-    if (m_dataControl)
-        m_dataControl->suppressOwnSets();
     if (!m_paster->copyToClipboard(full))
         return;
 

@@ -3,12 +3,12 @@
 #include "ClipboardRecord.h"
 
 #include <QClipboard>
-#include <QDeadlineTimer>
 #include <QObject>
 #include <QTimer>
 
 class IActiveWindowTracker;
 class SettingsManager;
+class CaptureGate;
 
 // Monitors QClipboard (both X11 and KWin Wayland sessions), classifies the
 // content, applies size/sensitive-data policy and emits finished records for
@@ -28,11 +28,11 @@ public:
     void setPaused(bool paused) { m_paused = paused; }
     bool isPaused() const { return m_paused; }
 
-    // Marks one upcoming clipboard write as egoboard's own (paste-back), so
-    // the change event it causes is not recorded as a new history entry.
-    // A token is consumed by the next change event, bounded by a short grace
-    // window, and emitting suppressedOwnChange() when it is.
-    void suppressOwnSets();
+    // Shared hash-based self-write gate (also fed by WlrDataControlHelper and
+    // AutoPaster): captures whose record hash matches a registered own
+    // clipboard write are dropped and reported via suppressedOwnChange()
+    // instead of being recorded as new history entries.
+    void setCaptureGate(CaptureGate *gate) { m_gate = gate; }
 
 signals:
     void captured(const ClipboardRecord &record);
@@ -53,10 +53,9 @@ private:
     QClipboard *m_clipboard = nullptr;
     SettingsManager *m_settings = nullptr;
     IActiveWindowTracker *m_activeWindow = nullptr;
+    CaptureGate *m_gate = nullptr; // shared self-write gate, not owned
     QTimer m_debounce;
     QClipboard::Mode m_pendingMode = QClipboard::Clipboard;
-    int m_pendingSelfSets = 0;
-    QDeadlineTimer m_selfSetDeadline; // monotonic: immune to wall-clock jumps
     bool m_paused = false;
     bool m_started = false;
     bool m_primaryConnected = false; // mirrors syncPrimarySelection() state

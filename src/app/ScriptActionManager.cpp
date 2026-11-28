@@ -1,5 +1,6 @@
 #include "ScriptActionManager.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -17,10 +18,53 @@
 #include <thread>
 #include <vector>
 
+#include <unistd.h>
+
 namespace {
 constexpr int kMaxFileBytes = 64 * 1024;
 constexpr int kMaxInputBytes = 256 * 1024;
 constexpr int kExecutionTimeoutMs = 2000;
+// Trust boundary (security hardening): the result and the match pattern are
+// bounded so a planted script cannot persist an unbounded result or a
+// pathological pattern.
+constexpr int kMaxOutputChars = 1024 * 1024;
+constexpr int kMaxMatchPatternChars = 200;
+// Per-script hash allowlist inside the actions folder. Plain text, one
+// "<sha256-hex> <id>" line per approved script, rewritten on change (0600).
+constexpr QLatin1String kManifestName(".approved-hashes");
+
+QByteArray hashScript(const QByteArray &raw)
+{
+    return QCryptographicHash::hash(raw, QCryptographicHash::Sha256).toHex();
+}
+
+using ApprovedHashes = QHash<QString, QByteArray>;
+
+ApprovedHashes loadApprovedHashes(const QString &dirPath)
+{
+    ApprovedHashes approved;
+    QFile file(QDir(dirPath).filePath(kManifestName));
+    if (!file.open(QIODevice::ReadOnly))
+        return approved; // no manifest yet: first-seen trusted scripts approve
+    while (!file.atEnd()) {
+        const QList<QByteArray> parts = file.readLine().trimmed().split(' ');
+        if (parts.size() == 2 && parts[0].size() == 64)
+            approved.insert(QString::fromUtf8(parts[1]), parts[0]);
+    }
+    return approved;
+}
+
+void saveApprovedHashes(const QString &dirPath, const ApprovedHashes &approved)
+{
+    QFile file(QDir(dirPath).filePath(kManifestName));
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return;
+    file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+    QStringList ids = approved.keys();
+    ids.sort();
+    for (const QString &id : ids)
+        file.write(approved.value(id) + ' ' + id.toUtf8() + '\n');
+}
 
 // Single shared watchdog thread for all in-flight QJSEngine evaluations
 // (P4-11): the previous design spawned one std::thread per apply() call,
@@ -124,6 +168,51 @@ QString ScriptActionManager::actionsDir()
     return base + QStringLiteral("/actions");
 }
 
+QString ScriptActionManager::manifestPath()
+{
+    return QDir(actionsDir()).filePath(kManifestName);
+}
+
+bool ScriptActionManager::actionsDirIsTrusted(const QString &dirPath)
+{
+    const QFileInfo info(dirPath);
+    if (info.isSymLink() || !info.isDir())
+        return false;
+    if (info.ownerId() != uint(::getuid()))
+        return false;
+    const QFile::Permissions perms = info.permissions();
+    return !(perms & (QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup
+                      | QFile::ReadOther | QFile::WriteOther | QFile::ExeOther));
+}
+
+bool ScriptActionManager::isTrustedScriptFile(const QFileInfo &info)
+{
+    if (info.isSymLink() || !info.isFile())
+        return false;
+    if (info.ownerId() != uint(::getuid()))
+        return false;
+    const QFile::Permissions perms = info.permissions();
+    return !(perms & (QFile::WriteGroup | QFile::WriteOther));
+}
+
+bool ScriptActionManager::ensureTrustedActionsDir(const QString &dirPath)
+{
+    if (!QDir().mkpath(dirPath)) {
+        m_problems << QObject::tr("Cannot create the actions folder %1; no scripts loaded.")
+                          .arg(dirPath);
+        return false;
+    }
+    // Owner-only, always: another user must never be able to plant scripts.
+    QFile::setPermissions(dirPath, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    if (!actionsDirIsTrusted(dirPath)) {
+        m_problems << QObject::tr("The actions folder %1 is not owned by this user or is "
+                                 "accessible to others; no scripts loaded.")
+                          .arg(dirPath);
+        return false;
+    }
+    return true;
+}
+
 QString ScriptActionManager::exampleSource()
 {
     return QStringLiteral(
@@ -220,26 +309,68 @@ ScriptAction ScriptActionManager::parseMeta(const QString &id, const QString &fi
 void ScriptActionManager::reload()
 {
     m_actions.clear();
-    const QDir dir(actionsDir());
-    if (!dir.exists()) {
-        QDir().mkpath(dir.absolutePath());
-        return;
-    }
-    const QFileInfoList files = dir.entryInfoList(QStringList() << QStringLiteral("*.js"), QDir::Files | QDir::Readable, QDir::Name);
+    m_problems.clear();
+    const QString dirPath = actionsDir();
+    if (!ensureTrustedActionsDir(dirPath))
+        return; // untrusted actions folder: nothing from it is loaded
+
+    ApprovedHashes approved = loadApprovedHashes(dirPath);
+    bool manifestDirty = false;
+
+    const QDir dir(dirPath);
+    const QFileInfoList files = dir.entryInfoList(
+        QStringList() << QStringLiteral("*.js"),
+        QDir::Files | QDir::Readable | QDir::NoSymLinks, QDir::Name);
     for (const QFileInfo &fi : files) {
         if (fi.size() > kMaxFileBytes) continue;
+        if (!isTrustedScriptFile(fi)) {
+            m_problems << QObject::tr("Script \"%1\" is not owned by this user or is writable "
+                                     "by others; not loaded.")
+                              .arg(fi.completeBaseName());
+            continue;
+        }
         QFile f(fi.absoluteFilePath());
         if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
-        const QString source = QString::fromUtf8(f.readAll());
+        const QByteArray raw = f.readAll();
         f.close();
+        const QString source = QString::fromUtf8(raw);
         if (source.trimmed().isEmpty()) continue;
         const QString id = fi.completeBaseName();
+
+        // Per-script hash allowlist: approved content must not change
+        // silently. A modified file stops running until the manifest is
+        // reset (delete manifestPath() to re-approve everything).
+        const QByteArray hash = hashScript(raw);
+        if (approved.contains(id) && approved.value(id) != hash) {
+            m_problems << QObject::tr("Script \"%1\" changed since it was approved; not "
+                                     "loaded (delete %2 to re-approve).")
+                              .arg(id, manifestPath());
+            continue;
+        }
+
         ScriptAction a = parseMeta(id, fi.absoluteFilePath(), source);
         // Only list files that at least define transform (otherwise not an action)
         if (!a.hasTransform) continue;
+        if (!approved.contains(id)) {
+            // First sight of a trusted file: approve and pin its content.
+            approved.insert(id, hash);
+            manifestDirty = true;
+        }
+        // matchPattern validation: bounded and must compile, so a planted
+        // edit cannot persist a pathological pattern.
+        if (a.matchPattern.size() > kMaxMatchPatternChars
+            || !QRegularExpression(a.matchPattern).isValid()) {
+            m_problems << QObject::tr("Script \"%1\": the match pattern is invalid or longer "
+                                     "than %2 characters; it is ignored.")
+                              .arg(id)
+                              .arg(kMaxMatchPatternChars);
+            a.matchPattern.clear();
+        }
         a.source = preprocessSource(source);
         m_actions.append(a);
     }
+    if (manifestDirty)
+        saveApprovedHashes(dirPath, approved);
 }
 
 bool ScriptActionManager::hasAction(const QString &id) const
@@ -303,5 +434,8 @@ ScriptActionManager::Result ScriptActionManager::apply(const QString &id, const 
     }
     if (res.isUndefined() || res.isNull())
         return {true, {}, {}};
-    return {true, res.toString(), {}};
+    const QString output = res.toString();
+    if (output.size() > kMaxOutputChars)
+        return {false, {}, QObject::tr("Script output too large (>1 MB)")};
+    return {true, output, {}};
 }

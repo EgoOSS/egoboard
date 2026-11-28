@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CaptureGate.h"
 #include "ClipboardRecord.h"
 #include "TrayCycle.h"
 #include "TextAppearance.h"
@@ -141,6 +142,9 @@ private:
     ScriptActionManager *m_scripts = nullptr;
     EgoboardDbusAdaptor *m_dbus = nullptr;
     std::shared_ptr<IActiveWindowTracker> m_tracker;
+    // One hash-based self-write gate shared by the QClipboard capture path,
+    // the data-control capture path and the paster (security hardening).
+    CaptureGate m_captureGate;
     ClipboardWatcher *m_watcher = nullptr;
     WlrDataControlHelper *m_dataControl = nullptr;
     ExpireScheduler *m_expire = nullptr;

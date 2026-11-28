@@ -1998,7 +1998,7 @@ QWidget *SettingsDialog::buildAutomationPage()
     m_scriptList = new QListWidget(scriptBox);
     m_scriptList->setMaximumHeight(120);
     scriptLayout->addWidget(m_scriptList);
-    scriptLayout->addWidget(makeHint(tr("JS files in <code>~/.local/share/egoboard/actions/*.js</code> — each must define <code>function transform(text){ return ...; }</code> and optional <code>var meta = { label: \"Name\", match: \"regex\" }</code>. No file/network globals, 256 kB input cap, 64 kB file cap. Timeout 2 s."), scriptBox));
+    scriptLayout->addWidget(makeHint(tr("JS files in <code>~/.local/share/egoboard/actions/*.js</code> — each must define <code>function transform(text){ return ...; }</code> and optional <code>var meta = { label: \"Name\", match: \"regex\" }</code>. No file/network globals, 256 kB input cap, 1 MB output cap, 64 kB file cap, timeout 2 s. The folder is owner-only; a script that changes after approval stops running until <code>.approved-hashes</code> is removed."), scriptBox));
     auto *scriptRow = new QHBoxLayout();
     auto *openFolderBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("folder")), tr("Open actions folder"), scriptBox);
     auto *reloadBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("view-refresh")), tr("Reload"), scriptBox);
@@ -2046,7 +2046,7 @@ QWidget *SettingsDialog::buildAutomationPage()
         scheduleDiagnosticsRefresh();
     });
 
-    scriptLayout->addWidget(makeHint(tr("D-Bus: <code>org.egoboard.Egoboard</code> at <code>/org/egoboard/Egoboard</code> — <code>Search(query, limit)</code> for future KRunner plugin. Try: <code>qdbus org.egoboard.Egoboard /org/egoboard/Egoboard org.egoboard.Egoboard.Search hello 5</code>. Local session bus only, no network."), scriptBox));
+    scriptLayout->addWidget(makeHint(tr("D-Bus: <code>org.egoboard.Egoboard</code> at <code>/org/egoboard/Egoboard</code>, split into a read interface (<code>Search</code>/<code>SearchDetailed</code>/<code>Preview</code>; same-UID, rate limited) and <code>org.egoboard.Egoboard.Control</code> (<code>Paste</code>/<code>Copy</code>/<code>Pin</code>/<code>Delete</code>; same-UID and only trusted clients — KRunner, KWin, egoboard). Try: <code>qdbus org.egoboard.Egoboard /org/egoboard/Egoboard org.egoboard.Egoboard.Search hello 5</code>. Local session bus only, no network."), scriptBox));
 
     layout->addWidget(scriptBox);
 
@@ -2465,9 +2465,16 @@ void SettingsDialog::refreshDiagnostics()
             for (const auto &a : acts) names << a.label;
         }
         const int disabled = m_ctx.settings()->disabledScripts().size();
-        m_scriptStatus->setText(sc > 0
+        QString status = sc > 0
             ? tr("<b>%1</b> script(s) from <code>%2</code>: %3 — <b>%4</b> disabled").arg(sc).arg(dir.toHtmlEscaped(), names.join(QStringLiteral(", ")).toHtmlEscaped()).arg(disabled)
-            : tr("No scripts — add <code>*.js</code> to <code>%1</code> and press Reload. Try <i>Create example</i>.").arg(dir.toHtmlEscaped()));
+            : tr("No scripts — add <code>*.js</code> to <code>%1</code> and press Reload. Try <i>Create example</i>.").arg(dir.toHtmlEscaped());
+        // Trust-boundary problems (security hardening): untrusted folder,
+        // scripts that stopped running after a change, rejected match patterns.
+        if (m_ctx.scripts()) {
+            for (const QString &problem : m_ctx.scripts()->problems())
+                status += tr("<br/>⚠ %1").arg(problem.toHtmlEscaped());
+        }
+        m_scriptStatus->setText(status);
     }
     if (m_platformStatus) {
         m_platformStatus->setText(LayerShellHelper::diagnostics());

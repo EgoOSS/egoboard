@@ -20,13 +20,27 @@
 // $USER (which may be empty in minimal environments, e.g. `env -i` or
 // systemd service units). An empty server name therefore falls back to
 // "egoboard-<uid>" instead of producing an invalid socket.
+//
+// Transport hardening (security, P2):
+// - defaultServerName() prefers the per-UID RuntimeLocation (XDG_RUNTIME_DIR,
+//   0700) over a predictable /tmp name.
+// - the server verifies the connecting peer's uid (SO_PEERCRED on Linux).
+// - requests carry the random nonce the primary wrote next to the lock file
+//   ("show <nonce>"), so a squatted or stale socket cannot be driven by stray
+//   clients and a secondary only signals the genuine instance.
 class SingleInstanceGuard : public QObject {
     Q_OBJECT
 public:
     static constexpr int kLockTimeoutMs = 50;
     static constexpr int kSocketTimeoutMs = 300;
-    // Current user's service name. Uses ::getuid(); never consults $USER.
+    // Current user's service name: the per-UID RuntimeLocation socket path,
+    // else "egoboard-<uid>". Uses ::getuid(); never consults $USER.
     static QString defaultServerName();
+
+    // True when the peer of this socket is the same user (SO_PEERCRED on
+    // Linux; unrestricted on platforms without peer credentials — the socket
+    // is user-access only there). Exposed for tests.
+    static bool peerIsSameUser(qintptr socketDescriptor);
 
     explicit SingleInstanceGuard(const QString &lockFilePath, const QString &serverName,
                                  QObject *parent = nullptr);
@@ -48,6 +62,9 @@ signals:
 private:
     QString m_lockFilePath;
     QString m_serverName;
+    // Random nonce written next to the lock file and required in every
+    // "show <nonce>" request (see the header).
+    QByteArray m_nonce;
     std::unique_ptr<QLockFile> m_lockFile;
     QLocalServer *m_server = nullptr;
 };

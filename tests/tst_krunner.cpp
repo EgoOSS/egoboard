@@ -3,8 +3,11 @@
 #include "../src/krunner/RunnerActions.h"
 #include "StorageManager.h"
 
+#include <QFile>
+#include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QXmlStreamReader>
 #include <QtTest>
 
 class TestKRunner : public QObject {
@@ -27,6 +30,9 @@ private slots:
     void contentTypeIdsCoverAllTypes();
     void runnerActionProtocolMapsToDbusMethods();
     void matchCategoryGroupsByContentType();
+    // Security hardening: read/control interface split + caller allowlist
+    void interfaceXmlMatchesExportedAdaptors();
+    void controlClientAllowlistMatchesKnownAutomation();
 
 private:
     static qint64 addEntry(StorageManager &storage, const QString &text, const QString &hash,
@@ -416,6 +422,85 @@ void TestKRunner::matchCategoryGroupsByContentType()
     QCOMPARE(row.matchCategory(), QStringLiteral("files"));
     row.type = QStringLiteral("html");
     QCOMPARE(row.matchCategory(), QStringLiteral("text"));
+}
+
+void TestKRunner::interfaceXmlMatchesExportedAdaptors()
+{
+    // The checked-in XML contract is the source of truth for the exported
+    // surface; the two interface shims must declare exactly those methods
+    // (nothing silently added or dropped).
+    const QString xmlPath =
+        QStringLiteral(EGOBOARD_SOURCE_DIR "/data/org.egoboard.Egoboard.xml");
+    QFile file(xmlPath);
+    QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(xmlPath));
+
+    QHash<QString, QSet<QString>> xmlMethods;
+    QString currentIface;
+    QXmlStreamReader xml(&file);
+    while (!xml.atEnd()) {
+        const auto token = xml.readNext();
+        if (token != QXmlStreamReader::StartElement)
+            continue;
+        if (xml.name() == QLatin1String("interface")) {
+            currentIface = xml.attributes().value(QLatin1String("name")).toString();
+        } else if (xml.name() == QLatin1String("method") && !currentIface.isEmpty()) {
+            xmlMethods[currentIface].insert(
+                xml.attributes().value(QLatin1String("name")).toString());
+        }
+    }
+    QVERIFY(!xml.hasError());
+    QCOMPARE(xmlMethods.size(), 2);
+
+    const auto exportedNames = [](const QMetaObject *meta) {
+        QSet<QString> names;
+        for (int i = meta->methodOffset(); i < meta->methodCount(); ++i) {
+            const QByteArray signature = meta->method(i).methodSignature();
+            names.insert(QString::fromLatin1(signature.left(signature.indexOf('('))));
+        }
+        return names;
+    };
+
+    QCOMPARE(exportedNames(&EgoboardReadAdaptor::staticMetaObject),
+             xmlMethods.value(QStringLiteral("org.egoboard.Egoboard")));
+    QCOMPARE(exportedNames(&EgoboardControlAdaptor::staticMetaObject),
+             xmlMethods.value(QStringLiteral("org.egoboard.Egoboard.Control")));
+
+    // Pin the marshalled types too, not just the names.
+    QVERIFY(EgoboardReadAdaptor::staticMetaObject.indexOfMethod("Search(QString,int)") >= 0);
+    QVERIFY(EgoboardReadAdaptor::staticMetaObject.indexOfMethod("SearchDetailed(QString,int)") >= 0);
+    QVERIFY(EgoboardReadAdaptor::staticMetaObject.indexOfMethod("Preview(qint64)") >= 0);
+    QVERIFY(EgoboardReadAdaptor::staticMetaObject.indexOfMethod("Ping(int)") >= 0);
+    QVERIFY(EgoboardControlAdaptor::staticMetaObject.indexOfMethod("Paste(qint64)") >= 0);
+    QVERIFY(EgoboardControlAdaptor::staticMetaObject.indexOfMethod("Copy(qint64)") >= 0);
+    QVERIFY(EgoboardControlAdaptor::staticMetaObject.indexOfMethod("Pin(qint64,bool)") >= 0);
+    QVERIFY(EgoboardControlAdaptor::staticMetaObject.indexOfMethod("Delete(qint64)") >= 0);
+    QVERIFY(EgoboardControlAdaptor::staticMetaObject.indexOfMethod("ShowWindow()") >= 0);
+    QVERIFY(EgoboardControlAdaptor::staticMetaObject.indexOfMethod("ShowQuickPaste()") >= 0);
+    QVERIFY(EgoboardControlAdaptor::staticMetaObject.indexOfMethod("ReportCursorPos(int,int)") >= 0);
+}
+
+void TestKRunner::controlClientAllowlistMatchesKnownAutomation()
+{
+    // Control calls need same-UID *and* a known automation client (resolved
+    // from the caller's /proc/<pid>/exe). Only the desktop components that
+    // legitimately drive egoboard qualify.
+    QVERIFY(EgoboardDbusAdaptor::isTrustedControlClient(QStringLiteral("/usr/bin/krunner")));
+    QVERIFY(EgoboardDbusAdaptor::isTrustedControlClient(
+        QStringLiteral("/usr/lib/libexec/kf6/kwin_wayland")));
+    QVERIFY(EgoboardDbusAdaptor::isTrustedControlClient(QStringLiteral("/usr/bin/kwin_x11")));
+    QVERIFY(EgoboardDbusAdaptor::isTrustedControlClient(QStringLiteral("/usr/bin/kwin")));
+    // A second egoboard instance (the ShowWindow fallback), incl. AppImage
+    // mount paths whose basename is still the app binary.
+    QVERIFY(EgoboardDbusAdaptor::isTrustedControlClient(QStringLiteral("/usr/bin/egoboard")));
+    QVERIFY(EgoboardDbusAdaptor::isTrustedControlClient(
+        QStringLiteral("/tmp/.mount_EgoboardAb12/egoboard")));
+
+    // Everything else is refused: interpreters, renamed binaries, lookalikes.
+    QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(QStringLiteral("/usr/bin/python3")));
+    QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(QStringLiteral("/tmp/egoboard-evil")));
+    QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(QStringLiteral("/usr/bin/krunner-helper")));
+    QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(QStringLiteral("/usr/bin/qdbus")));
+    QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(QString()));
 }
 
 QTEST_GUILESS_MAIN(TestKRunner)

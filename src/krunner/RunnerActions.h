@@ -24,7 +24,7 @@ enum class Kind {
 // "egoboard-paste", "egoboard-copy", … — what KRunner hands back.
 QString id(Kind kind);
 
-// The D-Bus method on org.egoboard.Egoboard that performs the action.
+// The D-Bus method on org.egoboard.Egoboard.Control that performs the action.
 QString dbusMethod(Kind kind);
 
 // Value for the boolean argument of Pin(); meaningless for the other kinds.

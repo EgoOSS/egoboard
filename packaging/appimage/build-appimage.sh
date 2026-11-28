@@ -297,6 +297,43 @@ fi
 
 chmod +x "${OUTPUT_APPIMAGE}"
 
+# ------------------------------------------------------------------------------
+# 8. Provenance: vulnerability gate + checksum + signature (security, P2)
+# ------------------------------------------------------------------------------
+
+# Gate the bundled shared libraries (supply chain): when a scanner is
+# installed, fail on HIGH/CRITICAL findings. EGOBOARD_SKIP_VULN_SCAN=1 skips
+# it for local iteration; release builds must not skip it.
+if [ "${EGOBOARD_SKIP_VULN_SCAN:-0}" = "1" ]; then
+    log_warn "vulnerability scan skipped (EGOBOARD_SKIP_VULN_SCAN=1)."
+elif command -v trivy >/dev/null 2>&1; then
+    log_info "Scanning bundled libraries with trivy..."
+    trivy filesystem --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --quiet \
+        "${APPDIR}/usr/lib" \
+        || { log_error "trivy reported HIGH/CRITICAL findings in the bundled libraries."; exit 1; }
+elif command -v grype >/dev/null 2>&1; then
+    log_info "Scanning bundled libraries with grype..."
+    grype "dir:${APPDIR}/usr/lib" --fail-on high --quiet \
+        || { log_error "grype reported HIGH/CRITICAL findings in the bundled libraries."; exit 1; }
+else
+    log_warn "neither trivy nor grype installed — bundled libraries not scanned (required for release builds)."
+fi
+
+# Checksum file published alongside the AppImage; GPG signature when a key is
+# configured (EGOBOARD_SIGN_KEY=<key-id>).
+(
+    cd "${OUTPUT_DIR}"
+    sha256sum "$(basename "${OUTPUT_APPIMAGE}")" > "$(basename "${OUTPUT_APPIMAGE}").sha256"
+)
+log_success "Checksum written to ${OUTPUT_APPIMAGE}.sha256"
+if [ -n "${EGOBOARD_SIGN_KEY:-}" ]; then
+    gpg --batch --yes --detach-sign -u "${EGOBOARD_SIGN_KEY}" "${OUTPUT_APPIMAGE}" \
+        || { log_error "GPG signing failed."; exit 1; }
+    log_success "Signature written to ${OUTPUT_APPIMAGE}.sig"
+else
+    log_warn "EGOBOARD_SIGN_KEY unset — AppImage not signed (sign it for release builds)."
+fi
+
 # Create convenient symlink: Egoboard-x86_64.AppImage
 ln -sf "$(basename "${OUTPUT_APPIMAGE}")" "${OUTPUT_DIR}/Egoboard-${ARCH}.AppImage"
 

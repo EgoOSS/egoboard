@@ -33,7 +33,11 @@ constexpr int kServerPreviewChars = 200; // legacy Search() rows
 constexpr int kQueryTimeoutMs = 5000;
 constexpr auto kService = "org.egoboard.Egoboard";
 constexpr auto kPath = "/org/egoboard/Egoboard";
-constexpr auto kIface = "org.egoboard.Egoboard";
+constexpr auto kIface = "org.egoboard.Egoboard"; // read interface
+// Control (write) interface: Paste/Copy/Pin/Delete live here. The split lets
+// the service restrict automation callers (KRunner qualifies) instead of
+// accepting any same-UID process.
+constexpr auto kControlIface = "org.egoboard.Egoboard.Control";
 }
 
 EgoboardRunner::EgoboardRunner(QObject *parent, const KPluginMetaData &metaData)
@@ -303,13 +307,29 @@ void EgoboardRunner::run(const KRunner::RunnerContext &context, const KRunner::Q
     const QString method = RunnerActions::dbusMethod(kind);
     QDBusMessage msg = QDBusMessage::createMethodCall(
         QString::fromLatin1(kService), QString::fromLatin1(kPath),
-        QString::fromLatin1(kIface), method);
+        QString::fromLatin1(kControlIface), method);
     if (method == QLatin1String("Pin"))
         msg.setArguments({QVariant::fromValue(id), RunnerActions::pinnedFlag(kind)});
     else
         msg.setArguments({QVariant::fromValue(id)});
     // Fire-and-forget: activation must not block KRunner's thread either.
-    QDBusConnection::sessionBus().asyncCall(msg);
+    // An older running instance only knows the legacy single interface (the
+    // write methods on org.egoboard.Egoboard); retry there on UnknownMethod.
+    auto *watcher = new QDBusPendingCallWatcher(
+        QDBusConnection::sessionBus().asyncCall(msg), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [msg](QDBusPendingCallWatcher *w) {
+                w->deleteLater();
+                const QDBusPendingReply<> reply = *w;
+                if (reply.isError()
+                    && reply.error().type() == QDBusError::UnknownMethod) {
+                    QDBusMessage legacy = QDBusMessage::createMethodCall(
+                        QString::fromLatin1(kService), QString::fromLatin1(kPath),
+                        QString::fromLatin1(kIface), msg.member());
+                    legacy.setArguments(msg.arguments());
+                    QDBusConnection::sessionBus().asyncCall(legacy);
+                }
+            });
 }
 
 #include "EgoboardRunner.moc"

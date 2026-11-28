@@ -6,7 +6,7 @@
 #include <QPointer>
 #include <QWidget>
 
-class ClipboardWatcher;
+class CaptureGate;
 class PortalPaster;
 class SettingsManager;
 
@@ -18,7 +18,7 @@ class SettingsManager;
 class AutoPaster : public QObject {
     Q_OBJECT
 public:
-    explicit AutoPaster(ClipboardWatcher *watcher, QObject *parent = nullptr);
+    explicit AutoPaster(CaptureGate *gate, QObject *parent = nullptr);
     ~AutoPaster() override;
 
     // Restores the record to the clipboard without hiding a window or
@@ -46,10 +46,16 @@ private:
     // notification when none injects; returns true only when a keystroke
     // was actually delivered.
     bool simulateCtrlV();
+    // X11 paste focus check (security hardening): the keyboard focus must be
+    // a real window that is not one of ours before any keystroke is injected.
+    // The 180 ms hide delay can expire with focus unmoved (still our window)
+    // or lost entirely (None/PointerRoot), and injected Ctrl+V must never
+    // land in egoboard itself or follow the pointer.
+    bool pasteFocusLooksSafe();
     bool xtestPaste();
     bool xdotoolPaste();
 
-    ClipboardWatcher *m_watcher = nullptr;
+    CaptureGate *m_gate = nullptr; // shared self-write gate, not owned
     PortalPaster *m_portal = nullptr; // opt-in Wayland RemoteDesktop source
     SettingsManager *m_settings = nullptr; // portal opt-in flag behind it
     bool m_xdotoolAvailable = false;

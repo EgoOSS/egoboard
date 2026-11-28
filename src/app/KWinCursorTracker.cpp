@@ -20,10 +20,11 @@ namespace {
 // Reports the global cursor position back to egoboard. Runs inside KWin.
 // Math.round keeps the arguments integral — KWin marshals integral JS numbers
 // as D-Bus int32 (fractional ones would arrive as double and miss the slot).
+// The control interface is the automation surface KWin is allowlisted for.
 constexpr auto kCursorScript = R"(
 var p = workspace.cursorPos;
 callDBus("org.egoboard.Egoboard", "/org/egoboard/Egoboard",
-         "org.egoboard.Egoboard", "ReportCursorPos", Math.round(p.x), Math.round(p.y));
+         "org.egoboard.Egoboard.Control", "ReportCursorPos", Math.round(p.x), Math.round(p.y));
 )";
 
 // Epoch for the backoff horizon (QElapsedTimer inside self()).

@@ -3,6 +3,7 @@
 #include "ContentType.h"
 
 #include <QByteArray>
+#include <QCryptographicHash>
 #include <QMetaType>
 #include <QString>
 
@@ -27,6 +28,30 @@ struct ClipboardRecord {
     QString ocrText;
 
     bool isValid() const { return id != 0; }
+
+    // Content hash for deduplication: SHA-256 over contentTypeTag(type) +
+    // '\0' + payload bytes, hex-encoded. The payload is the UTF-8 textData
+    // (Text / RichText / Files) or the blobData PNG bytes (Image) — the exact
+    // byte sequence every capture path hashes. This is the single hash
+    // definition shared by ClipboardWatcher, WlrDataControlHelper and the
+    // self-write capture gate, so the paths can never drift apart.
+    static QByteArray hashPayload(ContentType type, const QByteArray &payload);
+
+    // The hash this record will carry once stored — also the hash a capture
+    // path recomputes when this record's content round-trips through the
+    // clipboard (used to predict self-write suppression).
+    QByteArray computeHash() const;
 };
+
+inline QByteArray ClipboardRecord::hashPayload(ContentType type, const QByteArray &payload)
+{
+    const QByteArray seed = QByteArray(contentTypeTag(type)) + '\0';
+    return QCryptographicHash::hash(seed + payload, QCryptographicHash::Sha256).toHex();
+}
+
+inline QByteArray ClipboardRecord::computeHash() const
+{
+    return hashPayload(type, type == ContentType::Image ? blobData : textData.toUtf8());
+}
 
 Q_DECLARE_METATYPE(ClipboardRecord)

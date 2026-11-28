@@ -1,5 +1,7 @@
 #include "CrashReport.h"
 
+#include "SensitiveDataDetector.h"
+
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -307,7 +309,10 @@ QString redactForSharing(const QString &text)
     // A bare /root outside the reporter's own home gets the same treatment.
     static const QRegularExpression rootDir(QStringLiteral("(?<![\\w])/root(?![\\w])"));
     out.replace(rootDir, QStringLiteral("~"));
-    return out;
+    // Defense-in-depth for the extraLogs invariant: bundled lines must never
+    // carry clipboard payloads, and anything that slips past a caller still
+    // loses its credit-card/credential/token content here.
+    return SensitiveDataDetector::redact(out).text;
 }
 
 QVector<Frame> parseGdbBacktrace(const QString &text)

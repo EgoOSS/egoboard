@@ -1,6 +1,7 @@
 #include <QtTest>
 
 #include "ActiveWindowTracker.h"
+#include "CaptureGate.h"
 #include "ClipboardWatcher.h"
 #include "SettingsManager.h"
 
@@ -25,6 +26,8 @@ private slots:
     void skipsDisabledCaptureType();
     void clipboardChangeDoesNotProcessSynchronously();
     void suppressesOwnClipboardWrites();
+    void gateDoesNotSwallowInterleavedUserCopies();
+    void gateForgetsSelfWritesAfterTheirWindow();
     void ignoresPrimarySelectionWhenDisabled();
     void pausedWatcherSkipsCapturesUntilResumed();
 
@@ -241,12 +244,61 @@ void TestClipboardWatcher::suppressesOwnClipboardWrites()
     settings.setSensitiveMode(SettingsManager::SensitiveMode::Off);
     settings.setIgnoredSourceApps({});
     Tracker tracker;
+    CaptureGate gate;
     ClipboardWatcher watcher(QGuiApplication::clipboard(), &settings, &tracker);
+    watcher.setCaptureGate(&gate);
+    QSignalSpy capturedSpy(&watcher, &ClipboardWatcher::captured);
+    QSignalSpy suppressedSpy(&watcher, &ClipboardWatcher::suppressedOwnChange);
+
+    // The paster registers the record hash its clipboard write will produce;
+    // the echo is dropped on whichever capture path sees it.
+    const QString ownText = QStringLiteral("own clipboard write");
+    gate.expectOwnChange(ClipboardRecord::hashPayload(ContentType::Text,
+                                                      ownText.toUtf8()));
+    setClipboardText(watcher, ownText);
+    QCOMPARE(capturedSpy.count(), 0);
+    QCOMPARE(suppressedSpy.count(), 1);
+}
+
+void TestClipboardWatcher::gateDoesNotSwallowInterleavedUserCopies()
+{
+    SettingsManager settings;
+    settings.setSensitiveMode(SettingsManager::SensitiveMode::Off);
+    settings.setIgnoredSourceApps({});
+    Tracker tracker;
+    CaptureGate gate;
+    ClipboardWatcher watcher(QGuiApplication::clipboard(), &settings, &tracker);
+    watcher.setCaptureGate(&gate);
     QSignalSpy capturedSpy(&watcher, &ClipboardWatcher::captured);
 
-    watcher.suppressOwnSets();
-    setClipboardText(watcher, QStringLiteral("own clipboard write"));
-    QCOMPARE(capturedSpy.count(), 0);
+    // A genuine copy that interleaves with a registered self-write must be
+    // recorded: the gate matches by payload hash, not by "next event".
+    gate.expectOwnChange(ClipboardRecord::hashPayload(
+        ContentType::Text, QByteArrayLiteral("paste-back payload")));
+    setClipboardText(watcher, QStringLiteral("a genuine user copy"));
+    QCOMPARE(capturedSpy.count(), 1);
+}
+
+void TestClipboardWatcher::gateForgetsSelfWritesAfterTheirWindow()
+{
+    SettingsManager settings;
+    settings.setSensitiveMode(SettingsManager::SensitiveMode::Off);
+    settings.setIgnoredSourceApps({});
+    Tracker tracker;
+    CaptureGate gate;
+    ClipboardWatcher watcher(QGuiApplication::clipboard(), &settings, &tracker);
+    watcher.setCaptureGate(&gate);
+    QSignalSpy capturedSpy(&watcher, &ClipboardWatcher::captured);
+
+    // Once the window has passed, a genuine re-copy of the same content is
+    // recorded again (the short grace window keeps it quick).
+    const QString text = QStringLiteral("copied twice");
+    const QByteArray hash =
+        ClipboardRecord::hashPayload(ContentType::Text, text.toUtf8());
+    gate.expectOwnChange(hash, 50);
+    QTest::qWait(120);
+    setClipboardText(watcher, text);
+    QCOMPARE(capturedSpy.count(), 1);
 }
 
 void TestClipboardWatcher::ignoresPrimarySelectionWhenDisabled()

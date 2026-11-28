@@ -4,8 +4,20 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QLocalSocket>
+#include <QRandomGenerator>
+#include <QStandardPaths>
 
 #include <unistd.h>
+
+#ifdef Q_OS_LINUX
+#include <sys/socket.h>
+#endif
+
+namespace {
+// Suffix of the companion file that holds the activation nonce, written next
+// to the lock file (both live in the same owner-only directory).
+constexpr QLatin1String kNonceSuffix(".nonce");
+} // namespace
 
 SingleInstanceGuard::SingleInstanceGuard(const QString &lockFilePath, const QString &serverName,
                                          QObject *parent)
@@ -17,13 +29,42 @@ SingleInstanceGuard::SingleInstanceGuard(const QString &lockFilePath, const QStr
 {
 }
 
-SingleInstanceGuard::~SingleInstanceGuard() = default;
+SingleInstanceGuard::~SingleInstanceGuard()
+{
+    // Only the lock holder owns the nonce file.
+    if (m_lockFile)
+        QFile::remove(m_lockFilePath + kNonceSuffix);
+}
 
 QString SingleInstanceGuard::defaultServerName()
 {
-    // ::getuid() is stable even when $USER is unset/empty; $USER is never
-    // consulted for identity.
+    // Per-UID runtime dir first (security hardening): XDG_RUNTIME_DIR is
+    // 0700 and private to the user, so the socket cannot be squatted from
+    // another account — unlike a predictable /tmp name. ::getuid() is stable
+    // even when $USER is unset/empty; $USER is never consulted for identity.
+    const QString runtime =
+        QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    if (!runtime.isEmpty())
+        return QDir(runtime).filePath(QStringLiteral("egoboard.sock"));
     return QStringLiteral("egoboard-%1").arg(::getuid());
+}
+
+bool SingleInstanceGuard::peerIsSameUser(qintptr socketDescriptor)
+{
+#ifdef Q_OS_LINUX
+    if (socketDescriptor < 0)
+        return false;
+    struct ucred creds = {};
+    socklen_t length = sizeof(creds);
+    if (::getsockopt(int(socketDescriptor), SOL_SOCKET, SO_PEERCRED, &creds, &length) != 0)
+        return false;
+    return creds.uid == ::getuid();
+#else
+    // No peer-credential API: the socket is user-access only (see tryLock),
+    // which is all we can assert there.
+    Q_UNUSED(socketDescriptor)
+    return true;
+#endif
 }
 
 bool SingleInstanceGuard::tryLock()
@@ -41,6 +82,20 @@ bool SingleInstanceGuard::tryLock()
     if (!m_lockFile->tryLock(kLockTimeoutMs)) {
         m_lockFile.reset();
         return false;
+    }
+
+    // Activation nonce (security hardening): written next to the lock file,
+    // owner-only. sendShow() must present it in every request, so a squatted
+    // or stale socket cannot be driven by stray clients. Removed again when
+    // the lock is released (destructor).
+    m_nonce = QByteArray::number(QRandomGenerator::system()->generate64(), 16)
+                  .rightJustified(16, '0');
+    {
+        QFile nonceFile(m_lockFilePath + kNonceSuffix);
+        if (nonceFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            nonceFile.write(m_nonce);
+            nonceFile.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+        }
     }
 
     QLocalServer::removeServer(m_serverName);
@@ -68,12 +123,24 @@ bool SingleInstanceGuard::tryLock()
             QLocalSocket *client = m_server->nextPendingConnection();
             if (!client)
                 return;
+            // Peer credentials (security hardening): only this user may use
+            // the activation socket.
+            if (!peerIsSameUser(client->socketDescriptor())) {
+                qWarning("egoboard: rejecting activation connection from another user");
+                client->abort();
+                client->deleteLater();
+                return;
+            }
             connect(client, &QLocalSocket::disconnected, client, &QLocalSocket::deleteLater);
             connect(client, &QLocalSocket::readyRead, this, [this, client] {
-                // Bounded read: the protocol is a single "show" line.
+                // Bounded read: the protocol is a single "show <nonce>" line.
                 if (client->bytesAvailable() > 64)
                     return;
-                if (client->readAll().startsWith("show"))
+                // The nonce ties the request to this lock holder's socket
+                // (security hardening): stray or stale clients cannot
+                // trigger show.
+                const QByteArray line = client->readAll().trimmed();
+                if (line == "show " + m_nonce)
                     emit showRequested();
             });
         });
@@ -83,12 +150,25 @@ bool SingleInstanceGuard::tryLock()
 
 bool SingleInstanceGuard::sendShow()
 {
+    // The request carries the primary's activation nonce (written next to the
+    // lock file when the lock was acquired): the genuine instance accepts
+    // nothing else.
+    QByteArray nonce;
+    {
+        QFile nonceFile(m_lockFilePath + kNonceSuffix);
+        if (!nonceFile.open(QIODevice::ReadOnly))
+            return false; // no nonce: no primary to signal
+        nonce = nonceFile.readAll().trimmed();
+    }
+    if (nonce.isEmpty())
+        return false;
+
     // kSocketTimeoutMs (300 ms) bounds both the connect and the write: a
     // secondary must exit promptly instead of hanging on a dead socket.
     QLocalSocket socket;
     socket.connectToServer(m_serverName);
     if (socket.waitForConnected(kSocketTimeoutMs)) {
-        socket.write("show\n");
+        socket.write("show " + nonce + '\n');
         socket.flush();
         socket.waitForBytesWritten(kSocketTimeoutMs);
         socket.disconnectFromServer();

@@ -15,6 +15,11 @@ qint64 SnippetManager::createSnippet(const QString &name, const QString &templat
 {
     if (name.trimmed().isEmpty() || templateText.isEmpty())
         return 0;
+    if (templateText.toUtf8().size() > kMaxTemplateBytes) {
+        qWarning("egoboard: createSnippet refused: template exceeds %d kB",
+                 kMaxTemplateBytes / 1024);
+        return 0;
+    }
     QSqlQuery q(m_db);
     q.prepare(QStringLiteral("INSERT INTO snippets (name, template, shortcut, created_ms) VALUES (:n, :t, :s, :c)"));
     q.bindValue(QStringLiteral(":n"), name.trimmed());
@@ -33,6 +38,11 @@ bool SnippetManager::updateSnippet(qint64 id, const QString &name, const QString
 {
     if (name.trimmed().isEmpty() || templateText.isEmpty())
         return false;
+    if (templateText.toUtf8().size() > kMaxTemplateBytes) {
+        qWarning("egoboard: updateSnippet refused: template exceeds %d kB",
+                 kMaxTemplateBytes / 1024);
+        return false;
+    }
     QSqlQuery q(m_db);
     q.prepare(QStringLiteral("UPDATE snippets SET name = :n, template = :t, shortcut = :s WHERE id = :id"));
     q.bindValue(QStringLiteral(":n"), name.trimmed());
@@ -94,8 +104,15 @@ std::optional<Snippet> SnippetManager::snippet(qint64 id) const
 
 QString SnippetManager::expand(const QString &tmpl, const QString &clipboardText)
 {
+    // Output bound on every exit path: the clipboard side is not trusted to
+    // be small (pasteSnippet expands against whatever is on the clipboard).
+    const auto bounded = [](QString text) {
+        if (text.size() > kMaxExpandedChars)
+            text.truncate(kMaxExpandedChars);
+        return text;
+    };
     if (tmpl.isEmpty() || !tmpl.contains(QStringLiteral("{{")))
-        return tmpl;
+        return bounded(tmpl);
     const QString date = QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd"));
     const QString time = QTime::currentTime().toString(QStringLiteral("HH:mm"));
     const QString datetime = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
@@ -145,7 +162,7 @@ QString SnippetManager::expand(const QString &tmpl, const QString &clipboardText
         result.append(out.mid(lastPos));
         out = result;
     }
-    return out;
+    return bounded(out);
 }
 
 QString SnippetManager::expandSnippet(qint64 id, const QString &clipboardText) const

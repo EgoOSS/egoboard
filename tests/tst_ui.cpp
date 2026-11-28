@@ -5,6 +5,7 @@
 #include "IconThemeIndex.h"
 #include "IconThemeManager.h"
 #include "TextAppearance.h"
+#include "ThemeFileAccess.h"
 #include "ThemeManager.h"
 
 #include <KColorScheme>
@@ -20,6 +21,7 @@
 #include <QPalette>
 #include <QSet>
 #include <QStyle>
+#include <QTemporaryDir>
 #include <QTextDocument>
 #include <QVector>
 
@@ -93,6 +95,7 @@ private slots:
     void raisesUnreadableTextToTheContrastFloor();
     void keepsEveryInstalledSchemeReadable();
     void appliesTextOverridesAndFontSize();
+    void themeFileReadsAreVerified();
 };
 
 void TestUiLogic::detectsPreviewModes()
@@ -562,6 +565,61 @@ void TestUiLogic::appliesTextOverridesAndFontSize()
                      ColorSchemeIndex::filePath(QStringLiteral("dark")))),
                  {})
                  .color(QPalette::Text));
+}
+
+void TestUiLogic::themeFileReadsAreVerified()
+{
+    // Security hardening (theme TOCTOU): the verified read refuses symlinks,
+    // oversized files and anything outside the theme root, and parses only
+    // the bytes that passed those checks.
+    QTemporaryDir root;
+    QVERIFY(root.isValid());
+    const QString goodPath = root.filePath(QStringLiteral("Good.colors"));
+    {
+        QFile file(goodPath);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("[General]\nName=Verified\n");
+    }
+    const auto bytes = ThemeFileAccess::readVerified(goodPath, root.path());
+    QVERIFY(bytes.has_value());
+    QCOMPARE(*bytes, QByteArray("[General]\nName=Verified\n"));
+
+    const auto config = ThemeFileAccess::openVerifiedConfig(goodPath, root.path());
+    QVERIFY(config);
+    QCOMPARE(config.config->group(QStringLiteral("General"))
+                 .readEntry(QStringLiteral("Name"), QString()),
+             QStringLiteral("Verified"));
+
+    // Symlinks are refused even when the target is fine.
+    const QString linkPath = root.filePath(QStringLiteral("Link.colors"));
+    QVERIFY(QFile::link(goodPath, linkPath));
+    QVERIFY(!ThemeFileAccess::readVerified(linkPath, root.path()));
+    QVERIFY(!ThemeFileAccess::openVerifiedConfig(linkPath, root.path()));
+
+    // Oversized files are refused (an unbounded INI parse is a DoS vector).
+    const QString hugePath = root.filePath(QStringLiteral("Huge.colors"));
+    {
+        QFile file(hugePath);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QByteArray(ThemeFileAccess::kMaxThemeFileBytes + 1, 'x'));
+    }
+    QVERIFY(!ThemeFileAccess::readVerified(hugePath, root.path()));
+
+    // Files outside the theme root are refused.
+    QTemporaryDir outside;
+    QVERIFY(outside.isValid());
+    const QString outsidePath = outside.filePath(QStringLiteral("Elsewhere.colors"));
+    {
+        QFile file(outsidePath);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("[General]\nName=Elsewhere\n");
+    }
+    QVERIFY(!ThemeFileAccess::readVerified(outsidePath, root.path()));
+
+    // Directories and missing files are refused.
+    QVERIFY(!ThemeFileAccess::readVerified(root.path(), root.path()));
+    QVERIFY(!ThemeFileAccess::readVerified(root.filePath(QStringLiteral("missing")),
+                                           root.path()));
 }
 
 QTEST_MAIN(TestUiLogic)

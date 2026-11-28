@@ -1,5 +1,7 @@
 #include "ColorSchemeIndex.h"
 
+#include "ThemeFileAccess.h"
+
 #include <KConfigGroup>
 #include <KSharedConfig>
 
@@ -46,11 +48,16 @@ bool isPlainSchemeId(const QString &id)
 
 QString displayNameOfFile(const QString &path, const QString &fallback)
 {
-    if (QFileInfo(path).isSymLink())
+    // Verified single-open parse (security hardening — theme TOCTOU): the
+    // symlink/size checks and the INI parse see the same open file (fd +
+    // fstat + canonical-prefix re-check), never a re-resolved path. A file
+    // that fails verification falls back to its id — same as the old
+    // symlink/size refusals.
+    const ThemeFileAccess::VerifiedConfig config =
+        ThemeFileAccess::openVerifiedConfig(path, QFileInfo(path).absolutePath());
+    if (!config)
         return fallback;
-    if (QFileInfo(path).size() > 256 * 1024)
-        return fallback; // unbounded INI parse is a DoS vector
-    QString name = KSharedConfig::openConfig(path)
+    QString name = config.config
                        ->group(QStringLiteral("General"))
                        .readEntry(QStringLiteral("Name"), fallback);
     name = name.trimmed().left(80);

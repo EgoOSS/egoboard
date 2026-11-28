@@ -25,6 +25,7 @@ private slots:
     void allDescriptors();
     void resolvesNamesAndHandlesEmptyChains();
     void preservesLineTransformEdgeCases();
+    void enforcesInputCapAndBoundedEntityLoop();
 };
 
 void TestTransforms::trim()
@@ -209,6 +210,32 @@ void TestTransforms::preservesLineTransformEdgeCases()
     QCOMPARE(TransformEngine::apply(TransformEngine::TransformId::RemoveEmptyLines,
                                     QStringLiteral("\n  \nvalue\n")).output,
              QStringLiteral("value"));
+}
+
+void TestTransforms::enforcesInputCapAndBoundedEntityLoop()
+{
+    // Input cap: >1 MB inputs are refused, not processed.
+    const QString huge(1024 * 1024 + 1, QLatin1Char('a'));
+    const auto refused =
+        TransformEngine::apply(TransformEngine::TransformId::Uppercase, huge);
+    QVERIFY(!refused.ok);
+    QVERIFY(!refused.error.isEmpty());
+
+    // Nested entities still decode within the pass bound.
+    QCOMPARE(TransformEngine::apply(TransformEngine::TransformId::HtmlUnescape,
+                                    QStringLiteral("&#x26;#65;")).output,
+             QStringLiteral("A"));
+
+    // The decoder is pass-bounded: a chain that would need one shift per
+    // byte (&#x26;#x26;#x26;…) terminates quickly and leaves residual entity
+    // text instead of looping to the end.
+    QString chain = QStringLiteral("&#x26;");
+    chain += QStringLiteral("#x26;").repeated(500);
+    const auto bounded =
+        TransformEngine::apply(TransformEngine::TransformId::HtmlUnescape, chain);
+    QVERIFY(bounded.ok);
+    QVERIFY(bounded.output.contains(QStringLiteral("#x26;"))); // stopped at the cap
+    QVERIFY(bounded.output.size() < chain.size()); // but did real work
 }
 
 QTEST_GUILESS_MAIN(TestTransforms)

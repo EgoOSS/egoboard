@@ -9,6 +9,14 @@
 
 namespace {
 
+// Input bound for apply(): transforms run on the GUI thread over whatever is
+// on the clipboard or in a preview; huge payloads must not stall it.
+constexpr int kMaxInputChars = 1024 * 1024;
+// Iteration bound for numeric entity decoding: each pass strictly shrinks the
+// string, but crafted deep chains (&#x26;#x26;#x26;…) would make the naive
+// loop quadratic. Beyond this many passes residual entity text is left as-is.
+constexpr int kMaxEntityPasses = 16;
+
 QString htmlUnescape(const QString &in)
 {
     QString out = in;
@@ -18,29 +26,24 @@ QString htmlUnescape(const QString &in)
     out.replace(QStringLiteral("&#39;"), QStringLiteral("'"));
     out.replace(QStringLiteral("&apos;"), QStringLiteral("'"));
     out.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
-    // numeric entities &#x...; and &#...;
+    // numeric entities &#x...; and &#...; — iterated so nested encodings
+    // (&amp;#65;) resolve too, bounded by kMaxEntityPasses.
     static const QRegularExpression hexRe(QStringLiteral("&#x([0-9a-fA-F]+);"));
     static const QRegularExpression decRe(QStringLiteral("&#([0-9]+);"));
-    // iterative: replace hex then dec
-    auto it = hexRe.globalMatch(out);
-    // Avoid complexity: do simple loop with replace
-    // Use while loops
     QRegularExpressionMatch m;
-    while ((m = hexRe.match(out)).hasMatch()) {
+    for (int pass = 0; pass < kMaxEntityPasses && (m = hexRe.match(out)).hasMatch(); ++pass) {
         bool ok = false;
         const int code = m.captured(1).toInt(&ok, 16);
-        if (ok)
-            out.replace(m.captured(0), QChar(code));
-        else
+        if (!ok)
             break;
+        out.replace(m.captured(0), QChar(code));
     }
-    while ((m = decRe.match(out)).hasMatch()) {
+    for (int pass = 0; pass < kMaxEntityPasses && (m = decRe.match(out)).hasMatch(); ++pass) {
         bool ok = false;
         const int code = m.captured(1).toInt(&ok, 10);
-        if (ok)
-            out.replace(m.captured(0), QChar(code));
-        else
+        if (!ok)
             break;
+        out.replace(m.captured(0), QChar(code));
     }
     return out;
 }
@@ -144,6 +147,8 @@ std::optional<TransformEngine::TransformId> TransformEngine::idForName(const QSt
 
 TransformEngine::Result TransformEngine::apply(TransformId id, const QString &input)
 {
+    if (input.size() > kMaxInputChars)
+        return {false, {}, QObject::tr("Input too large for transform (>1 MB)")};
     switch (id) {
     case TransformId::Trim: {
         return {true, input.trimmed(), {}};

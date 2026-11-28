@@ -1,5 +1,6 @@
 #include "WlrDataControlHelper.h"
 #include "ActiveWindowTracker.h"
+#include "CaptureGate.h"
 #include "SettingsManager.h"
 #include "SensitiveDataDetector.h"
 
@@ -32,7 +33,6 @@
 
 namespace {
 
-constexpr qint64 kSuppressMs = 2000;
 constexpr qint64 kMaxOfferBytes = 5 * 1024 * 1024;
 constexpr qint64 kReadBudgetMs = 1200; // total mime-read budget per selection
 constexpr qint64 kMaxImagePixels = 16 * 1024 * 1024;
@@ -166,9 +166,10 @@ bool isFilePathListLocal(const QString &text, QStringList *out) {
     return true;
 }
 
+// Single hash definition lives on ClipboardRecord::hashPayload (shared with
+// ClipboardWatcher and the self-write capture gate).
 QByteArray hashPayloadLocal(ContentType t, const QByteArray &p) {
-    const QByteArray seed = QByteArray(contentTypeTag(t)) + '\0';
-    return QCryptographicHash::hash(seed + p, QCryptographicHash::Sha256).toHex();
+    return ClipboardRecord::hashPayload(t, p);
 }
 
 // Sensitive detection incl. user-defined patterns — must match ClipboardWatcher
@@ -444,8 +445,6 @@ void WlrDataControlHelper::stop() {
     m_started = false;
 }
 
-void WlrDataControlHelper::suppressOwnSets() { m_suppressUntil = QDeadlineTimer(kSuppressMs); }
-
 void WlrDataControlHelper::onManagerActiveChanged() {
     if (!m_manager || !m_manager->isActive()) { destroyDevice(); emit activeChanged(isActive()); return; }
     m_wlrSeatAttempts = 0; // a fresh registry gets a fresh retry budget
@@ -675,6 +674,10 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
     }
     delete mimeData;
     if (record.hash.isEmpty()) return;
+    // Shared self-write gate: egoboard's own clipboard writes registered the
+    // hash they produce (see AutoPaster::copyToClipboard); drop the echo here
+    // on whichever capture path sees it.
+    if (m_gate && m_gate->suppressIfOwn(record.hash)) return;
     // Same capture-type filter the QClipboard watcher applies.
     if (m_settings && !m_settings->captureTypeEnabled(record.type))
         return;
@@ -738,8 +741,6 @@ void WlrDataControlHelper::fetchMimesAsync(
                     return; // superseded by a newer selection, or stopped
                 if (m_paused)
                     return;
-                if (!m_suppressUntil.hasExpired())
-                    return; // a paste-back landed while reading
                 buildMimeFromBlobs(watcher->result(), wantFiles, wantImage, wantText,
                                    wantRich, generation);
             });
@@ -866,7 +867,6 @@ void WlrDataControlHelper::dispatchSelection(
     const std::function<void(const QString &, int)> &receive)
 {
     if (m_paused) return; // capture paused (manual or session locked)
-    if (!m_suppressUntil.hasExpired()) return;
 
     auto *native = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>();
     struct wl_display *display = native ? native->display() : nullptr;

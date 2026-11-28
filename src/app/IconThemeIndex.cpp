@@ -1,5 +1,7 @@
 #include "IconThemeIndex.h"
 
+#include "ThemeFileAccess.h"
+
 #include <KConfigGroup>
 #include <KSharedConfig>
 
@@ -26,11 +28,17 @@ bool isPlainIconId(const QString &id)
         && !id.contains(QLatin1Char('\\')) && !id.startsWith(QLatin1Char('.'));
 }
 
-// The icon theme metadata group inside a theme's index.theme.
-KConfigGroup themeGroup(const QString &directory)
+// One key from the icon theme metadata inside a theme's index.theme.
+// Verified single-open parse (security hardening — theme TOCTOU): the
+// existence/canonical checks and the parse see the same open file (fd +
+// fstat + canonical-prefix re-check), never a re-resolved path.
+QString themeEntry(const QString &directory, const QString &key, const QString &fallback)
 {
-    return KSharedConfig::openConfig(QDir(directory).absoluteFilePath(kIndexFileName))
-        ->group(QStringLiteral("Icon Theme"));
+    const ThemeFileAccess::VerifiedConfig config = ThemeFileAccess::openVerifiedConfig(
+        QDir(directory).absoluteFilePath(kIndexFileName), directory);
+    if (!config)
+        return fallback;
+    return config.config->group(QStringLiteral("Icon Theme")).readEntry(key, fallback);
 }
 
 // An icon theme must declare icon directories. Cursor themes ship an
@@ -50,7 +58,7 @@ bool isIconTheme(const QString &directory)
     if (!canonDir.isEmpty() && !canonIndex.isEmpty()
         && !canonIndex.startsWith(canonDir + QLatin1Char('/')))
         return false;
-    return !themeGroup(directory).readEntry(QStringLiteral("Directories"), QString()).isEmpty();
+    return !themeEntry(directory, QStringLiteral("Directories"), QString()).isEmpty();
 }
 
 // Directory of the first installed theme with this id, empty when there is none.
@@ -110,7 +118,7 @@ QVector<IconThemeIndex::Entry> IconThemeIndex::scan()
             if (!isIconTheme(path))
                 continue;
             seenIds.insert(id);
-            QString name = themeGroup(path).readEntry(QStringLiteral("Name"), id);
+            QString name = themeEntry(path, QStringLiteral("Name"), id);
             // Sanitize display names: planted index.theme files must not spoof
             // the list with control chars, RTL overrides or huge blobs.
             name = name.trimmed().left(80);

@@ -1,5 +1,4 @@
 #pragma once
-#include <QDeadlineTimer>
 #include <QObject>
 #include <QTimer>
 #include <QHash>
@@ -12,6 +11,7 @@
 class IActiveWindowTracker;
 class SettingsManager;
 class QMimeData;
+class CaptureGate;
 
 // Privileged Wayland helper for focus-free clipboard observation.
 //
@@ -42,11 +42,15 @@ public:
 
     void start();
     void stop();
-    void suppressOwnSets();
 
     // Paused capture: new selections are ignored until resumed.
     void setPaused(bool paused) { m_paused = paused; }
     bool isPaused() const { return m_paused; }
+
+    // Shared hash-based self-write gate (also fed by ClipboardWatcher and
+    // AutoPaster): captures whose record hash matches a registered own
+    // clipboard write are dropped instead of being recorded as new entries.
+    void setCaptureGate(CaptureGate *gate) { m_gate = gate; }
 
 signals:
     void captured(const ClipboardRecord &record);
@@ -125,7 +129,7 @@ private:
     void *m_extPendingOffer = nullptr;
     bool m_extPendingPrimary = false;
 
-    QDeadlineTimer m_suppressUntil; // monotonic: immune to wall-clock jumps
+    CaptureGate *m_gate = nullptr; // shared self-write gate, not owned
     bool m_started = false;
     bool m_paused = false;
     // Invalidates in-flight async reads: a completion whose generation no

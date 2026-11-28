@@ -16,6 +16,7 @@ private slots:
     void expandSnippet();
     void validatesWritesAndEmitsChanges();
     void preservesUnknownPlaceholders();
+    void enforcesTemplateAndOutputCaps();
     void cleanupTestCase();
 
 private:
@@ -126,6 +127,23 @@ void TestSnippets::preservesUnknownPlaceholders()
     QCOMPARE(SnippetManager::expand(QString(), QStringLiteral("ignored")), QString());
     QCOMPARE(SnippetManager::expand(QStringLiteral("literal text"), QStringLiteral("ignored")),
              QStringLiteral("literal text"));
+}
+
+void TestSnippets::enforcesTemplateAndOutputCaps()
+{
+    // Template cap: create/update refuse templates above 64 kB.
+    const QString huge(SnippetManager::kMaxTemplateBytes + 1, QLatin1Char('a'));
+    QCOMPARE(m_mgr->createSnippet(QStringLiteral("huge"), huge), 0);
+    const qint64 id =
+        m_mgr->createSnippet(QStringLiteral("ok"), QStringLiteral("{{clipboard}}"));
+    QVERIFY(id != 0);
+    QVERIFY(!m_mgr->updateSnippet(id, QStringLiteral("ok"), huge, {}));
+
+    // Output cap: expansion truncates at 1 MiB whatever the clipboard holds.
+    const QString bigClipboard(SnippetManager::kMaxExpandedChars + 100, QLatin1Char('x'));
+    const QString out =
+        SnippetManager::expand(QStringLiteral("{{clipboard}}"), bigClipboard);
+    QCOMPARE(out.size(), SnippetManager::kMaxExpandedChars);
 }
 
 QTEST_GUILESS_MAIN(TestSnippets)

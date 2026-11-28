@@ -32,6 +32,12 @@ struct Snippet {
 class SnippetManager : public QObject {
     Q_OBJECT
 public:
+    // Caps: templates above 64 kB are refused at create/update time and the
+    // expansion output is truncated at 1 MiB, so a hostile template/clipboard
+    // pair cannot amplify into an unbounded paste payload.
+    static constexpr int kMaxTemplateBytes = 64 * 1024;
+    static constexpr int kMaxExpandedChars = 1024 * 1024;
+
     explicit SnippetManager(QSqlDatabase db, QObject *parent = nullptr);
 
     qint64 createSnippet(const QString &name, const QString &templateText,

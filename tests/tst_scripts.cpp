@@ -43,6 +43,10 @@ private slots:
     void exportFormPreprocessing();
     void metaQuotingAndDefaults();
     void applyUsesCachedSourceUntilReload();
+    void tamperedScriptIsRefusedUntilReapproved();
+    void matchPatternIsValidated();
+    void outputCapRefusesHugeResults();
+    void trustBoundaryRefusesUntrustedDirAndFiles();
 
 private:
     void writeScript(const QString &name, const QByteArray &source);
@@ -607,10 +611,125 @@ void TestScripts::applyUsesCachedSourceUntilReload()
     QVERIFY2(cached.ok, qPrintable(cached.error));
     QCOMPARE(cached.output, QStringLiteral("v1"));
 
+    // Changed content is refused at reload (the hash allowlist pins
+    // approved content); after re-approval it applies fresh.
+    manager.reload();
+    const auto refused = manager.apply(QStringLiteral("stale"), QStringLiteral("data"));
+    QVERIFY(!refused.ok);
+
+    QVERIFY(QFile::remove(ScriptActionManager::manifestPath()));
     manager.reload();
     const auto fresh = manager.apply(QStringLiteral("stale"), QStringLiteral("data"));
     QVERIFY2(fresh.ok, qPrintable(fresh.error));
     QCOMPARE(fresh.output, QStringLiteral("v2"));
+}
+
+void TestScripts::tamperedScriptIsRefusedUntilReapproved()
+{
+    writeScript(QStringLiteral("tamp.js"),
+                "function transform(text) { return text + \"!\"; }\n");
+    ScriptActionManager manager;
+    QVERIFY(manager.hasAction(QStringLiteral("tamp")));
+
+    writeScript(QStringLiteral("tamp.js"),
+                "function transform(text) { return text + \"?\"; }\n");
+    manager.reload();
+    QVERIFY(!manager.hasAction(QStringLiteral("tamp")));
+    bool mentionsTamp = false;
+    for (const QString &problem : manager.problems())
+        mentionsTamp = mentionsTamp || problem.contains(QStringLiteral("tamp"));
+    QVERIFY2(mentionsTamp, qPrintable(manager.problems().join(QLatin1Char('\n'))));
+
+    QVERIFY(QFile::remove(ScriptActionManager::manifestPath()));
+    manager.reload();
+    QVERIFY(manager.hasAction(QStringLiteral("tamp")));
+
+    // Cleanup: the actions folder is shared across slots.
+    QVERIFY(QFile::remove(QDir(ScriptActionManager::actionsDir())
+                              .filePath(QStringLiteral("tamp.js"))));
+}
+
+void TestScripts::matchPatternIsValidated()
+{
+    // Patterns longer than 200 characters or not compiling are ignored (and
+    // reported), so a planted edit cannot persist a pathological pattern.
+    const QByteArray longPattern(300, 'a');
+    writeScript(QStringLiteral("pat-long.js"),
+                "function transform(text) { return text; }\n"
+                "var meta = { match: \""
+                    + longPattern + "\" };\n");
+    writeScript(QStringLiteral("pat-bad.js"),
+                "function transform(text) { return text; }\n"
+                "var meta = { match: \"[unclosed\" };\n");
+    writeScript(QStringLiteral("pat-ok.js"),
+                "function transform(text) { return text; }\n"
+                "var meta = { match: \"^\\\\s*\\\\{\" };\n");
+
+    ScriptActionManager manager;
+    const auto find = [&manager](const QString &id) -> ScriptAction {
+        for (const auto &a : manager.actions())
+            if (a.id == id)
+                return a;
+        return {};
+    };
+    QVERIFY(find(QStringLiteral("pat-long")).hasTransform);
+    QVERIFY(find(QStringLiteral("pat-long")).matchPattern.isEmpty());
+    QVERIFY(find(QStringLiteral("pat-bad")).hasTransform);
+    QVERIFY(find(QStringLiteral("pat-bad")).matchPattern.isEmpty());
+    QVERIFY(!find(QStringLiteral("pat-ok")).matchPattern.isEmpty());
+
+    // Cleanup: the actions folder is shared across slots.
+    for (const char *name : {"pat-long.js", "pat-bad.js", "pat-ok.js"})
+        QFile::remove(QDir(ScriptActionManager::actionsDir())
+                          .filePath(QString::fromLatin1(name)));
+}
+
+void TestScripts::outputCapRefusesHugeResults()
+{
+    writeScript(QStringLiteral("big-out.js"),
+                "function transform(text) { return new Array(2000001).join(\"x\"); }\n");
+    ScriptActionManager manager;
+    const auto res = manager.apply(QStringLiteral("big-out"), QStringLiteral("data"));
+    QVERIFY(!res.ok);
+    QVERIFY(res.error.contains(QStringLiteral("output")));
+
+    // Cleanup: the actions folder is shared across slots.
+    QVERIFY(QFile::remove(QDir(ScriptActionManager::actionsDir())
+                              .filePath(QStringLiteral("big-out.js"))));
+}
+
+void TestScripts::trustBoundaryRefusesUntrustedDirAndFiles()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QVERIFY(ScriptActionManager::actionsDirIsTrusted(dir.path())); // 0700 by default
+
+    // Group/other access to the folder is refused.
+    QVERIFY(QFile::setPermissions(dir.path(), QFile::ReadOwner | QFile::WriteOwner
+                                             | QFile::ExeOwner | QFile::ReadOther
+                                             | QFile::ExeOther));
+    QVERIFY(!ScriptActionManager::actionsDirIsTrusted(dir.path()));
+    QVERIFY(QFile::setPermissions(dir.path(),
+                                  QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    QVERIFY(!ScriptActionManager::actionsDirIsTrusted(dir.filePath(QStringLiteral("missing"))));
+
+    // Script files must be regular files owned by us and not writable by others.
+    const QString filePath = dir.filePath(QStringLiteral("ok.js"));
+    {
+        QFile f(filePath);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("x");
+    }
+    QVERIFY(QFile::setPermissions(filePath, QFile::ReadOwner | QFile::WriteOwner));
+    QVERIFY(ScriptActionManager::isTrustedScriptFile(QFileInfo(filePath)));
+    QVERIFY(QFile::setPermissions(filePath, QFile::ReadOwner | QFile::WriteOwner
+                                             | QFile::WriteOther));
+    QVERIFY(!ScriptActionManager::isTrustedScriptFile(QFileInfo(filePath)));
+
+    // Symlinks are refused even when the target looks fine.
+    const QString linkPath = dir.filePath(QStringLiteral("link.js"));
+    QVERIFY(QFile::link(filePath, linkPath));
+    QVERIFY(!ScriptActionManager::isTrustedScriptFile(QFileInfo(linkPath)));
 }
 
 QTEST_GUILESS_MAIN(TestScripts)

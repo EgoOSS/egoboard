@@ -18,45 +18,61 @@ history, not here:
   source app/window are HTML-escaped; `Files` paste entries must be absolute
 - Encrypted history never falls back to plaintext backup JSON
 - Suppress windows use `QDeadlineTimer` (monotonic)
+- **D-Bus read/control interface split** (2026-11-29): `data/org.egoboard.Egoboard.xml`
+  is the checked-in contract (`org.egoboard.Egoboard` read vs.
+  `org.egoboard.Egoboard.Control` write/automation, pinned against the
+  exported adaptors by `tst_krunner`); control callers must be same-UID *and*
+  a known automation client (krunner, kwin, egoboard — resolved from
+  `/proc/<pid>/exe`), so paste/copy/pin/delete no longer accept any same-UID
+  caller.
+- **Single dedup gate** (2026-11-29): one hash-based `CaptureGate` shared by
+  the QClipboard and data-control capture paths and fed by `AutoPaster`
+  (predicted recapture hash per write); the per-path token/blanket-window
+  suppressors are gone, so interleaved genuine copies are never swallowed and
+  both paths see the same gate.
+- **Theme TOCTOU** (2026-11-29): `ThemeFileAccess` opens theme files once by
+  fd (`O_NOFOLLOW` + `fstat` + canonical-prefix re-check + size cap) and parses
+  exactly the verified bytes (private temp snapshot for KConfig), replacing
+  every `exists()`→`openConfig()` / `isIconTheme()`→`themeGroup()` pair.
+- **`SystemThemeWatcher` fingerprint** (2026-11-29): content-hash fingerprint
+  (bounded read, size seeded — mtime+size collisions no longer suppress real
+  changes), `changed()` token-bucket rate limited (~1 s, trailing emit), and
+  every trigger re-reads and re-validates the theme ids in kdeglobals (plain
+  ids only) before waking the app.
+- **Script actions trust boundary** (2026-11-29): `actionsDir` forced to `0700`
+  and owned-by-us (untrusted folder loads nothing), every script file must be
+  owner-only writable and is pinned by SHA-256 in the `.approved-hashes`
+  allowlist (first sight approves a trusted file; changed content stops
+  running until the manifest is removed — tamper-evidence, not a same-UID
+  defense), `matchPattern` is length-bounded (≤ 200) and must compile, and
+  script output is capped at 1 MB. Problems surface in Settings ▸ Automation.
+- **Snippet/transform caps** (2026-11-29): `createSnippet`/`updateSnippet`
+  refuse templates above 64 kB, `SnippetManager::expand` truncates at 1 MiB,
+  `TransformEngine::apply` refuses input above 1 MiB, and the HTML entity
+  decoder is pass-bounded (deep chains terminate instead of going quadratic).
+- **X11 paste focus check** (2026-11-29): keystroke injection (XTest/xdotool)
+  verifies the keyboard focus first (no egoboard window focused; `XGetInputFocus`
+  not `None`/`PointerRoot` where Xlib is available) and falls back to the
+  manual notification instead of pasting into the wrong window.
+- **`SingleInstanceGuard` transport** (2026-11-29): per-UID
+  `RuntimeLocation` socket (fallback: uid-derived name), server-side
+  `SO_PEERCRED` same-UID check, and a random lock nonce required in every
+  `show <nonce>` request (stray or squatted sockets cannot trigger show).
+- **Vendored Wayland XML provenance** (2026-11-29):
+  `third_party/protocols/README.md` records upstreams + pinned SHA-256; CMake
+  verifies every vendored file at configure time and prefers the system
+  `wayland-protocols` copy of `ext-data-control-v1` when present.
+- **`CrashReport` invariant** (2026-11-29): `extraLogs` callers are
+  clipboard-free by construction (documented on the field), and every bundled
+  string additionally passes `SensitiveDataDetector::redact` (credit cards,
+  credentials, tokens) in `redactForSharing` as a backstop.
 
-## P0 — data disclosure
+## P2 — platform / supply chain (remaining process work)
 
-- [ ] **Split the D-Bus interface into read vs. write (remaining).** Still
-  open: a checked-in XML interface file (`Search/Preview` vs.
-  `Paste/Copy/Pin/Delete`) and a caller allowlist beyond same-UID (e.g. KRunner
-  only for automation). Paste/copy/pin/delete still accept any same-UID caller.
-
-## P1 — local robustness
-
-- [ ] **Single dedup gate.** Suppress windows are monotonic now; still open:
-  one hash-based dedup gate shared by the QClipboard and data-control capture
-  paths.
-- [ ] **Theme TOCTOU.** `exists()` → `openConfig()` and
-  `isIconTheme()` → `themeGroup()` re-resolve the path; open by fd +
-  `fstat` + canonical-prefix re-check instead.
-- [ ] **`SystemThemeWatcher` fingerprint.** `mtime+size` collides and the
-  config-change signal is unauthenticated: hash file contents, rate-limit
-  `changed()` (~1/s token bucket), re-validate theme ids after every trigger.
-- [ ] **Script actions trust boundary.** `actionsDir` `0700` + world-writable
-  warning, per-script hash allowlist, 1 MB output cap, `matchPattern`
-  validation (length ≤ 200, must compile) so a planted `.js` cannot persist
-  a ReDoS pattern.
-- [ ] **Snippet/transform caps.** `createSnippet` template ≤ 64 KB, `expand`
-  output ≤ 1 MB, `TransformEngine::apply()` input ≤ 1 MB, entity-loop bound.
-
-## P2 — platform / supply chain
-
-- [ ] **X11 paste focus check.** Verify `XGetInputFocus()` before
-  `XTestFakeKeyEvent`/`xdotool` injection so keystrokes cannot land in the
-  wrong window after the 180 ms hide delay.
-- [ ] **`SingleInstanceGuard` peer credentials.** `SO_PEERCRED`/`socketDescriptor`
-  check on the local socket, nonce from the lockfile, socket under per-UID
-  `RuntimeLocation` instead of a predictable `/tmp` name.
-- [ ] **AppImage provenance.** Publish `APPIMAGETOOL_SHA256` with releases,
-  build in a pinned container, gate vendored `.so` with `trivy`/`grype`,
-  sign the AppImage (GPG) + `.sha256`.
-- [ ] **Vendored Wayland XML provenance.** `third_party/protocols/README`
-  with upstream URL + commit, `file(SHA256)` verify at configure time, prefer
-  system `wayland-protocols` when available.
-- [ ] **`CrashReport` invariant.** Keep `extraLogs` callers clipboard-free by
-  construction (no payload strings in log lines that get bundled).
+- [ ] **AppImage provenance (release process).** The build script now scans
+  the bundled libraries with `trivy`/`grype` (fails on HIGH/CRITICAL),
+  writes `<name>.AppImage.sha256`, and GPG-signs when `EGOBOARD_SIGN_KEY` is
+  set. Still open: publish `APPIMAGETOOL_SHA256` with every release (the
+  script verifies it when set and refuses on mismatch), build inside a pinned
+  container image, and verify the published signature in
+  `docs/release-checklist.md` before tagging.

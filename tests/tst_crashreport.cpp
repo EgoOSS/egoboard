@@ -28,6 +28,7 @@ private slots:
     void elfFixtureReportsBuildIdAndSymbols();
     void boundsCapLogsAndFrames();
     void collectWithoutProbesIsHermetic();
+    void extraLogsNeverCarrySecretsIntoTheBundle();
     void summaryServesBothCliAndSettings();
     void probesDegradeGracefullyWithoutTools();
 
@@ -377,6 +378,25 @@ void TestCrashReport::collectWithoutProbesIsHermetic()
     const QJsonObject json = CrashReport::toJson(data);
     QVERIFY(!json.contains(QStringLiteral("entries")));
     QVERIFY(!json.contains(QStringLiteral("clipboard")));
+}
+
+void TestCrashReport::extraLogsNeverCarrySecretsIntoTheBundle()
+{
+    // Security invariant (P2): clipboard payload strings must never reach the
+    // bundle through extraLogs. Callers keep them out by construction; the
+    // redaction pipeline is the defense-in-depth backstop.
+    CrashReport::Env env;
+    env.appVersion = QStringLiteral("0.1.0-test");
+    env.runToolProbes = false;
+    env.extraLogs << QStringLiteral("egoboard: copied 4111 1111 1111 1111 to the clipboard")
+                  << QStringLiteral("egoboard: password=hunter2 was flagged")
+                  << QStringLiteral("egoboard: api_key = Zx9pQ2mT5rW8vL1nH4jK6sD0fG3bC7xA");
+    const CrashReport::Data data = CrashReport::collect(env);
+    const QString logs = data.logs.join(QLatin1Char('\n'));
+    QVERIFY(!logs.contains(QStringLiteral("4111 1111 1111 1111")));
+    QVERIFY(!logs.contains(QStringLiteral("hunter2")));
+    QVERIFY(!logs.contains(QStringLiteral("Zx9pQ2mT5rW8vL1nH4jK6sD0fG3bC7xA")));
+    QVERIFY(logs.contains(QStringLiteral("••••")));
 }
 
 void TestCrashReport::summaryServesBothCliAndSettings()

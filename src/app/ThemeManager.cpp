@@ -1,11 +1,13 @@
 #include "ThemeManager.h"
 
 #include "ColorSchemeIndex.h"
+#include "ThemeFileAccess.h"
 
 #include <KColorScheme>
 #include <KSharedConfig>
 
 #include <QApplication>
+#include <QFileInfo>
 #include <QFont>
 #include <QPalette>
 #include <QStyle>
@@ -28,11 +30,21 @@ QPalette schemePalette(const QString &themeId)
         return QApplication::style()->standardPalette();
     }
 
+    // Verified single-open parse (security hardening — theme TOCTOU): the
+    // checks in ColorSchemeIndex::filePath() and the parse below used to
+    // resolve the path twice; now KColorScheme reads exactly the bytes that
+    // passed the fd + fstat + canonical-prefix verification. A file that
+    // fails verification restores the style's palette.
+    const ThemeFileAccess::VerifiedConfig config =
+        ThemeFileAccess::openVerifiedConfig(schemePath, QFileInfo(schemePath).absolutePath());
+    if (!config)
+        return QApplication::style()->standardPalette();
+
     // KColorScheme is the reader the KDE platform theme itself uses: it takes
     // the [Colors:Window|View|Button|Selection|Tooltip] groups from the scheme
     // file and derives the remaining shade roles, yielding a complete QPalette.
     // KSharedConfig only parses the file, so the theme asset is never rewritten.
-    return KColorScheme::createApplicationPalette(KSharedConfig::openConfig(schemePath));
+    return KColorScheme::createApplicationPalette(config.config);
 }
 } // namespace
 

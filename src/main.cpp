@@ -186,14 +186,17 @@ int main(int argc, char *argv[])
     SingleInstanceGuard guard(
         QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
             + QStringLiteral("/instance.lock"),
-        QStringLiteral("egoboard-%1").arg(::getuid()));
+        SingleInstanceGuard::defaultServerName());
     if (!smoke && !bench && !crashReport && !readReport && !guard.tryLock()) {
         // Already running: bring the existing instance up and exit quietly.
         if (!guard.sendShow()) {
+            // Control interface: the caller is a second egoboard instance,
+            // one of the trusted automation clients (see EgoboardDbusAdaptor).
             const QDBusMessage show = QDBusMessage::createMethodCall(
                 QStringLiteral("org.egoboard.Egoboard"),
                 QStringLiteral("/org/egoboard/Egoboard"),
-                QStringLiteral("org.egoboard.Egoboard"), QStringLiteral("ShowWindow"));
+                QStringLiteral("org.egoboard.Egoboard.Control"),
+                QStringLiteral("ShowWindow"));
             QDBusConnection::sessionBus().call(show, QDBus::Block, 500);
         }
         return 0;

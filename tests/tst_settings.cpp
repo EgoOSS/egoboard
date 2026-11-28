@@ -78,6 +78,9 @@ private slots:
     void profileApplyEmitsSingleChanged();
     void tourSeenDefaultsFalsePersistsAndStaysLocal();
     void portalPasteFlagPersistsTravelsAndResets();
+    // Security hardening: content fingerprint + trigger-time id validation
+    void themeFingerprintTracksContentNotSize();
+    void themeChangeValidationRefusesGarbageIds();
 
 private:
     QTemporaryDir m_tempDir;
@@ -1488,6 +1491,62 @@ void TestSettings::portalPasteFlagPersistsTravelsAndResets()
 
     reloaded.resetPageToDefaults(SettingsManager::SettingsPage::General);
     QVERIFY(!reloaded.portalPasteEnabled());
+}
+
+void TestSettings::themeFingerprintTracksContentNotSize()
+{
+    // mtime+size fingerprints collide when a file is rewritten in place with
+    // the same size; the content hash must not.
+    const QString path =
+        QDir(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation))
+            .filePath(QStringLiteral("fp-probe"));
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write("aaaa");
+    }
+    const QString first = SystemThemeWatcher::fingerprintOf(path);
+    QVERIFY(!first.isEmpty());
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write("bbbb"); // same size, different content
+    }
+    QVERIFY(SystemThemeWatcher::fingerprintOf(path) != first);
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write("aaaa");
+    }
+    QCOMPARE(SystemThemeWatcher::fingerprintOf(path), first);
+    QCOMPARE(SystemThemeWatcher::fingerprintOf(path + QStringLiteral(".missing")), QString());
+}
+
+void TestSettings::themeChangeValidationRefusesGarbageIds()
+{
+    // The change signal is unauthenticated (any same-UID writer can churn
+    // kdeglobals), so every trigger re-validates the theme ids: path-like
+    // garbage must not reach the re-apply path.
+    const QString path =
+        QDir(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation))
+            .filePath(QStringLiteral("kdeglobals"));
+    const auto writeGlobals = [&path](const QByteArray &content) {
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            return;
+        file.write(content);
+        file.close();
+    };
+    writeGlobals("[General]\nColorScheme=BreezeLight\n[Icons]\nTheme=breeze\n");
+    QVERIFY(SystemThemeWatcher::activeThemeIdsValid());
+    writeGlobals("[General]\nColorScheme=../../evil\n[Icons]\nTheme=breeze\n");
+    QVERIFY(!SystemThemeWatcher::activeThemeIdsValid());
+    writeGlobals("[General]\nColorScheme=../.hidden\n[Icons]\nTheme=breeze\n");
+    QVERIFY(!SystemThemeWatcher::activeThemeIdsValid());
+    writeGlobals("[General]\nColorScheme=BreezeLight\n[Icons]\nTheme=/abs/evil\n");
+    QVERIFY(!SystemThemeWatcher::activeThemeIdsValid());
+    writeGlobals("[General]\nColorScheme=\n[Icons]\nTheme=\n");
+    QVERIFY(SystemThemeWatcher::activeThemeIdsValid()); // empty: follow the desktop
 }
 
 QTEST_GUILESS_MAIN(TestSettings)

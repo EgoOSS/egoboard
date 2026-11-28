@@ -281,11 +281,55 @@ target_include_directories(egoboard PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app/ui
     ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
+# Vendored Wayland protocol XML provenance (security hardening, supply chain):
+# every vendored protocol file is pinned by SHA-256 and verified at configure
+# time (see third_party/protocols/README.md for upstreams), and a system
+# wayland-protocols copy is preferred when it ships the same protocol.
+set(EGOBOARD_PROTOCOLS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/protocols)
+execute_process(
+    COMMAND pkg-config --variable=pkgdatadir wayland-protocols
+    OUTPUT_VARIABLE EGOBOARD_WAYLAND_PROTOCOLS_DATADIR
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET)
+
+function(egoboard_protocol_xml outVar fileName pinnedSha256 systemRelativePath)
+    if(EGOBOARD_WAYLAND_PROTOCOLS_DATADIR AND NOT systemRelativePath STREQUAL "")
+        set(systemPath ${EGOBOARD_WAYLAND_PROTOCOLS_DATADIR}/${systemRelativePath})
+        if(EXISTS ${systemPath})
+            set(${outVar} ${systemPath} PARENT_SCOPE)
+            return()
+        endif()
+    endif()
+    set(vendoredPath ${EGOBOARD_PROTOCOLS_DIR}/${fileName})
+    file(SHA256 ${vendoredPath} actualSha256)
+    if(NOT actualSha256 STREQUAL pinnedSha256)
+        message(FATAL_ERROR
+            "vendored protocol ${fileName} failed its SHA-256 check "
+            "(expected ${pinnedSha256}, got ${actualSha256}); see "
+            "third_party/protocols/README.md for the upstream source")
+    endif()
+    set(${outVar} ${vendoredPath} PARENT_SCOPE)
+endfunction()
+
+egoboard_protocol_xml(EGOBOARD_XML_FOREIGN_TOPLEVEL
+    wlr-foreign-toplevel-management-unstable-v1.xml
+    f508c021f37f7d6cc452d4713dd4577c01079be661db5467a7cb865fedc45643
+    "")
+egoboard_protocol_xml(EGOBOARD_XML_WLR_DATA_CONTROL
+    wlr-data-control-unstable-v1.xml
+    5ac39552975b28d0ea42f636a79b7fc8e2d1fcfa31cbe173f549bd4b044ae2de
+    "")
+# ext-data-control is standardized in wayland-protocols; prefer that copy.
+egoboard_protocol_xml(EGOBOARD_XML_EXT_DATA_CONTROL
+    ext-data-control-v1.xml
+    293deba5dfdb974fbcf8dcf891a30a51a36a8bba0047dc6bdf6a03194089b7fb
+    unstable/ext-data-control/ext-data-control-v1.xml)
+
 qt_generate_wayland_protocol_client_sources(egoboard
     FILES
-        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/protocols/wlr-foreign-toplevel-management-unstable-v1.xml
-        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/protocols/wlr-data-control-unstable-v1.xml
-        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/protocols/ext-data-control-v1.xml)
+        ${EGOBOARD_XML_FOREIGN_TOPLEVEL}
+        ${EGOBOARD_XML_WLR_DATA_CONTROL}
+        ${EGOBOARD_XML_EXT_DATA_CONTROL})
 target_include_directories(egoboard PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 
 target_link_libraries(egoboard PRIVATE

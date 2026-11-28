@@ -1,11 +1,12 @@
 #include "AutoPaster.h"
 
-#include "ClipboardWatcher.h"
+#include "CaptureGate.h"
 #include "PortalPaster.h"
 #include "SettingsManager.h"
 
 #include <KNotification>
 
+#include <QBuffer>
 #include <QClipboard>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -29,7 +30,13 @@ namespace {
 // before we inject Ctrl+V.
 constexpr int kFocusReturnDelayMs = 180;
 
-std::unique_ptr<QMimeData> buildMimeData(const ClipboardRecord &record)
+// Builds the QMimeData for a record and, when recaptureHash is given, fills
+// it with the hash a capture path will compute once this content round-trips
+// through the clipboard. Text/HTML/files round-trip byte-identically (the
+// record's own hash applies); images are rebuilt through a PNG re-encode by
+// both capture paths, so the hash of those exact bytes is predicted instead.
+std::unique_ptr<QMimeData> buildMimeData(const ClipboardRecord &record,
+                                         QByteArray *recaptureHash = nullptr)
 {
     auto mime = std::make_unique<QMimeData>();
     switch (record.type) {
@@ -50,6 +57,13 @@ std::unique_ptr<QMimeData> buildMimeData(const ClipboardRecord &record)
         image.loadFromData(record.blobData, "PNG");
         if (image.isNull())
             return nullptr;
+        if (recaptureHash) {
+            QByteArray png;
+            QBuffer buffer(&png);
+            buffer.open(QIODevice::WriteOnly);
+            image.save(&buffer, "PNG");
+            *recaptureHash = ClipboardRecord::hashPayload(ContentType::Image, png);
+        }
         mime->setImageData(image);
         break;
     }
@@ -71,14 +85,16 @@ std::unique_ptr<QMimeData> buildMimeData(const ClipboardRecord &record)
         break;
     }
     }
+    if (recaptureHash)
+        *recaptureHash = record.computeHash();
     return mime;
 }
 
 } // namespace
 
-AutoPaster::AutoPaster(ClipboardWatcher *watcher, QObject *parent)
+AutoPaster::AutoPaster(CaptureGate *gate, QObject *parent)
     : QObject(parent)
-    , m_watcher(watcher)
+    , m_gate(gate)
 {
 }
 
@@ -92,14 +108,17 @@ AutoPaster::~AutoPaster()
 
 bool AutoPaster::copyToClipboard(const ClipboardRecord &record)
 {
-    auto mime = buildMimeData(record);
+    QByteArray recaptureHash;
+    auto mime = buildMimeData(record, &recaptureHash);
     if (!mime) {
         emit failed(QObject::tr("This entry has no stored payload (it exceeded the size limit)."));
         return false;
     }
 
-    if (m_watcher)
-        m_watcher->suppressOwnSets();
+    // One shared self-write gate for both capture paths: register the hash
+    // this write will produce so the echo is dropped instead of recorded.
+    if (m_gate)
+        m_gate->expectOwnChange(recaptureHash);
     QGuiApplication::clipboard()->setMimeData(mime.release(), QClipboard::Clipboard);
     return true;
 }
@@ -147,6 +166,10 @@ bool AutoPaster::simulateCtrlV()
             return true;
         break;
     case PortalPaster::Method::XTest:
+        // X11 paste focus check (security hardening): never inject blindly
+        // into whatever window happens to hold focus after the hide delay.
+        if (!pasteFocusLooksSafe())
+            break; // fall through to the manual notification
 #ifdef EGOBOARD_HAVE_XTEST
         if (xtestPaste())
             return true;
@@ -165,6 +188,31 @@ bool AutoPaster::simulateCtrlV()
         QStringLiteral("edit-paste"),
         KNotification::CloseOnTimeout);
     return false;
+}
+
+bool AutoPaster::pasteFocusLooksSafe()
+{
+    // Qt-level check (all builds): if one of egoboard's own windows still
+    // holds keyboard focus, the hide delay expired without the focus moving
+    // to the user's app — keystrokes would land in egoboard itself.
+    if (QGuiApplication::focusWindow())
+        return false;
+#ifdef EGOBOARD_HAVE_XTEST
+    // Xlib check (when available): the cases Qt cannot see — no focused
+    // window at all (None) or the PointerRoot pseudo-focus, where keys would
+    // follow the pointer instead of a target window.
+    if (!m_x11Display)
+        m_x11Display = XOpenDisplay(nullptr);
+    Display *display = static_cast<Display *>(m_x11Display);
+    if (!display)
+        return false; // no X connection: the focus cannot be verified
+    Window focus = None;
+    int revertTo = RevertToNone;
+    XGetInputFocus(display, &focus, &revertTo);
+    if (focus == None || focus == PointerRoot)
+        return false;
+#endif
+    return true;
 }
 
 bool AutoPaster::xtestPaste()

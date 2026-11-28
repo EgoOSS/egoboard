@@ -53,6 +53,9 @@ private:
 
 void TestPaletteUi::init()
 {
+    // Isolate ScriptActionManager's actions dir (trust checks + allowlist
+    // manifest) from the real ~/.local/share.
+    qputenv("XDG_DATA_HOME", m_dir.path().toUtf8());
     const QString path = m_dir.filePath(
         QStringLiteral("palette-%1.db").arg(QRandomGenerator::global()->generate64()));
     m_storage = new StorageManager(path);

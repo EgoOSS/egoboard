@@ -144,13 +144,14 @@ if(TARGET PkgConfig::WAYLAND_CLIENT)
 endif()
 qt_generate_wayland_protocol_client_sources(tst_datacontrol
     FILES
-        ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/protocols/wlr-data-control-unstable-v1.xml
-        ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/protocols/ext-data-control-v1.xml)
+        ${EGOBOARD_XML_WLR_DATA_CONTROL}
+        ${EGOBOARD_XML_EXT_DATA_CONTROL})
 target_compile_options(tst_datacontrol PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_datacontrol COMMAND tst_datacontrol)
 
 add_executable(tst_krunner tst_krunner.cpp ../src/app/EgoboardDbusAdaptor.cpp ../src/krunner/EntryRow.cpp ../src/krunner/RunnerActions.cpp)
 target_include_directories(tst_krunner PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/krunner ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_compile_definitions(tst_krunner PRIVATE EGOBOARD_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_link_libraries(tst_krunner PRIVATE egoboard::core Qt6::Test Qt6::Sql Qt6::DBus)
 target_compile_options(tst_krunner PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_krunner COMMAND tst_krunner)
@@ -235,8 +236,8 @@ add_test(NAME tst_tour COMMAND tst_tour)
 
 # Crash/support reports: QtCore-only (schema, redaction, gdb/ELF parsing), no
 # GUI or database, so the report path itself never depends on the app running.
-add_executable(tst_crashreport tst_crashreport.cpp ../src/app/CrashReport.cpp)
-target_include_directories(tst_crashreport PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app)
+add_executable(tst_crashreport tst_crashreport.cpp ../src/app/CrashReport.cpp ../src/core/SensitiveDataDetector.cpp)
+target_include_directories(tst_crashreport PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/core)
 target_link_libraries(tst_crashreport PRIVATE Qt6::Core Qt6::Test)
 target_compile_options(tst_crashreport PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_crashreport COMMAND tst_crashreport)

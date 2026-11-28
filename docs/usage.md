@@ -24,6 +24,7 @@ Type plain words (every word must match; prefix matching with diacritics folded)
 
 - **Snippets** (`>snippet` or Settings ▸ Automation): templates expanded with the selected entry or clipboard text — `{{clipboard}}`/`{{text}}`/`{{selection}}`, `{{date}}`, `{{time}}`, `{{datetime}}`, `{{timestamp}}` — optionally bound to a global shortcut.
 - **Transforms** (`>transform`): 17 built-in operations (case, Base64/URL/HTML encode/decode, JSON formatting, line sorting/uniquing, …) plus chained transforms and user JavaScript actions run in a sandbox with a 2 s timeout. Apply them to the selected entry or the current clipboard.
+- **Script actions trust** (Settings ▸ Automation): the `actions` folder is owner-only (`0700`) and scripts must be writable only by you. Each script's content is pinned in an `.approved-hashes` allowlist when it is first loaded; if a script's file changes afterwards it stops running until you delete `.approved-hashes` and press Reload (shown as a warning in Settings ▸ Automation). Inputs, outputs (1 MB) and `match` patterns (≤ 200 chars, must compile) are bounded.
 
 ## Privacy & encryption
 
@@ -47,7 +48,10 @@ Settings ▸ Usage (or `>dashboard`) shows read-only local aggregates over the e
 
 ## KRunner & D-Bus
 
-The `eb ` KRunner trigger searches history with per-match actions (paste/copy/pin/delete) and content-type result categories. The same surface is scriptable over the session bus (`org.egoboard.Egoboard` at `/org/egoboard/Egoboard`): `Search`/`SearchDetailed`/`Preview`/`Paste`/`Copy`/`Pin`/`Delete`, e.g. `qdbus org.egoboard.Egoboard /org/egoboard/Egoboard org.egoboard.Egoboard.Search hello 5`.
+The `eb ` KRunner trigger searches history with per-match actions (paste/copy/pin/delete) and content-type result categories. The same surface is scriptable over the session bus at `/org/egoboard/Egoboard`, split into two interfaces (the checked-in contract is `data/org.egoboard.Egoboard.xml`):
+
+- **Read — `org.egoboard.Egoboard`**: `Search`/`SearchDetailed`/`Preview`/`Ping`. Same-UID callers only, rate limited; sensitive entries are never disclosed. Example: `qdbus org.egoboard.Egoboard /org/egoboard/Egoboard org.egoboard.Egoboard.Search hello 5`.
+- **Control — `org.egoboard.Egoboard.Control`**: `Paste`/`Copy`/`Pin`/`Delete`/`ShowWindow`/`ShowQuickPaste`/`ReportCursorPos`. Same-UID *and* restricted to the known automation clients (KRunner, KWin scripting, a second egoboard instance), so a random same-UID process cannot drive pastes or deletions. User automation should use the read interface; writes are reserved for the desktop components above.
 
 ## Platform notes
 

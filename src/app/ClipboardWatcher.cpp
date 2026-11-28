@@ -1,6 +1,7 @@
 #include "ClipboardWatcher.h"
 
 #include "ActiveWindowTracker.h"
+#include "CaptureGate.h"
 #include "SettingsManager.h"
 #include "SensitiveDataDetector.h"
 
@@ -20,16 +21,15 @@
 namespace {
 
 constexpr int kMaxPathCount = 64; // beyond this, treat as plain text
-// Upper bound for a self-set token: if our clipboard write produced no change
-// event (the payload was already on the clipboard), the token must not swallow
-// an unrelated user copy for long.
-constexpr qint64 kSelfSetTokenGraceMs = 1500;
-constexpr qint64 kSelfSetTokenMaxMs = 3000;
+// Bounded by the shared CaptureGate window (kGraceMs) instead of a per-path
+// token: the gate matches by payload hash, so an interleaved genuine copy is
+// never swallowed.
 
+// Single hash definition lives on ClipboardRecord::hashPayload (shared with
+// WlrDataControlHelper and the self-write capture gate).
 QByteArray hashPayload(ContentType type, const QByteArray &payload)
 {
-    const QByteArray seed = QByteArray(contentTypeTag(type)) + '\0';
-    return QCryptographicHash::hash(seed + payload, QCryptographicHash::Sha256).toHex();
+    return ClipboardRecord::hashPayload(type, payload);
 }
 
 QString singleLine(const QString &text, int maxLength = 180)
@@ -216,18 +216,6 @@ void ClipboardWatcher::start()
     });
 }
 
-void ClipboardWatcher::suppressOwnSets()
-{
-    // One token per clipboard write, consumed by the next processing run. The
-    // deadline is tied to the debounce window (not a flat 2 s), so a genuine
-    // copy that follows a paste is no longer swallowed for long.
-    ++m_pendingSelfSets;
-    const qint64 graceMs = qBound(kSelfSetTokenGraceMs,
-                                  qint64(m_debounce.interval()) * 2 + 100,
-                                  kSelfSetTokenMaxMs);
-    m_selfSetDeadline = QDeadlineTimer(graceMs);
-}
-
 void ClipboardWatcher::syncPrimarySelection()
 {
     if (!m_started || !m_clipboard)
@@ -262,20 +250,9 @@ void ClipboardWatcher::processPending()
         // The debounce coalesced this change; dropping it silently made
         // "why wasn't my copy saved?" undebuggable. Log once per dropped
         // (coalesced) capture without leaking the clipboard content.
-        qInfo("egoboard: dropping clipboard capture while paused "
-              "(mode=%d, own-writes pending=%d)",
-              int(m_pendingMode), m_pendingSelfSets);
+        qInfo("egoboard: dropping clipboard capture while paused (mode=%d)",
+              int(m_pendingMode));
         return; // capture paused (manual or session locked)
-    }
-
-    if (m_pendingSelfSets > 0) {
-        if (!m_selfSetDeadline.hasExpired()) {
-            // Our own paste-back write; consume its token and stop.
-            --m_pendingSelfSets;
-            emit suppressedOwnChange();
-            return;
-        }
-        m_pendingSelfSets = 0; // token expired unused
     }
 
     const QMimeData *mimeData = m_clipboard->mimeData(m_pendingMode);
@@ -285,6 +262,14 @@ void ClipboardWatcher::processPending()
     ClipboardRecord record = buildRecord(mimeData);
     if (record.hash.isEmpty())
         return; // nothing we care about (e.g. unknown formats)
+
+    // Shared self-write gate (one for both capture paths): egoboard's own
+    // clipboard writes registered the hash they produce, so the echo of a
+    // paste-back is dropped here instead of being recorded as a new entry.
+    if (m_gate && m_gate->suppressIfOwn(record.hash)) {
+        emit suppressedOwnChange();
+        return;
+    }
 
     if (!captureTypeEnabled(m_settings, record.type))
         return; // capture-type filter: this content type is not recorded

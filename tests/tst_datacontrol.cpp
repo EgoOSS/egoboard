@@ -1,4 +1,5 @@
 #include <QtTest>
+#include "../src/app/CaptureGate.h"
 #include "../src/app/WlrDataControlHelper.h"
 #include "../src/app/ActiveWindowTracker.h"
 
@@ -76,8 +77,11 @@ void TestDataControl::suppressNoCrash()
     struct DummyTracker : IActiveWindowTracker {
         ActiveWindowInfo activeWindow() const override { return {}; }
     } dummy;
+    CaptureGate gate;
     WlrDataControlHelper helper(nullptr, &dummy);
-    helper.suppressOwnSets();
+    // Shared self-write gate (replaces the old per-path suppress window).
+    helper.setCaptureGate(&gate);
+    gate.expectOwnChange(QByteArrayLiteral("deadbeef"));
     // should not crash even without active manager
     QVERIFY(!helper.isActive());
 }

@@ -1,0 +1,71 @@
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<!--
+  Egoboard's session-bus contract at /org/egoboard/Egoboard.
+
+  The read/control split is a security boundary (see
+  docs/security-next-steps.md and EgoboardDbusAdaptor.h):
+
+    org.egoboard.Egoboard          read-only queries; same-UID callers only,
+                                   token-bucket rate limited, sensitive
+                                   entries never disclosed.
+    org.egoboard.Egoboard.Control  paste/copy/pin/delete + window/automation
+                                   entry points; same-UID callers only AND
+                                   restricted to the known automation clients
+                                   (krunner, kwin_wayland/kwin_x11/kwin,
+                                   egoboard — resolved via /proc/<pid>/exe).
+
+  tests/tst_krunner.cpp pins this file against the exported adaptors: any
+  method added to or removed from an adaptor must land here too.
+-->
+<node>
+  <interface name="org.egoboard.Egoboard">
+    <method name="Search">
+      <arg name="query" type="s" direction="in"/>
+      <arg name="limit" type="i" direction="in"/>
+      <arg name="rows" type="as" direction="out"/>
+    </method>
+    <method name="SearchDetailed">
+      <arg name="query" type="s" direction="in"/>
+      <arg name="limit" type="i" direction="in"/>
+      <arg name="rows" type="as" direction="out"/>
+    </method>
+    <method name="Preview">
+      <arg name="id" type="x" direction="in"/>
+      <arg name="text" type="s" direction="out"/>
+    </method>
+    <method name="Ping">
+      <arg name="v" type="i" direction="in"/>
+      <arg name="r" type="i" direction="out"/>
+    </method>
+  </interface>
+  <interface name="org.egoboard.Egoboard.Control">
+    <method name="Paste">
+      <arg name="id" type="x" direction="in"/>
+      <arg name="ok" type="b" direction="out"/>
+    </method>
+    <method name="Copy">
+      <arg name="id" type="x" direction="in"/>
+      <arg name="ok" type="b" direction="out"/>
+    </method>
+    <method name="Pin">
+      <arg name="id" type="x" direction="in"/>
+      <arg name="pinned" type="b" direction="in"/>
+      <arg name="ok" type="b" direction="out"/>
+    </method>
+    <method name="Delete">
+      <arg name="id" type="x" direction="in"/>
+      <arg name="ok" type="b" direction="out"/>
+    </method>
+    <method name="ShowWindow">
+      <arg name="ok" type="b" direction="out"/>
+    </method>
+    <method name="ShowQuickPaste">
+      <arg name="ok" type="b" direction="out"/>
+    </method>
+    <method name="ReportCursorPos">
+      <arg name="x" type="i" direction="in"/>
+      <arg name="y" type="i" direction="in"/>
+    </method>
+  </interface>
+</node>
