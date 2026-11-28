@@ -38,4 +38,5 @@ private:
     QList<qint64> m_lastExpiredIds;
     QTimer m_timer;
     QTimer m_captureDebounce;
+    bool m_applying = false; // re-entrancy guard: expired() handlers must not nest a sweep
 };

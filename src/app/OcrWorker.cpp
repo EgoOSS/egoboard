@@ -23,19 +23,26 @@ bool OcrWorker::isAvailable()
     return !bin.isEmpty();
 }
 
-void OcrWorker::setLanguage(const QString &lang)
+QString OcrWorker::sanitizeLanguage(const QString &lang)
 {
     QString v = lang.trimmed().isEmpty() ? QStringLiteral("eng") : lang.trimmed();
     // tesseract -l interprets the value as traineddata names: allow only
     // script codes (eng, tur, deu+eng, ...) so config/import cannot load an
-    // arbitrary path like ../../tmp/evil.
+    // arbitrary path like ../../tmp/evil. The alphabet is traineddata names
+    // only: letters, @/_/- and '+' separators; no '/' (path), no '.'
+    // (extension) and no shell metacharacters ever reach the argv form.
     static const QRegularExpression allowed(
         QStringLiteral("^[A-Za-z_@-]{2,32}(\\+[A-Za-z_@-]{2,32})*$"));
     if (!allowed.match(v).hasMatch())
         v = QStringLiteral("eng");
+    return v;
+}
+
+void OcrWorker::setLanguage(const QString &lang)
+{
     // Direct assignment is safe because recognize() snapshots these values
     // before dispatching to the thread pool.
-    m_language = v;
+    m_language = sanitizeLanguage(lang);
 }
 
 void OcrWorker::setMaxChars(int maxChars)
@@ -52,13 +59,28 @@ void OcrWorker::recognize(qint64 entryId, const QImage &image)
         emit failed(entryId, tr("tesseract not found"));
         return;
     }
+    // Bound the burst queue: each job forks a `tesseract` process, so a
+    // rapid multi-image copy must not fork unbounded processes. Jobs beyond
+    // the bound fail immediately (visible + retryable) instead of queueing.
+    if (m_pendingCounter->load(std::memory_order_relaxed) >= kMaxQueuedJobs) {
+        emit failed(entryId, tr("OCR queue full — try again later"));
+        return;
+    }
+    m_pendingCounter->fetch_add(1, std::memory_order_relaxed);
     // Copy image + current settings for the worker thread; hop results back
     // through a guarded queued invoke so shutdown cannot leave a dangling `this`.
     const QImage copy = image;
     const QString lang = m_language;
     const int maxChars = qMax(1, m_maxChars);
     QPointer<OcrWorker> guard(this);
-    QThreadPool::globalInstance()->start([guard, entryId, copy, lang, maxChars]() {
+    const auto counter = m_pendingCounter;
+    QThreadPool::globalInstance()->start([guard, counter, entryId, copy, lang, maxChars]() {
+        // Decrement on every exit path (success + each failure return below).
+        struct Decrement {
+            std::shared_ptr<std::atomic<int>> c;
+            ~Decrement() { c->fetch_sub(1, std::memory_order_relaxed); }
+        };
+        const Decrement decrement{counter};
         // All failures funnel through this helper: emit only while alive.
         auto fail = [guard](qint64 id, const QString &reason) {
             if (!guard) return;

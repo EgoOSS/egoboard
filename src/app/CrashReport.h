@@ -2,6 +2,9 @@
 
 #include <QByteArray>
 #include <QJsonObject>
+#include <QObject>
+
+#include <functional>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -85,8 +88,23 @@ struct Env {
 };
 
 // Collects a report. Never throws, never returns secrets, never requires
-// root; missing tools degrade to manual-command notes.
+// root; missing tools degrade to manual-command notes. NOTE: this blocks
+// the caller for the sum of the probe timeouts (several seconds);
+// interactive callers must use collectAsync() instead.
 Data collect(const Env &env);
+
+// Runs one external tool with the same timeout/cap as the sync helper,
+// but without blocking the caller: callback(output, started) fires on
+// `receiver`'s thread (queued) when the tool exits, fails to start, or
+// times out (started=false, output empty).
+void runToolAsync(const QString &program, const QStringList &args, int timeoutMs,
+                  const std::function<void(QString, bool)> &callback, QObject *receiver);
+
+// Async collect (P4-11): the sync probes run on the global thread pool and
+// callback(report) fires queued on `receiver`'s thread. collect() above
+// stays for the CLI/headless paths; the GUI must not call it directly.
+void collectAsync(const Env &env, const std::function<void(Data)> &callback,
+                  QObject *receiver);
 
 QJsonObject toJson(const Data &data);
 // Tolerant reader: unknown keys are ignored (forward-compatible), missing

@@ -581,14 +581,48 @@ bool SettingsManager::isSourceIgnored(const QString &app) const
 {
     if (app.isEmpty()) return false;
     const QStringList ignored = ignoredSourceApps();
-    for (const QString &pat : ignored) {
-        if (pat.compare(app, Qt::CaseInsensitive) == 0) return true;
-        if (pat.contains(QLatin1Char('*')) || pat.contains(QLatin1Char('?'))) {
-            QRegularExpression re(QRegularExpression::wildcardToRegularExpression(pat), QRegularExpression::CaseInsensitiveOption);
-            if (re.match(app).hasMatch()) return true;
+    // Rebuild the compiled cache only when the configured list changed
+    // (P4-11: this runs per captured record, so per-call QRegularExpression
+    // construction dominated clipboard bursts).
+    if (ignored != m_cachedIgnoreApps) {
+        m_cachedIgnoreApps = ignored;
+        m_cachedIgnoreRegex.clear();
+        m_cachedIgnoreExact.clear();
+        for (const QString &pat : ignored) {
+            if (pat.contains(QLatin1Char('*')) || pat.contains(QLatin1Char('?'))) {
+                m_cachedIgnoreRegex.append(QRegularExpression(
+                    QRegularExpression::wildcardToRegularExpression(pat),
+                    QRegularExpression::CaseInsensitiveOption));
+            } else {
+                m_cachedIgnoreExact.append(pat);
+            }
         }
     }
+    for (const QString &pat : m_cachedIgnoreExact) {
+        if (pat.compare(app, Qt::CaseInsensitive) == 0) return true;
+    }
+    for (const QRegularExpression &re : m_cachedIgnoreRegex) {
+        if (re.match(app).hasMatch()) return true;
+    }
     return false;
+}
+
+QList<QPair<QString, QRegularExpression>> SettingsManager::compiledCustomSensitivePatterns()
+    const
+{
+    const QStringList pats = customSensitivePatterns();
+    if (pats != m_cachedCustomPatterns) {
+        m_cachedCustomPatterns = pats;
+        m_cachedCustomCompiled.clear();
+        for (const QString &pat : pats) {
+            if (pat.size() > 200)
+                continue;
+            QRegularExpression re(pat, QRegularExpression::CaseInsensitiveOption);
+            if (re.isValid())
+                m_cachedCustomCompiled.append({pat, re});
+        }
+    }
+    return m_cachedCustomCompiled;
 }
 
 QStringList SettingsManager::customSensitivePatterns() const

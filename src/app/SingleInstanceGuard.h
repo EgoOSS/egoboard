@@ -8,16 +8,38 @@
 
 // Ensures only one egoboard instance runs. A second launch signals the first
 // one (over a local socket) to show its window, then exits.
+//
+// Timeouts (P4-11, documented here so they are not magic numbers):
+// - tryLock() waits at most kLockTimeoutMs (50 ms) for the QLockFile; on
+//   timeout the caller is a secondary and should sendShow() + exit.
+// - sendShow() waits at most kSocketTimeoutMs (300 ms) to connect and to
+//   write; on timeout the caller must fall back to D-Bus ShowWindow
+//   activation (see main.cpp) so the window still appears.
+//
+// Identity: the socket name is derived from the numeric uid, never from
+// $USER (which may be empty in minimal environments, e.g. `env -i` or
+// systemd service units). An empty server name therefore falls back to
+// "egoboard-<uid>" instead of producing an invalid socket.
 class SingleInstanceGuard : public QObject {
     Q_OBJECT
 public:
+    static constexpr int kLockTimeoutMs = 50;
+    static constexpr int kSocketTimeoutMs = 300;
+    // Current user's service name. Uses ::getuid(); never consults $USER.
+    static QString defaultServerName();
+
     explicit SingleInstanceGuard(const QString &lockFilePath, const QString &serverName,
                                  QObject *parent = nullptr);
     ~SingleInstanceGuard() override;
 
     // Attempts to become the running instance. Returns false if another
     // instance already holds the lock (caller should sendShow() and exit).
+    // When the lock is acquired but the activation socket cannot be listened
+    // on even after one retry, the instance runs lock-only; second launches
+    // whose sendShow() fails activate via D-Bus ShowWindow (see main.cpp).
     bool tryLock();
+    // Socket only. Returns false when no socket server is listening; the
+    // caller (main.cpp) then falls back to D-Bus ShowWindow.
     bool sendShow();
 
 signals:

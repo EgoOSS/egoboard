@@ -13,6 +13,8 @@ private slots:
     void ignoresInvalidRequests();
     void ignoresMalformedPngData();
     void reportsAvailabilityForValidImage();
+    void languageSanitizerRejectsPathsAndMetachars();
+    void pendingJobsStartsAtZero();
 };
 
 void TestOcrWorker::ignoresInvalidRequests()
@@ -74,6 +76,33 @@ void TestOcrWorker::reportsAvailabilityForValidImage()
         QCOMPARE(failedSpy.first().at(0).toLongLong(), qint64(99));
         QVERIFY(!failedSpy.first().at(1).toString().isEmpty());
     }
+}
+
+void TestOcrWorker::languageSanitizerRejectsPathsAndMetachars()
+{
+    // P4-11: the -l argument must never be a path or shell metachar —
+    // invalid values fall back to "eng". Valid combos pass through.
+    QCOMPARE(OcrWorker::sanitizeLanguage(QStringLiteral("eng")), QStringLiteral("eng"));
+    QCOMPARE(OcrWorker::sanitizeLanguage(QStringLiteral("deu+fra")),
+             QStringLiteral("deu+fra"));
+    QCOMPARE(OcrWorker::sanitizeLanguage(QString()), QStringLiteral("eng"));
+    QCOMPARE(OcrWorker::sanitizeLanguage(QStringLiteral("../../etc/passwd")),
+             QStringLiteral("eng"));
+    QCOMPARE(OcrWorker::sanitizeLanguage(QStringLiteral("eng;rm -rf")),
+             QStringLiteral("eng"));
+    QCOMPARE(OcrWorker::sanitizeLanguage(QStringLiteral("$(whoami)")),
+             QStringLiteral("eng"));
+    QCOMPARE(OcrWorker::sanitizeLanguage(QStringLiteral("eng --oem 1")),
+             QStringLiteral("eng"));
+    QCOMPARE(OcrWorker::sanitizeLanguage(QStringLiteral("  deu  ")),
+             QStringLiteral("deu"));
+}
+
+void TestOcrWorker::pendingJobsStartsAtZero()
+{
+    OcrWorker worker(nullptr);
+    QCOMPARE(worker.pendingJobs(), 0);
+    QVERIFY(OcrWorker::kMaxQueuedJobs >= 1);
 }
 
 QTEST_GUILESS_MAIN(TestOcrWorker)

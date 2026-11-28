@@ -173,16 +173,14 @@ QByteArray hashPayloadLocal(ContentType t, const QByteArray &p) {
 
 // Sensitive detection incl. user-defined patterns — must match ClipboardWatcher
 // so the data-control paths enforce the same privacy rules on Wayland.
+// Regexes come from the SettingsManager cache (P4-11), shared with
+// ClipboardWatcher so neither capture path recompiles per record.
 bool isSensitiveWithCustom(const QString &text, SettingsManager *settings) {
     if (SensitiveDataDetector::isSensitive(text)) return true;
     if (!settings) return false;
     const QString subject = text.size() > 20000 ? text.left(20000) : text;
-    const auto pats = settings->customSensitivePatterns();
-    for (const QString &pat : pats) {
-        if (pat.size() > 200)
-            continue;
-        QRegularExpression re(pat, QRegularExpression::CaseInsensitiveOption);
-        if (re.isValid() && re.match(subject).hasMatch()) return true;
+    for (const auto &entry : settings->compiledCustomSensitivePatterns()) {
+        if (entry.second.match(subject).hasMatch()) return true;
     }
     return false;
 }
@@ -191,13 +189,9 @@ QStringList customKinds(const QString &text, SettingsManager *settings) {
     QStringList out = SensitiveDataDetector::kinds(text);
     if (!settings) return out;
     const QString subject = text.size() > 20000 ? text.left(20000) : text;
-    const auto pats = settings->customSensitivePatterns();
-    for (const QString &pat : pats) {
-        if (pat.size() > 200)
-            continue;
-        QRegularExpression re(pat, QRegularExpression::CaseInsensitiveOption);
-        if (re.isValid() && re.match(subject).hasMatch())
-            out << QStringLiteral("custom:%1").arg(pat.left(16));
+    for (const auto &entry : settings->compiledCustomSensitivePatterns()) {
+        if (entry.second.match(subject).hasMatch())
+            out << QStringLiteral("custom:%1").arg(entry.first.left(16));
     }
     return out;
 }
@@ -207,17 +201,13 @@ QStringList customKinds(const QString &text, SettingsManager *settings) {
 QStringList redactCustomPatterns(QString *text, SettingsManager *settings) {
     QStringList kinds;
     if (!settings || !text || text->isEmpty()) return kinds;
-    const auto pats = settings->customSensitivePatterns();
-    for (const QString &pat : pats) {
-        if (pat.size() > 200)
-            continue;
-        QRegularExpression re(pat, QRegularExpression::CaseInsensitiveOption);
-        if (!re.isValid()) continue;
+    for (const auto &entry : settings->compiledCustomSensitivePatterns()) {
+        const QRegularExpression &re = entry.second;
         QString replaced = *text;
         replaced.replace(re, QStringLiteral("••••"));
         if (replaced != *text) {
             *text = replaced;
-            kinds << QStringLiteral("custom:%1").arg(pat.left(16));
+            kinds << QStringLiteral("custom:%1").arg(entry.first.left(16));
         }
     }
     return kinds;

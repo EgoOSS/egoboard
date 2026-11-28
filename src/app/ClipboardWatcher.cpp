@@ -6,6 +6,7 @@
 
 #include <QBuffer>
 #include <QCryptographicHash>
+#include <QDebug>
 #include <QDateTime>
 #include <QFileInfo>
 #include <QImage>
@@ -78,15 +79,12 @@ bool isSensitiveWithCustom(const QString &text, SettingsManager *settings)
 {
     if (SensitiveDataDetector::isSensitive(text)) return true;
     if (!settings) return false;
-    // Bound the work: legacy configs may hold overlong patterns; match at
-    // most 20k chars per pattern (same budget as StorageManager regex scan).
+    // Bound the work: match at most 20k chars per pattern (same budget as
+    // the StorageManager regex scan). Regexes come from the SettingsManager
+    // cache (P4-11): compiling per record dominated clipboard bursts.
     const QString subject = text.size() > 20000 ? text.left(20000) : text;
-    const auto pats = settings->customSensitivePatterns();
-    for (const QString &pat : pats) {
-        if (pat.size() > 200)
-            continue;
-        QRegularExpression re(pat, QRegularExpression::CaseInsensitiveOption);
-        if (re.isValid() && re.match(subject).hasMatch()) return true;
+    for (const auto &entry : settings->compiledCustomSensitivePatterns()) {
+        if (entry.second.match(subject).hasMatch()) return true;
     }
     return false;
 }
@@ -96,12 +94,8 @@ QStringList customKinds(const QString &text, SettingsManager *settings)
     QStringList out = SensitiveDataDetector::kinds(text);
     if (!settings) return out;
     const QString subject = text.size() > 20000 ? text.left(20000) : text;
-    const auto pats = settings->customSensitivePatterns();
-    for (const QString &pat : pats) {
-        if (pat.size() > 200)
-            continue;
-        QRegularExpression re(pat, QRegularExpression::CaseInsensitiveOption);
-        if (re.isValid() && re.match(subject).hasMatch()) out << QStringLiteral("custom:%1").arg(pat.left(16));
+    for (const auto &entry : settings->compiledCustomSensitivePatterns()) {
+        if (entry.second.match(subject).hasMatch()) out << QStringLiteral("custom:%1").arg(entry.first.left(16));
     }
     return out;
 }
@@ -113,18 +107,13 @@ QStringList redactCustomPatterns(QString *text, SettingsManager *settings)
     QStringList kinds;
     if (!settings || !text || text->isEmpty())
         return kinds;
-    const auto pats = settings->customSensitivePatterns();
-    for (const QString &pat : pats) {
-        if (pat.size() > 200)
-            continue;
-        QRegularExpression re(pat, QRegularExpression::CaseInsensitiveOption);
-        if (!re.isValid())
-            continue;
+    for (const auto &entry : settings->compiledCustomSensitivePatterns()) {
+        const QRegularExpression &re = entry.second;
         QString replaced = *text;
         replaced.replace(re, QStringLiteral("••••"));
         if (replaced != *text) {
             *text = replaced;
-            kinds << QStringLiteral("custom:%1").arg(pat.left(16));
+            kinds << QStringLiteral("custom:%1").arg(entry.first.left(16));
         }
     }
     return kinds;
@@ -202,16 +191,23 @@ ClipboardWatcher::ClipboardWatcher(QClipboard *clipboard, SettingsManager *setti
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(settings ? settings->debounceMs() : 250);
     connect(&m_debounce, &QTimer::timeout, this, &ClipboardWatcher::processPending);
+    // The primary-selection connection follows the live setting (P4-11):
+    // toggling "Monitor primary selection" connects/disconnects without a
+    // restart. The first sync runs after start() arms the dataChanged
+    // connection; this hook keeps it current afterwards.
+    if (m_settings)
+        connect(m_settings, &SettingsManager::changed, this,
+                &ClipboardWatcher::syncPrimarySelection);
 }
 
 void ClipboardWatcher::start()
 {
+    if (m_started)
+        return;
+    m_started = true;
     connect(m_clipboard, &QClipboard::dataChanged, this,
             [this] { onClipboardChanged(QClipboard::Clipboard); });
-    if (m_settings && m_settings->monitorPrimarySelection()) {
-        connect(m_clipboard, &QClipboard::selectionChanged, this,
-                [this] { onClipboardChanged(QClipboard::Selection); });
-    }
+    syncPrimarySelection();
     // Capture whatever is on the clipboard right now so a fresh install has
     // a sensible first entry.
     QTimer::singleShot(500, this, [this] {
@@ -232,8 +228,27 @@ void ClipboardWatcher::suppressOwnSets()
     m_selfSetDeadlineMs = QDateTime::currentMSecsSinceEpoch() + graceMs;
 }
 
+void ClipboardWatcher::syncPrimarySelection()
+{
+    if (!m_started || !m_clipboard)
+        return;
+    const bool want = m_settings && m_settings->monitorPrimarySelection();
+    if (want == m_primaryConnected)
+        return;
+    if (want) {
+        connect(m_clipboard, &QClipboard::selectionChanged, this,
+                [this] { onClipboardChanged(QClipboard::Selection); });
+    } else {
+        disconnect(m_clipboard, &QClipboard::selectionChanged, this, nullptr);
+    }
+    m_primaryConnected = want;
+}
+
 void ClipboardWatcher::onClipboardChanged(QClipboard::Mode mode)
 {
+    // Kept as a guard even though syncPrimarySelection() only connects the
+    // signal while enabled: a signal already queued when the setting flips
+    // must not capture while disabled.
     if (mode == QClipboard::Selection
         && !(m_settings && m_settings->monitorPrimarySelection()))
         return;
@@ -243,8 +258,15 @@ void ClipboardWatcher::onClipboardChanged(QClipboard::Mode mode)
 
 void ClipboardWatcher::processPending()
 {
-    if (m_paused)
+    if (m_paused) {
+        // The debounce coalesced this change; dropping it silently made
+        // "why wasn't my copy saved?" undebuggable. Log once per dropped
+        // (coalesced) capture without leaking the clipboard content.
+        qInfo("egoboard: dropping clipboard capture while paused "
+              "(mode=%d, own-writes pending=%d)",
+              int(m_pendingMode), m_pendingSelfSets);
         return; // capture paused (manual or session locked)
+    }
 
     if (m_pendingSelfSets > 0) {
         if (QDateTime::currentMSecsSinceEpoch() <= m_selfSetDeadlineMs) {

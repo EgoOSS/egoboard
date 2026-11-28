@@ -28,31 +28,35 @@ BackupWorker::BackupWorker(const QString &databasePath, QObject *parent)
 BackupWorker::~BackupWorker() = default;
 
 void BackupWorker::requestRun(const QString &folder, int keep, const QByteArray &settingsJson,
-                              const QString &encryptionKey)
+                              const QString &encryptionKey, int cancelGen)
 {
-    m_cancel.store(false, std::memory_order_relaxed);
+    // The cancel flag is reset when the run starts on the worker thread
+    // (see run()/restore()), not here: a queued restore must not clear the
+    // flag an in-flight backup is polling. The generation guards the reset:
+    // run() only clears when no cancel() arrived after this request was
+    // queued (cancel-before-start, e.g. runNow() + cancel()).
     if (QThread::currentThread() == thread()) {
-        run(folder, keep, settingsJson, encryptionKey);
+        run(folder, keep, settingsJson, encryptionKey, cancelGen);
         return;
     }
     QMetaObject::invokeMethod(
-        this, [this, folder, keep, settingsJson, encryptionKey] {
-            run(folder, keep, settingsJson, encryptionKey);
+        this, [this, folder, keep, settingsJson, encryptionKey, cancelGen] {
+            run(folder, keep, settingsJson, encryptionKey, cancelGen);
         },
         Qt::QueuedConnection);
 }
 
 void BackupWorker::requestRestore(const QString &path, ExportImportManager::ImportMode mode,
-                                  const QString &encryptionKey, bool restoreSettings)
+                                  const QString &encryptionKey, bool restoreSettings,
+                                  int cancelGen)
 {
-    m_cancel.store(false, std::memory_order_relaxed);
     if (QThread::currentThread() == thread()) {
-        restore(path, mode, encryptionKey, restoreSettings);
+        restore(path, mode, encryptionKey, restoreSettings, cancelGen);
         return;
     }
     QMetaObject::invokeMethod(
-        this, [this, path, mode, encryptionKey, restoreSettings] {
-            restore(path, mode, encryptionKey, restoreSettings);
+        this, [this, path, mode, encryptionKey, restoreSettings, cancelGen] {
+            restore(path, mode, encryptionKey, restoreSettings, cancelGen);
         },
         Qt::QueuedConnection);
 }
@@ -64,8 +68,17 @@ void BackupWorker::requestCancel()
 
 bool BackupWorker::ensureStorage(const QString &encryptionKey)
 {
-    if (m_storage)
+    if (m_storage && m_activeEncryptionKey == encryptionKey)
         return true;
+    if (m_storage) {
+        // Key rotation (enable/disable/replace the wallet key) must not
+        // reuse the stale connection: drop it without restarting the app.
+        m_io.reset();
+        m_snippets.reset();
+        m_bookmarks.reset();
+        m_storage.reset();
+    }
+    m_activeEncryptionKey = encryptionKey;
     // First use on this thread: create the connection here so every run reuses
     // it without touching the GUI connection.
     m_storage = std::make_unique<StorageManager>(m_databasePath);
@@ -89,8 +102,13 @@ bool BackupWorker::ensureStorage(const QString &encryptionKey)
 }
 
 void BackupWorker::run(const QString &folder, int keep, const QByteArray &settingsJson,
-                       const QString &encryptionKey)
+                       const QString &encryptionKey, int cancelGen)
 {
+    // Keep a cancel that arrived after queueing (before start); clear only
+    // on a fresh run. cancel() sets both the generation and the flag, so a
+    // cancel racing this check either lands in the flag (polled below) or
+    // in the generation (checked here) — never erased.
+    m_cancel.store(cancelledAtStart(cancelGen), std::memory_order_relaxed);
     if (!ensureStorage(encryptionKey)) {
         const bool locked = !encryptionKey.isEmpty();
         emit finished(false, {},
@@ -108,8 +126,9 @@ void BackupWorker::run(const QString &folder, int keep, const QByteArray &settin
 }
 
 void BackupWorker::restore(const QString &path, ExportImportManager::ImportMode mode,
-                           const QString &encryptionKey, bool restoreSettings)
+                           const QString &encryptionKey, bool restoreSettings, int cancelGen)
 {
+    m_cancel.store(cancelledAtStart(cancelGen), std::memory_order_relaxed);
     if (!ensureStorage(encryptionKey)) {
         const bool locked = !encryptionKey.isEmpty();
         emit restoreFinished(false, path,
@@ -248,6 +267,7 @@ void BackupService::start()
     if (!m_thread) {
         m_thread = new QThread(this);
         m_worker = new BackupWorker(m_databasePath);
+        m_worker->setCancelGen(m_cancelGen);
         m_worker->moveToThread(m_thread);
         connect(m_thread, &QThread::finished, m_worker, &QObject::deleteLater);
         connect(m_worker, &BackupWorker::backupProgress, this, &BackupService::backupProgress);
@@ -258,6 +278,7 @@ void BackupService::start()
                     if (ok)
                         m_settings->setLastBackupMs(QDateTime::currentMSecsSinceEpoch());
                     emit finished(ok, path, error);
+                    startPending();
                     schedule();
                 });
         connect(m_worker, &BackupWorker::restoreFinished, this,
@@ -277,6 +298,7 @@ void BackupService::start()
                         }
                     }
                     emit restoreFinished(ok, path, finalError, imported, merged, skipped);
+                    startPending();
                     schedule();
                 });
         m_thread->start();
@@ -305,30 +327,74 @@ bool BackupService::databaseSnapshotAvailable()
 bool BackupService::runNow()
 {
     // Deliberately allowed while the daily schedule is off: the settings dialog
-    // offers a manual "Back up now".
-    if (!m_worker || m_running)
+    // offers a manual "Back up now". When busy, the request queues instead
+    // of failing (P4-11): the finished handler starts it next.
+    if (!m_worker)
         return false;
+    PendingRequest request;
+    request.kind = PendingRequest::Kind::Backup;
+    request.cancelGen = m_cancelGen->load(std::memory_order_relaxed);
+    request.folder = folder();
+    request.keep = m_settings->backupKeep();
+    request.settingsJson = QJsonDocument(m_settings->exportToJson())
+                               .toJson(QJsonDocument::Compact);
+    request.encryptionKey = walletKey();
+    if (m_running) {
+        m_pending.enqueue(request);
+        return true;
+    }
     m_running = true;
-    const QByteArray settingsJson = QJsonDocument(m_settings->exportToJson())
-                                        .toJson(QJsonDocument::Compact);
-    m_worker->requestRun(folder(), m_settings->backupKeep(), settingsJson, walletKey());
+    m_worker->requestRun(request.folder, request.keep, request.settingsJson,
+                         request.encryptionKey, request.cancelGen);
     return true;
 }
 
 bool BackupService::restoreNow(const QString &path, ExportImportManager::ImportMode mode,
                                bool restoreSettings)
 {
-    if (!m_worker || m_running || path.trimmed().isEmpty())
+    if (!m_worker || path.trimmed().isEmpty())
         return false;
+    PendingRequest request;
+    request.kind = PendingRequest::Kind::Restore;
+    request.cancelGen = m_cancelGen->load(std::memory_order_relaxed);
+    request.path = path.trimmed();
+    request.mode = mode;
+    request.restoreSettings = restoreSettings;
+    request.encryptionKey = walletKey();
+    if (m_running) {
+        m_pending.enqueue(request);
+        return true;
+    }
     m_running = true;
-    m_worker->requestRestore(path.trimmed(), mode, walletKey(), restoreSettings);
+    m_worker->requestRestore(request.path, request.mode, request.encryptionKey,
+                             request.restoreSettings, request.cancelGen);
     return true;
 }
 
 void BackupService::cancel()
 {
+    // Cancel the active run and drop anything queued behind it. The
+    // generation bump makes a cancel-before-start stick at run start, and
+    // the flag stops an in-flight export promptly.
+    m_cancelGen->fetch_add(1, std::memory_order_relaxed);
+    m_pending.clear();
     if (m_worker)
         m_worker->requestCancel(); // atomic: safe to call from the GUI thread
+}
+
+void BackupService::startPending()
+{
+    if (m_running || m_pending.isEmpty() || !m_worker)
+        return;
+    const PendingRequest request = m_pending.dequeue();
+    m_running = true;
+    if (request.kind == PendingRequest::Kind::Backup) {
+        m_worker->requestRun(request.folder, request.keep, request.settingsJson,
+                             request.encryptionKey, request.cancelGen);
+    } else {
+        m_worker->requestRestore(request.path, request.mode, request.encryptionKey,
+                                 request.restoreSettings, request.cancelGen);
+    }
 }
 
 QString BackupService::walletKey() const

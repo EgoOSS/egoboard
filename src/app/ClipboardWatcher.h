@@ -42,6 +42,9 @@ signals:
 private slots:
     void processPending();
     void onClipboardChanged(QClipboard::Mode mode);
+    // Keeps the primary-selection connection in sync with the live setting
+    // (no restart): connects when enabled, disconnects when disabled.
+    void syncPrimarySelection();
 
 private:
     ClipboardRecord buildRecord(const QMimeData *mimeData) const;
@@ -54,4 +57,6 @@ private:
     int m_pendingSelfSets = 0;
     qint64 m_selfSetDeadlineMs = 0;
     bool m_paused = false;
+    bool m_started = false;
+    bool m_primaryConnected = false; // mirrors syncPrimarySelection() state
 };

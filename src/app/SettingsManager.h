@@ -6,6 +6,7 @@
 
 #include <memory>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QList>
 #include <QObject>
 #include <QPoint>
@@ -140,10 +141,17 @@ public:
 
     QStringList ignoredSourceApps() const;
     void setIgnoredSourceApps(const QStringList &apps);
+    // Cached: the capture paths call this per record, so the wildcard
+    // regexes are compiled once per distinct list (see m_cachedIgnore*).
     bool isSourceIgnored(const QString &app) const;
 
     QStringList customSensitivePatterns() const;
     void setCustomSensitivePatterns(const QStringList &patterns);
+    // Cached compiled form of customSensitivePatterns() for the capture
+    // paths (ClipboardWatcher + WlrDataControlHelper): (pattern, regex)
+    // pairs for every pattern that compiles and is within the length cap.
+    // Rebuilt only when the configured list changes.
+    QList<QPair<QString, QRegularExpression>> compiledCustomSensitivePatterns() const;
 
     bool ocrEnabled() const;
     void setOcrEnabled(bool enabled);
@@ -358,4 +366,11 @@ private:
 
     KConfig *m_config = nullptr; // KConfig is not a QObject; owned manually
     bool m_suppressChanged = false; // import batches many setters into one changed()
+    // Compiled-regex caches for the per-record capture paths (P4-11): the
+    // configured lists are compared on each call and rebuilt only on change.
+    mutable QStringList m_cachedIgnoreApps;
+    mutable QList<QRegularExpression> m_cachedIgnoreRegex; // wildcard patterns only
+    mutable QStringList m_cachedIgnoreExact; // non-wildcard patterns (case-insensitive)
+    mutable QStringList m_cachedCustomPatterns;
+    mutable QList<QPair<QString, QRegularExpression>> m_cachedCustomCompiled;
 };

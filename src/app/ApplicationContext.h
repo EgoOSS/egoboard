@@ -122,7 +122,14 @@ private:
     // One-shot background PRAGMA quick_check; notifies only when it fails.
     void scheduleIntegrityCheck();
     // Subscribes to the session's screen-lock signal for pause-on-lock.
+    // Follows the live toggle: connecting/disconnecting on every
+    // SettingsManager::changed, so enabling/disabling pause-on-lock takes
+    // effect without a restart (P4-11).
     void watchSessionLock();
+    // "Image -> PNG file" paste helper: writes the temp PNG and registers
+    // it for delayed/destruction cleanup (P4-11: previously leaked in /tmp).
+    ClipboardRecord imageAsPngFileRecord(const ClipboardRecord &image);
+    void cleanupTempPngs();
 
     bool m_fullGui = true;
 
@@ -164,4 +171,6 @@ private:
     bool m_lockPause = false;
     QStringList m_snippetShortcutProblems;
     TrayCycle m_trayCycle; // wheel-over-icon position in the recent entries
+    bool m_sessionLockWatched = false;
+    QStringList m_tempPngFiles; // tracked ImageAsPngFile temps for cleanup
 };

@@ -81,36 +81,20 @@ void playCaptureSound()
     QApplication::beep();
 }
 
-// "Paste as → Image → PNG file": writes the stored image to a temporary PNG
-// and returns a Files-type record pointing at it (pasteable in file managers).
-// Returns a default record when the payload cannot be decoded/saved.
-ClipboardRecord imageAsPngFileRecord(const ClipboardRecord &image)
+// Stale "Image -> PNG file" temps from earlier runs (crashed/killed before
+// cleanup) are removed when older than 1 h. Bound to the egoboard-* prefix
+// so unrelated /tmp files are never touched.
+void sweepStaleTempPngs()
 {
-    QImage img;
-    if (!img.loadFromData(image.blobData, "PNG"))
-        return {};
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
-    QDir().mkpath(dir);
-    // Unpredictable + owner-only + O_EXCL: no symlink hijack, no world read.
-    QTemporaryFile temp(dir + QStringLiteral("/egoboard-XXXXXX.png"));
-    temp.setAutoRemove(false);
-    if (!temp.open())
-        return {};
-    QFile::setPermissions(temp.fileName(), QFile::ReadOwner | QFile::WriteOwner);
-    const QString path = temp.fileName();
-    temp.close();
-    if (!img.save(path, "PNG")) {
-        QFile::remove(path);
-        return {};
+    const QDir tempDir(dir);
+    const qint64 horizon = QDateTime::currentMSecsSinceEpoch() - 60 * 60 * 1000;
+    const QFileInfoList files =
+        tempDir.entryInfoList(QStringList() << QStringLiteral("egoboard-*.png"), QDir::Files);
+    for (const QFileInfo &info : files) {
+        if (info.lastModified().toMSecsSinceEpoch() <= horizon)
+            QFile::remove(info.absoluteFilePath());
     }
-    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
-    ClipboardRecord file;
-    file.type = ContentType::Files;
-    file.textData = QString::fromUtf8(
-        QJsonDocument(QJsonArray{path}).toJson(QJsonDocument::Compact));
-    file.sizeBytes = QFileInfo(path).size();
-    file.preview = QStringLiteral("PNG file: %1").arg(QFileInfo(path).fileName());
-    return file;
 }
 } // namespace
 
@@ -174,11 +158,12 @@ ApplicationContext::ApplicationContext(const QString &databasePath, bool fullGui
             // First enable with no stored key (fresh install, migrated config):
             // provision one so the database does not stay plaintext behind an
             // enabled setting. Failure keeps the old warn-only path below.
-            const QString fresh = EncryptionManager::generateKey();
+            QString fresh = EncryptionManager::generateKey();
             if (m_encryption->writeKey(fresh) == EncryptionManager::Status::Ok) {
                 key = fresh;
                 status = EncryptionManager::Status::Ok;
             }
+            EncryptionManager::wipeKey(fresh);
         }
         if (status != EncryptionManager::Status::Ok || key.isEmpty()) {
             reportProblem(QObject::tr(
@@ -194,6 +179,9 @@ ApplicationContext::ApplicationContext(const QString &databasePath, bool fullGui
             reportProblem(QObject::tr("Encryption is enabled but the history database could not be encrypted. "
                                       "Check that SQLCipher is available (-DEGOBOARD_USE_SQLCIPHER=ON)."));
         }
+        // Key material must not linger in this stack frame's QString heap
+        // after the unlock/encrypt attempt (P4-11).
+        EncryptionManager::wipeKey(key);
     } else if (m_storage->requiresEncryptionKey()) {
         // Disabling the setting without decrypting leaves the file unreadable.
         reportProblem(QObject::tr(
@@ -205,12 +193,29 @@ ApplicationContext::ApplicationContext(const QString &databasePath, bool fullGui
         return;
 
     m_scripts = new ScriptActionManager(this);
+    // P4-11 ordering: create the paster before any signal that can use it
+    // (D-Bus copyRequested/pasteRequested). The service is only registered
+    // in start(), but a queued signal from a previous session must never
+    // find m_paster null; the handlers also null-check defensively.
+    if (QGuiApplication::platformName() == QLatin1String("wayland"))
+        m_tracker = std::make_unique<WaylandActiveWindowTracker>();
+    else
+        m_tracker = std::make_unique<X11ActiveWindowTracker>();
+    m_watcher = new ClipboardWatcher(QGuiApplication::clipboard(), m_settings, m_tracker.get(),
+                                     this);
+    m_dataControl = new WlrDataControlHelper(m_settings, m_tracker.get(), this);
+    m_paster = new AutoPaster(m_watcher, this);
+    m_portal = new PortalPaster(this);
+    m_paster->setSettingsManager(m_settings);
+    m_paster->setPortalPaster(m_portal);
     m_dbus = new EgoboardDbusAdaptor(m_storage, this);
     connect(m_dbus, &EgoboardDbusAdaptor::pasteRequested, this,
             [this](qint64 entryId) { pasteEntry(entryId); });
     // KRunner's per-match actions: copy leaves the keystroke to the user, pin
     // and delete map straight onto storage.
     connect(m_dbus, &EgoboardDbusAdaptor::copyRequested, this, [this](qint64 entryId) {
+        if (!m_paster)
+            return;
         ClipboardRecord record;
         if (m_storage->fetchFull(entryId, &record))
             m_paster->copyToClipboard(record);
@@ -227,19 +232,6 @@ ApplicationContext::ApplicationContext(const QString &databasePath, bool fullGui
             &ApplicationContext::showMainWindow);
     connect(m_dbus, &EgoboardDbusAdaptor::cursorPosReported, this,
             [](int x, int y) { KWinCursorTracker::reportGlobalPos(x, y); });
-
-    if (QGuiApplication::platformName() == QLatin1String("wayland"))
-        m_tracker = std::make_unique<WaylandActiveWindowTracker>();
-    else
-        m_tracker = std::make_unique<X11ActiveWindowTracker>();
-
-    m_watcher = new ClipboardWatcher(QGuiApplication::clipboard(), m_settings, m_tracker.get(),
-                                     this);
-    m_dataControl = new WlrDataControlHelper(m_settings, m_tracker.get(), this);
-    m_paster = new AutoPaster(m_watcher, this);
-    m_portal = new PortalPaster(this);
-    m_paster->setSettingsManager(m_settings);
-    m_paster->setPortalPaster(m_portal);
     m_cast = new ScreencastWatcher(this);
     m_expire = new ExpireScheduler(m_storage, m_settings, this);
     m_hotkeys = new HotkeyManager(this);
@@ -266,6 +258,7 @@ ApplicationContext::ApplicationContext(const QString &databasePath, bool fullGui
 
 ApplicationContext::~ApplicationContext()
 {
+    cleanupTempPngs();
     if (m_vacuumThread) {
         m_vacuumThread->quit();
         // VACUUM is not interruptible. Do not destroy a running QThread after
@@ -457,6 +450,9 @@ void ApplicationContext::start()
             &ApplicationContext::cycleRecentClipboard);
     connect(m_hotkeys, &HotkeyManager::pauseToggleRequested, this,
             [this](bool paused) { setCapturePaused(paused); });
+    // pause-on-lock follows the live toggle without a restart (P4-11).
+    connect(m_settings, &SettingsManager::changed, this,
+            &ApplicationContext::watchSessionLock);
     watchSessionLock();
 
     // Snippet hotkeys mirror the database: bind at startup and after every
@@ -652,7 +648,58 @@ void ApplicationContext::pasteEntry(qint64 entryId, PasteVariant variant)
         else if (m_quickPaste->isVisible())
             hideTarget = m_quickPaste;
     }
+    if (!m_paster)
+        return;
     m_paster->paste(record, hideTarget);
+}
+
+ClipboardRecord ApplicationContext::imageAsPngFileRecord(const ClipboardRecord &image)
+{
+    sweepStaleTempPngs();
+    QImage img;
+    if (!img.loadFromData(image.blobData, "PNG"))
+        return {};
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+    QDir().mkpath(dir);
+    // Unpredictable + owner-only + O_EXCL: no symlink hijack, no world read.
+    QTemporaryFile temp(dir + QStringLiteral("/egoboard-XXXXXX.png"));
+    temp.setAutoRemove(false);
+    if (!temp.open())
+        return {};
+    QFile::setPermissions(temp.fileName(), QFile::ReadOwner | QFile::WriteOwner);
+    const QString path = temp.fileName();
+    temp.close();
+    if (!img.save(path, "PNG")) {
+        QFile::remove(path);
+        return {};
+    }
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+    // Track the temp for cleanup (P4-11): it must survive until the user
+    // pastes into the target (async), so it is kept for 5 minutes and
+    // removed on destruction; at most 5 are kept.
+    m_tempPngFiles.append(path);
+    while (m_tempPngFiles.size() > 5) {
+        QFile::remove(m_tempPngFiles.takeFirst());
+    }
+    QTimer::singleShot(5 * 60 * 1000, this, [this, path] {
+        QFile::remove(path);
+        m_tempPngFiles.removeAll(path);
+    });
+    ClipboardRecord file;
+    file.type = ContentType::Files;
+    file.textData = QString::fromUtf8(
+        QJsonDocument(QJsonArray{path}).toJson(QJsonDocument::Compact));
+    file.sizeBytes = QFileInfo(path).size();
+    file.preview = QStringLiteral("PNG file: %1").arg(QFileInfo(path).fileName());
+    return file;
+}
+
+void ApplicationContext::cleanupTempPngs()
+{
+    for (const QString &path : m_tempPngFiles)
+        QFile::remove(path);
+    m_tempPngFiles.clear();
+    sweepStaleTempPngs();
 }
 
 void ApplicationContext::deleteLastEntry()
@@ -693,7 +740,7 @@ void ApplicationContext::scheduleIntegrityCheck()
     if (m_settings->encryptionEnabled() && m_encryption)
         m_encryption->readKey(&key);
 
-    QThreadPool::globalInstance()->start([path, key] {
+    QThreadPool::globalInstance()->start([path, key = std::move(key)]() mutable {
         static std::atomic_int counter{0};
         const QString name =
             QStringLiteral("egoboard-integrity-%1").arg(counter.fetch_add(1));
@@ -714,6 +761,7 @@ void ApplicationContext::scheduleIntegrityCheck()
             db = QSqlDatabase(); // release the handle before removing the connection
         }
         QSqlDatabase::removeDatabase(name);
+        EncryptionManager::wipeKey(key);
         if (ok)
             return;
         QMetaObject::invokeMethod(qApp, [error] {
@@ -835,9 +883,24 @@ void ApplicationContext::cycleRecentClipboard(int steps)
 
 void ApplicationContext::watchSessionLock()
 {
-    if (!m_settings->pauseOnLock())
-        return;
+    const bool want = m_settings && m_settings->pauseOnLock();
     QDBusConnection bus = QDBusConnection::sessionBus();
+    // Follows the live toggle (P4-11): connect when enabled, disconnect when
+    // disabled, so the setting does not need a restart. Idempotent: safe to
+    // call on every SettingsManager::changed.
+    if (want == m_sessionLockWatched)
+        return;
+    if (!want) {
+        bus.disconnect(QStringLiteral("org.freedesktop.ScreenSaver"),
+                       QStringLiteral("/ScreenSaver"),
+                       QStringLiteral("org.freedesktop.ScreenSaver"),
+                       QStringLiteral("ActiveChanged"), this, nullptr);
+        m_sessionLockWatched = false;
+        // If capture was paused only because of the lock, resume it.
+        if (m_lockPause && !m_manualPause)
+            setCapturePaused(false, true);
+        return;
+    }
     if (!bus.isConnected())
         return;
     // KDE's screen locker (and the freedesktop interface generally) announces
@@ -846,6 +909,7 @@ void ApplicationContext::watchSessionLock()
     bus.connect(QStringLiteral("org.freedesktop.ScreenSaver"), QStringLiteral("/ScreenSaver"),
                 QStringLiteral("org.freedesktop.ScreenSaver"), QStringLiteral("ActiveChanged"),
                 this, SLOT(onSessionLockChanged(bool)));
+    m_sessionLockWatched = true;
 }
 
 int ApplicationContext::benchmark(int entryCount)

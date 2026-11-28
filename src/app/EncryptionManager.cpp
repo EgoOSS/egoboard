@@ -1,8 +1,13 @@
 #include "EncryptionManager.h"
 
+#include <QMetaObject>
+#include <QPointer>
 #include <QRandomGenerator>
 #include <QSqlDatabase>
 #include <QSqlQuery>
+#include <QThreadPool>
+
+#include <cstring>
 
 #ifdef EGOBOARD_HAVE_SQLCIPHER
 #include <KWallet>
@@ -40,9 +45,31 @@ QString EncryptionManager::walletStatusText() const
 #endif
 }
 
-EncryptionManager::Status EncryptionManager::readKey(QString *outKey) const
+void EncryptionManager::wipeBytes(QByteArray &key)
+{
+    if (!key.isEmpty())
+        std::memset(key.data(), 0, static_cast<size_t>(key.size()));
+    key.clear();
+    key.shrink_to_fit();
+}
+
+void EncryptionManager::wipeKey(QString &key)
+{
+    if (!key.isEmpty()) {
+        // memset on QChar trips -Wclass-memaccess; per-code-unit writes are
+        // equivalent (UTF-16 code units are POD) and warning-free.
+        for (int i = 0; i < key.size(); ++i)
+            key[i] = QChar(0);
+    }
+    key.clear();
+    key.shrink_to_fit();
+}
+
+EncryptionManager::Status EncryptionManager::readKeyInto(QByteArray *outKey) const
 {
 #ifdef EGOBOARD_HAVE_SQLCIPHER
+    if (outKey)
+        outKey->clear();
     if (!KWallet::Wallet::isEnabled())
         return Status::WalletDisabled;
     KWallet::Wallet *wallet = KWallet::Wallet::openWallet(KWallet::Wallet::NetworkWallet(), 0, KWallet::Wallet::Synchronous);
@@ -57,19 +84,59 @@ EncryptionManager::Status EncryptionManager::readKey(QString *outKey) const
         delete wallet;
         return Status::EntryMissing;
     }
+    // The entry exists but the read itself failed (corrupt entry, D-Bus
+    // error): this is an operation failure, not a missing entry (P4-11).
+    // Keep the two distinct so callers can offer re-provisioning for a
+    // missing key but an error/retry for a read failure.
     QByteArray data;
-    if (wallet->readEntry(QStringLiteral(kWalletEntry), data) != 0) {
-        delete wallet;
+    const int rc = wallet->readEntry(QStringLiteral(kWalletEntry), data);
+    delete wallet;
+    if (rc != 0) {
+        wipeBytes(data);
+        return Status::WalletOperationFailed;
+    }
+    if (data.isEmpty()) {
+        wipeBytes(data);
         return Status::EntryMissing;
     }
-    delete wallet;
     if (outKey)
-        *outKey = QString::fromUtf8(data);
-    return data.isEmpty() ? Status::EntryMissing : Status::Ok;
+        *outKey = data;
+    // The wallet's working buffer must not linger (key material, P4-11).
+    wipeBytes(data);
+    return Status::Ok;
 #else
-    Q_UNUSED(outKey)
+    if (outKey)
+        outKey->clear();
     return Status::NotAvailable;
 #endif
+}
+
+EncryptionManager::Status EncryptionManager::readKey(QString *outKey) const
+{
+    QByteArray bytes;
+    const Status status = readKeyInto(&bytes);
+    if (status == Status::Ok && outKey)
+        *outKey = QString::fromUtf8(bytes);
+    wipeBytes(bytes);
+    return status;
+}
+
+void EncryptionManager::readKeyAsync(std::function<void(Status, QString)> callback,
+                                     QObject *receiver) const
+{
+    QPointer<QObject> guard(receiver);
+    QThreadPool::globalInstance()->start([this, callback, guard]() {
+        QByteArray bytes;
+        const Status status = readKeyInto(&bytes);
+        const QString key = status == Status::Ok ? QString::fromUtf8(bytes) : QString();
+        wipeBytes(bytes);
+        if (!guard || !callback)
+            return;
+        QMetaObject::invokeMethod(guard, [guard, callback, status, key]() {
+            if (callback)
+                callback(status, key);
+        }, Qt::QueuedConnection);
+    });
 }
 
 EncryptionManager::Status EncryptionManager::writeKey(const QString &key) const
@@ -83,7 +150,11 @@ EncryptionManager::Status EncryptionManager::writeKey(const QString &key) const
     if (!wallet->hasFolder(QStringLiteral(kWalletFolder)))
         wallet->createFolder(QStringLiteral(kWalletFolder));
     wallet->setFolder(QStringLiteral(kWalletFolder));
-    const int rc = wallet->writeEntry(QStringLiteral(kWalletEntry), key.toUtf8());
+    // Copy to bytes instead of holding the key as QString longer than
+    // the D-Bus call, then wipe the working copy.
+    QByteArray bytes = key.toUtf8();
+    const int rc = wallet->writeEntry(QStringLiteral(kWalletEntry), bytes);
+    wipeBytes(bytes);
     delete wallet;
     if (rc != 0)
         return Status::WalletOpenFailed;
@@ -127,7 +198,10 @@ QString EncryptionManager::generateKey()
     auto *rng = QRandomGenerator::system();
     for (int i = 0; i < bytes.size(); ++i)
         bytes[i] = char(rng->generate() & 0xFF);
-    return QString::fromLatin1(bytes.toBase64());
+    const QString key = QString::fromLatin1(bytes.toBase64());
+    // The raw bytes are key material: wipe the working copy immediately.
+    wipeBytes(bytes);
+    return key;
 }
 
 bool EncryptionManager::isSqlCipherAvailable()

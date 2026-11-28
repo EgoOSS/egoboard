@@ -8,15 +8,104 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
 #include <thread>
+#include <vector>
 
 namespace {
 constexpr int kMaxFileBytes = 64 * 1024;
 constexpr int kMaxInputBytes = 256 * 1024;
 constexpr int kExecutionTimeoutMs = 2000;
+
+// Single shared watchdog thread for all in-flight QJSEngine evaluations
+// (P4-11): the previous design spawned one std::thread per apply() call,
+// so even a 1 ms fast-path transform paid thread-creation cost. A single
+// hub thread monitors every registered engine against its 2 s deadline and
+// calls QJSEngine::setInterrupted() from its own thread (documented as
+// safe), so fast scripts cost only a mutex + vector insert. The hub is
+// leaked on purpose: destroying a static mutex while it is waited on at
+// process exit would be UB; the OS reclaims the detached thread.
+struct WatchdogState {
+    QJSEngine *engine = nullptr;
+    std::atomic_bool finished{false};
+    std::atomic_bool interrupted{false};
+    std::chrono::steady_clock::time_point deadline;
+};
+struct WatchdogHub {
+    std::mutex mutex;
+    std::condition_variable wake;
+    std::vector<std::shared_ptr<WatchdogState>> entries;
+};
+WatchdogHub &watchdogHub()
+{
+    static WatchdogHub *hub = new WatchdogHub();
+    static const bool started = [] {
+        WatchdogHub *hubPtr = hub;
+        std::thread([hubPtr] {
+            WatchdogHub *hub = hubPtr;
+            WatchdogHub &h = *hub;
+            for (;;) {
+                std::unique_lock lock(h.mutex);
+                if (h.entries.empty()) {
+                    h.wake.wait(lock, [&h] { return !h.entries.empty(); });
+                    continue;
+                }
+                // Earliest deadline drives the wait.
+                auto earliest = h.entries.front();
+                for (const auto &entry : h.entries) {
+                    if (entry->deadline < earliest->deadline)
+                        earliest = entry;
+                }
+                if (earliest->finished.load(std::memory_order_relaxed)) {
+                    h.entries.erase(std::remove(h.entries.begin(), h.entries.end(), earliest),
+                                    h.entries.end());
+                    continue;
+                }
+                const auto now = std::chrono::steady_clock::now();
+                if (now < earliest->deadline) {
+                    h.wake.wait_until(lock, earliest->deadline);
+                    continue;
+                }
+                if (!earliest->finished.load(std::memory_order_relaxed)) {
+                    earliest->interrupted.store(true, std::memory_order_relaxed);
+                    QJSEngine *engine = earliest->engine;
+                    // setInterrupted() is thread-safe by design; the engine
+                    // remains owned by the applying thread until it
+                    // unregisters (which removes this entry first).
+                    if (engine)
+                        engine->setInterrupted(true);
+                }
+                h.entries.erase(std::remove(h.entries.begin(), h.entries.end(), earliest),
+                                h.entries.end());
+            }
+        }).detach();
+        return true;
+    }();
+    Q_UNUSED(started);
+    return *hub;
 }
+struct WatchdogRegistration {
+    std::shared_ptr<WatchdogState> state;
+    ~WatchdogRegistration()
+    {
+        if (!state)
+            return;
+        state->finished.store(true, std::memory_order_relaxed);
+        WatchdogHub &hub = watchdogHub();
+        {
+            std::lock_guard lock(hub.mutex);
+            hub.entries.erase(std::remove(hub.entries.begin(), hub.entries.end(), state),
+                              hub.entries.end());
+        }
+        hub.wake.notify_all();
+    }
+};
+} // namespace
 
 ScriptActionManager::ScriptActionManager(QObject *parent)
     : QObject(parent)
@@ -175,53 +264,43 @@ ScriptActionManager::Result ScriptActionManager::apply(const QString &id, const 
     QJSEngine engine;
     // No exposure of file/network APIs — engine starts clean.
 
-    // Watchdog: QJSEngine::setInterrupted() is safe to call from another
-    // thread, so a runaway loop (while (true) {}) cannot freeze the GUI.
-    std::atomic_bool interrupted{false};
-    std::atomic_bool finished{false};
-    std::thread watchdog([&engine, &interrupted, &finished] {
-        const auto deadline =
-            std::chrono::steady_clock::now() + std::chrono::milliseconds(kExecutionTimeoutMs);
-        while (!finished.load(std::memory_order_relaxed)) {
-            if (std::chrono::steady_clock::now() >= deadline) {
-                interrupted.store(true, std::memory_order_relaxed);
-                engine.setInterrupted(true);
-                return;
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-    });
-    const auto stopWatchdog = [&] {
-        finished.store(true, std::memory_order_relaxed);
-        if (watchdog.joinable())
-            watchdog.join();
-    };
+    // Watchdog: the shared hub thread interrupts runaway loops
+    // (while (true) {}) after kExecutionTimeoutMs. Registration is RAII so
+    // every early return unregisters before the engine is destroyed.
+    auto state = std::make_shared<WatchdogState>();
+    state->engine = &engine;
+    state->deadline = std::chrono::steady_clock::now()
+        + std::chrono::milliseconds(kExecutionTimeoutMs);
+    {
+        WatchdogHub &hub = watchdogHub();
+        std::lock_guard lock(hub.mutex);
+        hub.entries.push_back(state);
+    }
+    watchdogHub().wake.notify_all();
+    // Declared after `engine` so it is destroyed first (unregister, then tear
+    // down the engine) on every return path.
+    const WatchdogRegistration registration{state};
     const auto timedOut = [&]() -> Result {
-        stopWatchdog();
         return {false, {}, QObject::tr("Script timed out after %1 ms").arg(kExecutionTimeoutMs)};
     };
 
     const QJSValue evalRes = engine.evaluate(action->source, action->filePath);
-    if (interrupted.load(std::memory_order_relaxed))
+    if (state->interrupted.load(std::memory_order_relaxed))
         return timedOut();
     if (evalRes.isError()) {
-        stopWatchdog();
         return {false, {}, QObject::tr("Script error at %1: %2").arg(evalRes.property(QStringLiteral("lineNumber")).toString(), evalRes.toString())};
     }
     QJSValue fn = engine.globalObject().property(QStringLiteral("transform"));
     if (!fn.isCallable()) {
-        stopWatchdog();
         return {false, {}, QObject::tr("Script has no function transform(text)")};
     }
     const QJSValueList args = { QJSValue(input) };
     const QJSValue res = fn.call(args);
-    if (interrupted.load(std::memory_order_relaxed))
+    if (state->interrupted.load(std::memory_order_relaxed))
         return timedOut();
     if (res.isError()) {
-        stopWatchdog();
         return {false, {}, QObject::tr("transform() error at %1: %2").arg(res.property(QStringLiteral("lineNumber")).toString(), res.toString())};
     }
-    stopWatchdog();
     if (res.isUndefined() || res.isNull())
         return {true, {}, {}};
     return {true, res.toString(), {}};

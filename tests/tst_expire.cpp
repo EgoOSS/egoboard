@@ -42,6 +42,7 @@ private slots:
     void overlappingRulesCountOnce();
     void noSignalWithoutVictims();
     void runsWithoutGuiApplicationInstance();
+    void victimsAccumulateAcrossRuns();
 
 private:
     ClipboardRecord makeRecord(const QByteArray &hash, const QString &text, qint64 timestamp);
@@ -580,6 +581,30 @@ void TestExpire::noSignalWithoutVictims()
     QCOMPARE(spy.count(), 0); // valid rule, nothing aged out: silent
     QVERIFY(scheduler.takeLastExpiredIds().isEmpty());
     QCOMPARE(storage.stats().entryCount, qint64(1));
+}
+
+void TestExpire::victimsAccumulateAcrossRuns()
+{
+    // P4-11: a second sweep (timer + post-capture debounce) before the first
+    // sweep's undo ids are taken must not drop them.
+    const QString path = m_dir.filePath(
+        QStringLiteral("expire-accum-%1.db").arg(QRandomGenerator::global()->generate64()));
+    StorageManager storage(path);
+    SettingsManager settings;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    storage.insertOrUpdate(makeRecord(QByteArrayLiteral("a1"), QStringLiteral("old 1"), now - 7200 * 1000));
+    ExpireRule rule;
+    rule.contentType = -1;
+    rule.ageSeconds = 3600;
+    rule.keepPinned = true;
+    settings.setExpireRules({rule});
+    ExpireScheduler scheduler(&storage, &settings);
+    scheduler.applyRules();
+    storage.insertOrUpdate(makeRecord(QByteArrayLiteral("a2"), QStringLiteral("old 2"), now - 7200 * 1000));
+    scheduler.applyRules();
+    const QList<qint64> ids = scheduler.takeLastExpiredIds();
+    QCOMPARE(ids.size(), 2);
+    QVERIFY(scheduler.takeLastExpiredIds().isEmpty());
 }
 
 void TestExpire::runsWithoutGuiApplicationInstance()

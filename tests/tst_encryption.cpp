@@ -17,6 +17,7 @@ private slots:
     void rejectsEmptyRekey();
     void rejectsEncryptWhenSqlCipherUnavailable();
     void plaintextDatabaseDoesNotRequireKey();
+    void wipeClearsKeyMaterial();
 };
 
 void TestEncryption::walletStatusNotEmpty()
@@ -126,6 +127,25 @@ void TestEncryption::plaintextDatabaseDoesNotRequireKey()
     QVERIFY(dir.isValid());
     StorageManager storage(dir.filePath(QStringLiteral("plain.db")));
     QVERIFY(!storage.requiresEncryptionKey());
+}
+
+void TestEncryption::wipeClearsKeyMaterial()
+{
+    // P4-11: wiped keys leave no heap residency (also on empty keys).
+    QString key = EncryptionManager::generateKey();
+    QVERIFY(!key.isEmpty());
+    EncryptionManager::wipeKey(key);
+    QVERIFY(key.isEmpty());
+    QByteArray bytes = key.toUtf8();
+    bytes = QByteArrayLiteral("not-empty");
+    EncryptionManager::wipeBytes(bytes);
+    QVERIFY(bytes.isEmpty());
+    QString empty;
+    EncryptionManager::wipeKey(empty);
+    QVERIFY(empty.isEmpty());
+    QByteArray emptyBytes;
+    EncryptionManager::wipeBytes(emptyBytes);
+    QVERIFY(emptyBytes.isEmpty());
 }
 
 QTEST_GUILESS_MAIN(TestEncryption)

@@ -2630,18 +2630,22 @@ void SettingsDialog::createCrashReport()
         QFileDialog::getExistingDirectory(this, tr("Crash report folder"), QDir::tempPath());
     if (dir.isEmpty())
         return;
-    QProgressDialog progress(tr("Collecting crash report…"), QString(), 0, 0, this);
-    progress.setWindowModality(Qt::WindowModal);
-    progress.setMinimumDuration(0);
-    progress.setCancelButton(nullptr);
-    progress.show();
-    QApplication::processEvents();
+    // P4-11: collection runs async (thread pool + queued callback) so the
+    // GUI thread is never stalled for the sum of the probe timeouts. The
+    // progress dialog stays up until the report arrives.
+    auto *progress = new QProgressDialog(tr("Collecting crash report…"), QString(), 0, 0, this);
+    progress->setWindowModality(Qt::WindowModal);
+    progress->setMinimumDuration(0);
+    progress->setCancelButton(nullptr);
+    progress->show();
     CrashReport::Env env;
     env.appVersion = QStringLiteral(EGOBOARD_VERSION);
     env.qpa = QGuiApplication::platformName();
-    const CrashReport::Data data = CrashReport::collect(env);
-    progress.close();
-    previewCrashReport(data, dir);
+    CrashReport::collectAsync(env, [this, progress, dir](const CrashReport::Data &data) {
+        progress->close();
+        progress->deleteLater();
+        previewCrashReport(data, dir);
+    }, this);
 }
 
 void SettingsDialog::openCrashReport()

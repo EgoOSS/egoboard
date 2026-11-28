@@ -6,12 +6,17 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QMetaObject>
+#include <QPointer>
 #include <QProcess>
+#include <QThreadPool>
+#include <QTimer>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QSysInfo>
 
 #include <csignal>
+#include <memory>
 
 #if __has_include(<kconfig_version.h>)
 #include <kconfig_version.h>
@@ -53,6 +58,83 @@ QString runTool(const QString &program, const QStringList &args, int timeoutMs,
     return QString::fromUtf8(out);
 }
 
+} // namespace
+
+void runToolAsync(const QString &program, const QStringList &args, int timeoutMs,
+                  const std::function<void(QString, bool)> &callback, QObject *receiver)
+{
+    const QString bin = QStandardPaths::findExecutable(program);
+    if (bin.isEmpty()) {
+        if (receiver) {
+            QMetaObject::invokeMethod(receiver,
+                [receiver, callback]() {
+                    if (callback)
+                        callback({}, false);
+                }, Qt::QueuedConnection);
+        } else if (callback) {
+            callback({}, false);
+        }
+        return;
+    }
+    // The process object lives until it finishes or times out, then deletes
+    // itself. All signals are honored on `receiver`'s thread.
+    auto *process = new QProcess(receiver);
+    auto *timeout = new QTimer(receiver);
+    timeout->setSingleShot(true);
+    // Single completion funnel: first of finished/error/timeout wins.
+    // Shared so a destroyed receiver cannot leak or double-complete.
+    auto done = std::make_shared<bool>(false);
+    const auto complete = [process, timeout, done, callback](QString output, bool started) {
+        if (*done)
+            return;
+        *done = true;
+        if (timeout)
+            timeout->stop();
+        if (callback)
+            callback(output, started);
+        process->deleteLater();
+        timeout->deleteLater();
+    };
+    QObject::connect(timeout, &QTimer::timeout, process, [process, complete]() {
+        process->kill();
+        complete({}, false);
+    });
+    QObject::connect(process, &QProcess::errorOccurred, process,
+        [process, complete](QProcess::ProcessError error) {
+            if (error != QProcess::FailedToStart)
+                return; // Finished-style errors are handled by finished()
+            complete({}, false);
+        });
+    QObject::connect(process, &QProcess::finished, process,
+        [process, complete]() {
+            QByteArray out = process->readAllStandardOutput();
+            if (out.size() > kMaxToolOutputBytes)
+                out = out.left(int(kMaxToolOutputBytes));
+            complete(QString::fromUtf8(out), true);
+        });
+    timeout->start(qMax(20, timeoutMs));
+    process->start(bin, args);
+}
+
+void collectAsync(const Env &env, const std::function<void(Data)> &callback, QObject *receiver)
+{
+    // The sync probes block for seconds, so move the whole collect() to the
+    // global thread pool (QtCore-only: QProcess/QFile are thread-usable).
+    // Delivery hops back to `receiver`'s thread; if the receiver is gone,
+    // the report is dropped instead of dereferencing a dead object.
+    QPointer<QObject> guard(receiver);
+    QThreadPool::globalInstance()->start([env, callback, guard]() {
+        const Data data = collect(env);
+        if (!guard || !callback)
+            return;
+        QMetaObject::invokeMethod(guard, [guard, callback, data]() {
+            if (callback)
+                callback(data);
+        }, Qt::QueuedConnection);
+    });
+}
+
+namespace {
 QString firstLine(const QString &text)
 {
     return text.split(QLatin1Char('\n')).value(0).trimmed();
