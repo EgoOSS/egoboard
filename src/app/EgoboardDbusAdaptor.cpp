@@ -3,10 +3,12 @@
 #include "IClipboardStorage.h"
 #include "FilterSpec.h"
 
+#include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusError>
 #include <QDBusMessage>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 
@@ -78,19 +80,77 @@ bool EgoboardDbusAdaptor::registerService()
 
 bool EgoboardDbusAdaptor::isTrustedControlClient(const QString &executablePath)
 {
-    // Basenames of the desktop components that legitimately drive the control
-    // interface. Resolved from the caller's /proc/<pid>/exe, so a same-UID
-    // script or renamed binary is refused: only KRunner's per-match actions,
-    // KWin scripting (ReportCursorPos) and a second egoboard instance (the
-    // ShowWindow activation fallback) qualify.
-    static const QStringList trusted = {
+    // Trusted automation clients: KRunner's per-match actions, KWin
+    // scripting (ReportCursorPos) and a second egoboard instance (the
+    // ShowWindow activation fallback), resolved from the caller's
+    // /proc/<pid>/exe. The basename alone is not enough: a same-UID attacker
+    // can copy any binary to /tmp/egoboard or /tmp/krunner and the basename
+    // would match, so the canonical path must also be trusted.
+    // Rejected: relative paths, world-writable temp locations (/tmp, /dev/shm,
+    // /run/user), the home directory (user-writable), deleted executables
+    // ("(deleted)" suffix) and anything outside the system install roots.
+    // Allowed: system installs (package-manager / Nix-store / Flatpak paths),
+    // an AppImage mount (./.mount_*/egoboard) for the egoboard basename, and
+    // the running egoboard binary itself (development builds live in the home
+    // directory, so path equality with our own executable is the dev case).
+    if (executablePath.isEmpty())
+        return false;
+    if (executablePath.contains(QLatin1String("(deleted)")))
+        return false;
+    const QFileInfo info(executablePath);
+    if (!info.isAbsolute())
+        return false;
+    const QString resolved = info.canonicalFilePath().isEmpty()
+        ? executablePath
+        : info.canonicalFilePath();
+    static const QStringList automation = {
         QStringLiteral("krunner"),
         QStringLiteral("kwin_wayland"),
         QStringLiteral("kwin_x11"),
         QStringLiteral("kwin"),
-        QStringLiteral("egoboard"),
     };
-    return trusted.contains(QFileInfo(executablePath).fileName());
+    static const QStringList systemRoots = {
+        QStringLiteral("/usr/"),
+        QStringLiteral("/opt/"),
+        QStringLiteral("/snap/"),
+        QStringLiteral("/nix/store/"),
+        QStringLiteral("/var/lib/flatpak/"),
+        QStringLiteral("/run/current-system/"),
+    };
+    static const QStringList tempRoots = {
+        QStringLiteral("/tmp/"),
+        QStringLiteral("/dev/shm/"),
+        QStringLiteral("/run/user/"),
+    };
+    const QString base = QFileInfo(resolved).fileName();
+    if (base == QLatin1String("egoboard")) {
+        const QString own = QFileInfo(QCoreApplication::applicationFilePath())
+                                .canonicalFilePath();
+        if (!own.isEmpty() && resolved == own)
+            return true;
+        for (const QString &root : systemRoots) {
+            if (resolved.startsWith(root))
+                return true;
+        }
+        if (resolved.startsWith(QStringLiteral("/tmp/.mount_"))
+            || resolved.startsWith(QStringLiteral("/.mount_")))
+            return true;
+        return false;
+    }
+    if (!automation.contains(base))
+        return false;
+    for (const QString &temp : tempRoots) {
+        if (resolved.startsWith(temp) || resolved == temp.mid(0, temp.size() - 1))
+            return false;
+    }
+    const QString home = QDir::homePath();
+    if (!home.isEmpty() && (resolved == home || resolved.startsWith(home + QLatin1Char('/'))))
+        return false;
+    for (const QString &root : systemRoots) {
+        if (resolved.startsWith(root))
+            return true;
+    }
+    return false;
 }
 
 QStringList EgoboardDbusAdaptor::Search(const QString &query, int limit)

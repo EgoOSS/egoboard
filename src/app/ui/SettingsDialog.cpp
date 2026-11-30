@@ -1309,8 +1309,18 @@ QWidget *SettingsDialog::buildStoragePage()
                                  tr("Cannot read %1: %2").arg(path, file.errorString()));
             return;
         }
+        // Bound the import file (a real settings export is a few KiB): readAll
+        // into a QJsonDocument is proportional to file size, so an unbounded
+        // pick could exhaust memory before any validation runs.
+        constexpr qint64 kMaxSettingsImportBytes = 16 * 1024 * 1024;
+        if (file.size() > kMaxSettingsImportBytes) {
+            QMessageBox::warning(this, tr("Import settings"),
+                                 tr("%1 is too large to be an Egoboard settings file.")
+                                     .arg(path));
+            return;
+        }
         QJsonParseError parseError{};
-        const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &parseError);
+        const QJsonDocument document = QJsonDocument::fromJson(file.read(kMaxSettingsImportBytes + 1), &parseError);
         if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
             QMessageBox::warning(this, tr("Import settings"),
                                  tr("%1 is not a valid Egoboard settings file.").arg(path));

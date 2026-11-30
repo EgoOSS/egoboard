@@ -42,6 +42,7 @@ private slots:
     void allKindsExactOrder();
     void kindsRuleOrderAndDedup();
     void badInputs();
+    void scanSubjectIsBounded();
     void redactUnknownPlusValidMix();
 };
 
@@ -555,6 +556,24 @@ void TestSensitive::badInputs()
     QVERIFY(!SensitiveDataDetector::isSensitive(QString(1000000, u'a')));
     QVERIFY(!SensitiveDataDetector::isSensitive(
         QStringLiteral("password") + QString(10000, u'a')));
+}
+
+void TestSensitive::scanSubjectIsBounded()
+{
+    // The scan subject is capped at kMaxScanChars (5 MiB): clipboard text is
+    // unbounded input, so a secret past the bound is not reported and the
+    // scan of a huge clean text completes inside the bound instead of
+    // paying for the entire input.
+    constexpr qsizetype cap = SensitiveDataDetector::kMaxScanChars;
+    const QString inside =
+        QString(cap - 64, u'a') + QStringLiteral(" 4111 1111 1111 1111");
+    QVERIFY(SensitiveDataDetector::isSensitive(inside));
+    QVERIFY(SensitiveDataDetector::kinds(inside).contains(QStringLiteral("creditcard")));
+
+    const QString outside = QString(cap + 256, u'a')
+        + QStringLiteral(" AKIAIOSFODNN7EXAMPLE");
+    QVERIFY(!SensitiveDataDetector::isSensitive(outside));
+    QVERIFY(SensitiveDataDetector::scan(outside).isEmpty());
 }
 
 void TestSensitive::redactUnknownPlusValidMix()

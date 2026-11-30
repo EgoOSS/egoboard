@@ -46,6 +46,7 @@ private slots:
     void tamperedScriptIsRefusedUntilReapproved();
     void matchPatternIsValidated();
     void outputCapRefusesHugeResults();
+    void oversizedManifestIsIgnored();
     void trustBoundaryRefusesUntrustedDirAndFiles();
 
 private:
@@ -730,6 +731,28 @@ void TestScripts::trustBoundaryRefusesUntrustedDirAndFiles()
     const QString linkPath = dir.filePath(QStringLiteral("link.js"));
     QVERIFY(QFile::link(filePath, linkPath));
     QVERIFY(!ScriptActionManager::isTrustedScriptFile(QFileInfo(linkPath)));
+}
+
+void TestScripts::oversizedManifestIsIgnored()
+{
+    // A bloated .approved-hashes allowlist must not balloon in memory: the
+    // loader ignores it (re-approval starts over) instead of reading it all.
+    writeScript(QStringLiteral("bigman.js"),
+                "function transform(text) { return text + \"#\"; }\n");
+    const QString manifestPath = ScriptActionManager::manifestPath();
+    QFile manifest(manifestPath);
+    QVERIFY(manifest.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    const QByteArray line(100, 'a'); // one invalid, overlong line, repeated
+    for (int i = 0; i < 4096; ++i)
+        QVERIFY(manifest.write(line) >= 0);
+    QVERIFY(manifest.size() > 256 * 1024);
+    manifest.close();
+
+    ScriptActionManager manager;
+    QVERIFY(manager.hasAction(QStringLiteral("bigman")));
+    QVERIFY(QFileInfo(manifestPath).size() <= 256 * 1024);
+    QVERIFY(QFile::remove(QDir(ScriptActionManager::actionsDir())
+                              .filePath(QStringLiteral("bigman.js"))));
 }
 
 QTEST_GUILESS_MAIN(TestScripts)

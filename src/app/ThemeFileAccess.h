@@ -38,8 +38,11 @@ inline std::optional<QByteArray> readVerified(const QString &path, const QString
     // Canonical-prefix re-check: the path must resolve inside rootDir.
     const QString canonRoot = QFileInfo(rootDir).canonicalFilePath();
     const QString canonFile = QFileInfo(path).canonicalFilePath();
+    const QString prefix = canonRoot.endsWith(QLatin1Char('/'))
+        ? canonRoot
+        : canonRoot + QLatin1Char('/');
     if (canonRoot.isEmpty() || canonFile.isEmpty()
-        || !canonFile.startsWith(canonRoot + QLatin1Char('/')))
+        || !canonFile.startsWith(prefix))
         return std::nullopt;
 
     // One verified open: O_NOFOLLOW refuses a symlink at the kernel level and
