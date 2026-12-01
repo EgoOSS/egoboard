@@ -66,6 +66,31 @@ history, not here:
   clipboard-free by construction (documented on the field), and every bundled
   string additionally passes `SensitiveDataDetector::redact` (credit cards,
   credentials, tokens) in `redactForSharing` as a backstop.
+- **D-Bus allowlist path policy** (hardening): `isTrustedControlClient`
+  no longer trusts the `/proc/<pid>/exe` basename alone (a same-UID copy at
+  `/tmp/egoboard` or `/tmp/krunner` would match it). The canonical path
+  must be a system install root (`/usr`, `/opt`, `/snap`, Nix store,
+  Flatpak), an AppImage mount (`./.mount_*/egoboard`), or the running
+  egoboard binary itself; relative paths, `/tmp`, `/dev/shm`, `/run/user`,
+  the home directory and `(deleted)` executables are refused.
+- **Byte-count ceilings + settings import cap** (hardening):
+  `maxItemBytes`/`maxImageBytes`/`diskCapBytes`/`maxEntries` are
+  positive-clamped (32 MiB / 64 MiB / 1 TiB / 5 M) in both setters and
+  getters, so an imported or hand-edited value cannot amplify one capture
+  into gigabytes (`0` = unlimited still works by design). The Settings ▸
+  Import file is refused above 16 MiB before it is read into a
+  `QJsonDocument`.
+- **Sensitive-scan subject bound** (hardening): `SensitiveDataDetector`
+  scans at most the first 5 MiB (`kMaxScanChars`, matching the default
+  per-entry cap) in `scan()`/`isSensitive()`/`redact()`, bounding GUI-thread
+  work on unbounded clipboard text; findings keep original offsets, and a
+  secret starting past the bound is not reported.
+- **Parser/read caps** (hardening): ZIP backup manifest streaming capped at
+  1 MiB while reading (a lying central-directory size cannot balloon it),
+  `history.json` memory-extract capped at 100 MiB (mirrors the import
+  cap), `.approved-hashes` manifest capped at 256 KiB with bounded lines,
+  script and nonce reads bounded, and a `ThemeFileAccess` prefix fix so a
+  filesystem-root theme dir cannot break the canonical check.
 
 ## P2 — platform / supply chain (remaining process work)
 

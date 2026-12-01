@@ -46,6 +46,7 @@ private slots:
     void expireRulesPersistence();
     void ignoredSourceAppsWildcardMatching();
     void boundsAndLimits();
+    void sizeCeilingsClampImportedValues();
     void normalizesCollectionsAndUiValues();
     void themeIdsValidateAgainstInstalledSchemes();
     void iconThemeIdsValidateAgainstInstalledThemes();
@@ -355,6 +356,37 @@ void TestSettings::boundsAndLimits()
 
     settings.setMaxImageBytes(16 * 1024 * 1024);
     QCOMPARE(settings.maxImageBytes(), qint64(16 * 1024 * 1024));
+}
+
+void TestSettings::sizeCeilingsClampImportedValues()
+{
+    // Positive-value ceilings (hardening): an imported or directly-set huge
+    // byte count cannot amplify one capture into gigabytes. 0 (unlimited by
+    // design) and small values pass through unchanged.
+    SettingsManager settings;
+    settings.setMaxItemBytes(qint64(400) * 1024 * 1024);
+    QCOMPARE(settings.maxItemBytes(), qint64(32 * 1024 * 1024));
+    settings.setMaxItemBytes(0);
+    QCOMPARE(settings.maxItemBytes(), qint64(0));
+    settings.setMaxItemBytes(1024);
+    QCOMPARE(settings.maxItemBytes(), qint64(1024));
+    settings.setMaxImageBytes(qint64(4) * 1024 * 1024 * 1024);
+    QCOMPARE(settings.maxImageBytes(), qint64(64 * 1024 * 1024));
+    settings.setDiskCapBytes(qint64(8) * 1024 * 1024 * 1024 * 1024);
+    QCOMPARE(settings.diskCapBytes(), qint64(1024) * 1024 * 1024 * 1024);
+    settings.setMaxEntries(2000000000);
+    QCOMPARE(settings.maxEntries(), 5000000);
+
+    // A crafted settings file is clamped the same way through import.
+    QJsonObject root;
+    root.insert(QStringLiteral("format"), SettingsManager::settingsFormatTag());
+    root.insert(QStringLiteral("version"), SettingsManager::settingsFormatVersion());
+    root.insert(QStringLiteral("maxItemBytes"), double(qint64(1) << 60));
+    root.insert(QStringLiteral("maxEntries"), 2000000000);
+    QString error;
+    QVERIFY2(settings.importFromJson(root, &error), qPrintable(error));
+    QCOMPARE(settings.maxItemBytes(), qint64(32 * 1024 * 1024));
+    QCOMPARE(settings.maxEntries(), 5000000);
 }
 
 void TestSettings::normalizesCollectionsAndUiValues()

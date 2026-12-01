@@ -158,7 +158,9 @@ bool SingleInstanceGuard::sendShow()
         QFile nonceFile(m_lockFilePath + kNonceSuffix);
         if (!nonceFile.open(QIODevice::ReadOnly))
             return false; // no nonce: no primary to signal
-        nonce = nonceFile.readAll().trimmed();
+        // The nonce is 16 hex digits: read at most that (plus slack) so a
+        // swollen companion file cannot make a secondary read unboundedly.
+        nonce = nonceFile.read(64).trimmed();
     }
     if (nonce.isEmpty())
         return false;

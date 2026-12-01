@@ -83,13 +83,17 @@ QList<SensitiveDataDetector::Finding> SensitiveDataDetector::scan(const QString 
     QList<Finding> findings;
     if (text.isEmpty())
         return findings;
+    // Bounded subject (see the header): clipboard text is unbounded input.
+    const QString subject = text.size() > kMaxScanChars
+        ? text.left(kMaxScanChars)
+        : text;
 
     const QVector<QRegularExpression> &kCompiled = compiledRules();
 
     for (int r = 0; r < int(sizeof(kRules) / sizeof(kRules[0])); ++r) {
         const Rule &rule = kRules[r];
         const QRegularExpression &re = kCompiled.at(r);
-        QRegularExpressionMatchIterator it = re.globalMatch(text);
+        QRegularExpressionMatchIterator it = re.globalMatch(subject);
         while (it.hasNext()) {
             const QRegularExpressionMatch match = it.next();
             if (rule.luhn && !luhnValid(match.captured(0)))
@@ -109,9 +113,13 @@ bool SensitiveDataDetector::isSensitive(const QString &text)
     // findings list is built per capture.
     if (text.isEmpty())
         return false;
+    // Bounded subject (see the header): clipboard text is unbounded input.
+    const QString subject = text.size() > kMaxScanChars
+        ? text.left(kMaxScanChars)
+        : text;
     const auto &rules = compiledRules();
     for (int r = 0; r < int(sizeof(kRules) / sizeof(kRules[0])); ++r) {
-        QRegularExpressionMatch match = rules.at(r).match(text);
+        QRegularExpressionMatch match = rules.at(r).match(subject);
         if (!match.hasMatch())
             continue;
         if (kRules[r].luhn && !luhnValid(match.captured(0)))

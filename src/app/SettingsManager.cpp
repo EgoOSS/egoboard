@@ -37,6 +37,14 @@ constexpr int kMaxFontPointDelta = 6;
 constexpr qint64 kDefaultMaxItemBytes = 5 * 1024 * 1024; // 5 MiB
 constexpr qint64 kDefaultMaxImageBytes = 8 * 1024 * 1024; // 8 MiB
 constexpr qint64 kDefaultDiskCapBytes = 0; // unlimited
+// Positive-value ceilings (security hardening): 0 still means "unlimited" by
+// design, but a crafted/imported value like LLONG_MAX must not amplify one
+// clipboard capture into gigabytes of stored text, a hash, or a DB bloat.
+// The ceilings fit the largest legitimate single copy with headroom.
+constexpr qint64 kMaxItemBytesCeiling = 32 * 1024 * 1024; // 32 MiB per entry
+constexpr qint64 kMaxImageBytesCeiling = 64 * 1024 * 1024; // 64 MiB per entry
+constexpr qint64 kMaxDiskCapCeiling = 1024LL * 1024 * 1024 * 1024; // 1 TiB
+constexpr int kMaxEntriesCeiling = 5000000;
 constexpr int kDefaultOcrMaxChars = 8192;
 // Search box history: how many committed queries are kept.
 constexpr int kMaxRecentSearches = 10;
@@ -513,13 +521,16 @@ void SettingsManager::setExpireRules(const QList<ExpireRule> &rules)
 
 qint64 SettingsManager::maxItemBytes() const
 {
-    return m_config->group(kGroupHistory).readEntry<qint64>("MaxItemBytes", kDefaultMaxItemBytes);
+    // Upper-clamped on read so a hand-edited config cannot amplify captures
+    // either; 0 (unlimited) and negative legacy values pass through as-is.
+    return qMin(m_config->group(kGroupHistory).readEntry<qint64>("MaxItemBytes", kDefaultMaxItemBytes),
+                kMaxItemBytesCeiling);
 }
 
 void SettingsManager::setMaxItemBytes(qint64 bytes)
 {
     m_config->group(kGroupHistory).writeEntry<qint64>("MaxItemBytes",
-                                                      qMax<qint64>(0, bytes));
+                                                      qBound<qint64>(0, bytes, kMaxItemBytesCeiling));
     save();
 }
 
@@ -528,34 +539,36 @@ qint64 SettingsManager::maxImageBytes() const
     // fallback to maxItemBytes for old configs
     if (!m_config->group(kGroupHistory).hasKey("MaxImageBytes"))
         return maxItemBytes();
-    return m_config->group(kGroupHistory).readEntry<qint64>("MaxImageBytes", kDefaultMaxImageBytes);
+    return qMin(m_config->group(kGroupHistory).readEntry<qint64>("MaxImageBytes", kDefaultMaxImageBytes),
+                kMaxImageBytesCeiling);
 }
 
 void SettingsManager::setMaxImageBytes(qint64 bytes)
 {
-    m_config->group(kGroupHistory).writeEntry<qint64>("MaxImageBytes", qMax<qint64>(0, bytes));
+    m_config->group(kGroupHistory).writeEntry<qint64>("MaxImageBytes", qBound<qint64>(0, bytes, kMaxImageBytesCeiling));
     save();
 }
 
 qint64 SettingsManager::diskCapBytes() const
 {
-    return m_config->group(kGroupHistory).readEntry<qint64>("DiskCapBytes", kDefaultDiskCapBytes);
+    return qMin(m_config->group(kGroupHistory).readEntry<qint64>("DiskCapBytes", kDefaultDiskCapBytes),
+                kMaxDiskCapCeiling);
 }
 
 void SettingsManager::setDiskCapBytes(qint64 bytes)
 {
-    m_config->group(kGroupHistory).writeEntry<qint64>("DiskCapBytes", qMax<qint64>(0, bytes));
+    m_config->group(kGroupHistory).writeEntry<qint64>("DiskCapBytes", qBound<qint64>(0, bytes, kMaxDiskCapCeiling));
     save();
 }
 
 int SettingsManager::maxEntries() const
 {
-    return qMax(0, m_config->group(kGroupHistory).readEntry("MaxEntries", 0));
+    return qBound(0, m_config->group(kGroupHistory).readEntry("MaxEntries", 0), kMaxEntriesCeiling);
 }
 
 void SettingsManager::setMaxEntries(int maxEntries)
 {
-    m_config->group(kGroupHistory).writeEntry("MaxEntries", qMax(0, maxEntries));
+    m_config->group(kGroupHistory).writeEntry("MaxEntries", qBound(0, maxEntries, kMaxEntriesCeiling));
     save();
 }
 

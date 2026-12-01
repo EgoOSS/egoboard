@@ -3,6 +3,7 @@
 #include "../src/krunner/RunnerActions.h"
 #include "StorageManager.h"
 
+#include <QDir>
 #include <QFile>
 #include <QSet>
 #include <QSignalSpy>
@@ -33,6 +34,7 @@ private slots:
     // Security hardening: read/control interface split + caller allowlist
     void interfaceXmlMatchesExportedAdaptors();
     void controlClientAllowlistMatchesKnownAutomation();
+    void controlClientRefusesLocalSpoofs();
 
 private:
     static qint64 addEntry(StorageManager &storage, const QString &text, const QString &hash,
@@ -494,6 +496,10 @@ void TestKRunner::controlClientAllowlistMatchesKnownAutomation()
     QVERIFY(EgoboardDbusAdaptor::isTrustedControlClient(QStringLiteral("/usr/bin/egoboard")));
     QVERIFY(EgoboardDbusAdaptor::isTrustedControlClient(
         QStringLiteral("/tmp/.mount_EgoboardAb12/egoboard")));
+    QVERIFY(EgoboardDbusAdaptor::isTrustedControlClient(
+        QStringLiteral("/opt/example/bin/krunner")));
+    QVERIFY(EgoboardDbusAdaptor::isTrustedControlClient(
+        QStringLiteral("/nix/store/abc1234-krunner-6.0/bin/krunner")));
 
     // Everything else is refused: interpreters, renamed binaries, lookalikes.
     QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(QStringLiteral("/usr/bin/python3")));
@@ -501,6 +507,30 @@ void TestKRunner::controlClientAllowlistMatchesKnownAutomation()
     QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(QStringLiteral("/usr/bin/krunner-helper")));
     QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(QStringLiteral("/usr/bin/qdbus")));
     QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(QString()));
+}
+
+void TestKRunner::controlClientRefusesLocalSpoofs()
+{
+    // The basename alone must not trust: a same-UID attacker can place any
+    // binary at /tmp/egoboard or /tmp/krunner and the basename would match.
+    // The canonical path must be a system install, an AppImage mount, or our
+    // own binary.
+    QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(
+        QDir::tempPath() + QStringLiteral("/egoboard")));
+    QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(
+        QDir::tempPath() + QStringLiteral("/krunner")));
+    QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(
+        QDir::tempPath() + QStringLiteral("/.mount_fake/krunner")));
+    QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(
+        QStringLiteral("/dev/shm/egoboard")));
+    QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(
+        QDir::homePath() + QStringLiteral("/egoboard")));
+    QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(
+        QDir::homePath() + QStringLiteral("/bin/krunner")));
+    QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(
+        QStringLiteral("egoboard")));
+    QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(
+        QStringLiteral("/usr/bin/krunner (deleted)")));
 }
 
 QTEST_GUILESS_MAIN(TestKRunner)

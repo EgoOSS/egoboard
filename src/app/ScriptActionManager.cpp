@@ -31,7 +31,10 @@ constexpr int kMaxOutputChars = 1024 * 1024;
 constexpr int kMaxMatchPatternChars = 200;
 // Per-script hash allowlist inside the actions folder. Plain text, one
 // "<sha256-hex> <id>" line per approved script, rewritten on change (0600).
+// Bounded so a bloated manifest cannot balloon in memory: ~1000 scripts
+// fit comfortably, anything larger is ignored (re-approval starts over).
 constexpr QLatin1String kManifestName(".approved-hashes");
+constexpr qint64 kMaxManifestBytes = 256 * 1024;
 
 QByteArray hashScript(const QByteArray &raw)
 {
@@ -46,8 +49,10 @@ ApprovedHashes loadApprovedHashes(const QString &dirPath)
     QFile file(QDir(dirPath).filePath(kManifestName));
     if (!file.open(QIODevice::ReadOnly))
         return approved; // no manifest yet: first-seen trusted scripts approve
+    if (file.size() > kMaxManifestBytes)
+        return approved; // bloated/tampered manifest: treat as absent
     while (!file.atEnd()) {
-        const QList<QByteArray> parts = file.readLine().trimmed().split(' ');
+        const QList<QByteArray> parts = file.readLine(256).trimmed().split(' ');
         if (parts.size() == 2 && parts[0].size() == 64)
             approved.insert(QString::fromUtf8(parts[1]), parts[0]);
     }
@@ -331,8 +336,11 @@ void ScriptActionManager::reload()
         }
         QFile f(fi.absoluteFilePath());
         if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
-        const QByteArray raw = f.readAll();
+        // Cap the read too, not just the size check: the file can grow between
+        // the entryInfoList scan and this open.
+        const QByteArray raw = f.read(kMaxFileBytes + 1);
         f.close();
+        if (raw.size() > kMaxFileBytes) continue;
         const QString source = QString::fromUtf8(raw);
         if (source.trimmed().isEmpty()) continue;
         const QString id = fi.completeBaseName();

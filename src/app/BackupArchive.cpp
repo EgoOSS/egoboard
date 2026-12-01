@@ -44,6 +44,11 @@ constexpr int kBundleVersion = 1;
 constexpr qint64 kManifestLimitBytes = 1024 * 1024;
 constexpr qint64 kSettingsLimitBytes = 8 * 1024 * 1024;
 constexpr quint64 kPayloadLimitBytes = 32ULL * 1024 * 1024 * 1024;
+// The JSON history payload is loaded into memory to write it out (see
+// extract()); cap it well below the streamed database payload. 100 MiB
+// mirrors the ExportImportManager import cap, so anything larger would be
+// refused as a history import anyway — fail here with a clear error.
+constexpr quint64 kMaxHistoryJsonBytes = 100ULL * 1024 * 1024;
 constexpr qint64 kIoChunkBytes = 256 * 1024;
 
 struct ManifestEntry {
@@ -926,6 +931,13 @@ bool extract(const QString &path, const QString &destinationFolder,
         }
         if (bytes == 0)
             break;
+        // The central-directory size checked above can lie: cap what is
+        // actually read so a lying record cannot balloon into memory (the
+        // final byte-count comparison still verifies the size).
+        if (manifestBytes.size() + qsizetype(bytes) > kManifestLimitBytes) {
+            manifestOk = false;
+            break;
+        }
         manifestBytes.append(manifestBuffer.data(), qsizetype(bytes));
     }
     if (zip_fclose(manifestFile) != 0)
@@ -966,7 +978,8 @@ bool extract(const QString &path, const QString &destinationFolder,
     QByteArray settingsHash;
     if (!metadataFor(expectedPayload, &payloadSize, &payloadHash)
         || !metadataFor(QStringLiteral("settings.json"), &settingsSize, &settingsHash)
-        || settingsSize > quint64(kSettingsLimitBytes)) {
+        || settingsSize > quint64(kSettingsLimitBytes)
+        || (!payloadIsDatabase && payloadSize > kMaxHistoryJsonBytes)) {
         zip_discard(archive);
         if (error)
             *error = QObject::tr("The ZIP backup manifest contains invalid member metadata.");
