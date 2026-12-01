@@ -1,0 +1,34 @@
+# Egoboard LSan suppressions (P4-11 sanitizer re-run) — third-party runtime
+# noise only, mirroring the rationale of scripts/tsan.supp.
+#
+# LSan runs with the suite (EGOBOARD_SANITIZE=address,undefined). The classes
+# below live inside shared libraries that are not ASan/LSan-instrumented on
+# this host or keep process-lifetime caches by design, so their exit-time
+# reachability analysis flags memory that is either freed after LSan's check,
+# cached globally for the life of the process, or simply invisible to the
+# tool's allocator interception. None of the suppressed frames touch egoboard
+# code beyond the first egoboard call into the runtime; an egoboard-owned
+# allocation kept reachable at exit keeps failing the run.
+#
+# The ctest environments pin QT_QPA_PLATFORM=offscreen, so the wayland-client
+# entries below cannot fire there; they document the ambient-Wayland-session
+# case (running a suite binary directly under the compositor).
+#
+# Verified against the 2026-12 ASan re-run on the Qt 6.8 + KF6 host
+# (tst_autopaster, tst_uidesign, tst_cheatsheet, tst_tour were the affected
+# suites; all stacks below came from those runs).
+
+# Qt D-Bus keeps a process-lifetime global cache of generated QMetaObjects
+# (QDBusMetaObject::createMetaObject inserts into a static QHash and is
+# documented to live for the process). Reaching it through PortalPaster's
+# QDBusInterface is not a leak; the interface itself is parented and freed.
+leak:QDBusMetaObject::createMetaObject
+
+# libwayland-client is not instrumented here: its event-queue thread's read
+# buffer (wl_display_read_events) and per-proxy allocations
+# (wl_proxy_marshal_array_flags) are released at wl_display_disconnect, which
+# Qt's Wayland platform plugin does not run before LSan's exit check when a
+# suite ends while the platform integration is still alive. Pinned to the
+# library frames so an egoboard leak through a Wayland helper stays visible.
+leak:wl_display_read_events
+leak:wl_proxy_marshal_array_flags

@@ -278,6 +278,21 @@ target_link_libraries(tst_dashboard PRIVATE egoboard::core Qt6::Widgets Qt6::Sql
 target_compile_options(tst_dashboard PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_dashboard COMMAND tst_dashboard)
 
+# Sanitizer suites run hermetic: QT_QPA_PLATFORM=offscreen pins them off the
+# ambient session (under a Wayland compositor the uninstrumented
+# libQt6WaylandClient adds LSAN leak noise and TSan bogus mutex reports that
+# say nothing about egoboard code; tests are QPA-tolerant and anticipate
+# offscreen runs). The suppression presets keep the remaining third-party
+# classes documented: scripts/lsan.supp (LSan, mirrors tsan.supp) gates on
+# egoboard leaks only.
+if(EGOBOARD_SANITIZE MATCHES "address")
+    get_property(_egoboard_tests DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" PROPERTY TESTS)
+    foreach(_egoboard_test IN LISTS _egoboard_tests)
+        set_tests_properties(${_egoboard_test} PROPERTIES ENVIRONMENT
+            "QT_QPA_PLATFORM=offscreen;LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/../scripts/lsan.supp")
+    endforeach()
+endif()
+
 # Pin the TSan suppression preset on every test in analysis builds so
 # `ctest --test-dir build-tsan` gates on egoboard races only; the rationale
 # and known blind spots live in scripts/tsan.supp.
@@ -285,7 +300,7 @@ if(EGOBOARD_SANITIZE MATCHES "thread")
     get_property(_egoboard_tests DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" PROPERTY TESTS)
     foreach(_egoboard_test IN LISTS _egoboard_tests)
         set_tests_properties(${_egoboard_test} PROPERTIES ENVIRONMENT
-            "TSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/../scripts/tsan.supp")
+            "QT_QPA_PLATFORM=offscreen;TSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/../scripts/tsan.supp")
     endforeach()
     # tst_backupservice cannot complete under TSan: it drives several QThread
     # lifecycles and Qt's worker threads are never pthread_join'ed, so a dead
