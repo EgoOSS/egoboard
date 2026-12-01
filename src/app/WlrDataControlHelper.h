@@ -40,6 +40,24 @@ public:
     int protocolVersion() const;
     QString diagnostics() const;
 
+    // Everything the status line depends on. diagnostics() fills it from the
+    // live objects; describeStatus() is pure so every state, including the
+    // "neither protocol" warning, is testable without a compositor.
+    struct StatusInputs {
+        bool wayland = false;
+        QString platform;
+        // Set after the first 500 ms registry check. Before that, "no
+        // protocol" is unknown, not missing.
+        bool registrySettled = false;
+        bool wlrManager = false; // zwlr_data_control_manager_v1 active
+        bool wlrDevice = false;
+        int wlrVersion = 0;
+        bool extManager = false; // ext_data_control_manager_v1 active
+        bool extDevice = false;
+        int extVersion = 0;
+    };
+    static QString describeStatus(const StatusInputs &in);
+
     void start();
     void stop();
 
@@ -131,6 +149,7 @@ private:
 
     CaptureGate *m_gate = nullptr; // shared self-write gate, not owned
     bool m_started = false;
+    bool m_registrySettled = false;
     bool m_paused = false;
     // Invalidates in-flight async reads: a completion whose generation no
     // longer matches is dropped (a newer selection superseded it, or stop()

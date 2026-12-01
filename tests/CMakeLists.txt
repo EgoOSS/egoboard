@@ -115,7 +115,10 @@ add_executable(tst_layershell tst_layershell.cpp ../src/app/LayerShellHelper.cpp
 target_include_directories(tst_layershell PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/core)
 target_link_libraries(tst_layershell PRIVATE Qt6::Gui Qt6::Test)
 if(TARGET LayerShellQt::Interface)
-    target_link_libraries(tst_layershell PRIVATE LayerShellQt::Interface)
+    # The compositor probe talks to the native wl_display directly.
+    find_package(Qt6 6.8 REQUIRED COMPONENTS WaylandClient)
+    pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
+    target_link_libraries(tst_layershell PRIVATE LayerShellQt::Interface Qt6::WaylandClient PkgConfig::WAYLAND_CLIENT)
     target_compile_definitions(tst_layershell PRIVATE EGOBOARD_HAVE_LAYERSHELLQT=1)
 endif()
 target_compile_options(tst_layershell PRIVATE -Wall -Wextra -Wpedantic)

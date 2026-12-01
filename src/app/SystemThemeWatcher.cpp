@@ -21,6 +21,9 @@ constexpr int kCoalesceMs = 200; // KConfig writes key by key; wait for the batc
 constexpr int kRateLimitMs = 1000;
 // Bound for the fingerprint read; the file size is hashed alongside so
 // changes beyond the bound still change the fingerprint.
+// Only this many leading bytes are hashed (plus the size). Keeps the poll
+// cheap on large configs. Known limit: a change past the window is invisible
+// to this fingerprint; the KConfig channel still reports keyed edits.
 constexpr qint64 kFingerprintMaxBytes = 256 * 1024;
 constexpr QLatin1String kConfigFileName("kdeglobals");
 constexpr QLatin1String kGeneralGroup("General");

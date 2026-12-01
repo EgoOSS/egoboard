@@ -52,6 +52,8 @@ private slots:
     void iconThemeIdsValidateAgainstInstalledThemes();
     void themeChangeNotificationsAreFiltered();
     void detectsPlasmaConfigChange();
+    void themeFingerprintKnownLimitPastFirstWindow();
+    void themeIgnoresSiblingConfigChurn();
     void textReadabilitySettings();
     void autostartEntryPointsAtThisBinary();
     void autostartCommandCanPointAtAnAppImage();
@@ -1552,6 +1554,67 @@ void TestSettings::themeFingerprintTracksContentNotSize()
     }
     QCOMPARE(SystemThemeWatcher::fingerprintOf(path), first);
     QCOMPARE(SystemThemeWatcher::fingerprintOf(path + QStringLiteral(".missing")), QString());
+}
+
+void TestSettings::themeFingerprintKnownLimitPastFirstWindow()
+{
+    // Known limit (see kFingerprintMaxBytes in SystemThemeWatcher.cpp): only
+    // the first 256 KB are hashed. A byte past that window leaves the
+    // fingerprint unchanged; keyed theme edits still reach the app through the
+    // KConfig channel, which does not depend on the fingerprint.
+    const QString path =
+        QDir(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation))
+            .filePath(QStringLiteral("fp-large"));
+    QByteArray body(300 * 1024, 'a');
+    const auto write = [&path](const QByteArray &content) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(content);
+    };
+    write(body);
+    const QString first = SystemThemeWatcher::fingerprintOf(path);
+    body.back() = 'b'; // past the hashed window, same size
+    write(body);
+    QCOMPARE(SystemThemeWatcher::fingerprintOf(path), first);
+    body[10] = 'b'; // inside the window
+    write(body);
+    QVERIFY(SystemThemeWatcher::fingerprintOf(path) != first);
+}
+
+void TestSettings::themeIgnoresSiblingConfigChurn()
+{
+    // ~/.config is shared: other apps rewrite their own rc files constantly.
+    // Those writes wake the directory watch, so the fingerprint gate must keep
+    // them from repainting the app, while a real kdeglobals edit still does.
+    const QDir configDir(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation));
+    const QString kdeglobals = configDir.filePath(QStringLiteral("kdeglobals"));
+    const auto writeGlobals = [&kdeglobals](const QByteArray &content) {
+        QFile file(kdeglobals);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(content);
+    };
+    writeGlobals("[General]\nColorScheme=BreezeLight\n");
+
+    SystemThemeWatcher watcher;
+    QSignalSpy changedSpy(&watcher, &SystemThemeWatcher::changed);
+
+    QStringList siblings;
+    for (int i = 0; i < 20; ++i) {
+        const QString sibling = configDir.filePath(QStringLiteral("egoboard-churn-%1rc").arg(i));
+        siblings << sibling;
+        QFile file(sibling);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write("[Other]\nKey=1\n");
+    }
+    // Longer than the coalesce (200 ms) plus rate-limit (1000 ms) windows.
+    QTest::qWait(1500);
+    QCOMPARE(changedSpy.count(), 0);
+
+    writeGlobals("[General]\nColorScheme=BreezeLight\n[Icons]\nTheme=breeze-dark\n");
+    QTRY_VERIFY_WITH_TIMEOUT(changedSpy.count() > 0, 5000);
+
+    for (const QString &sibling : std::as_const(siblings))
+        QFile::remove(sibling);
 }
 
 void TestSettings::themeChangeValidationRefusesGarbageIds()

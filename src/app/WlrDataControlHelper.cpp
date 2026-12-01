@@ -398,28 +398,40 @@ int WlrDataControlHelper::protocolVersion() const
 }
 
 QString WlrDataControlHelper::diagnostics() const {
-    const QString plat = platformName();
-    const bool wayland = isWayland();
-    if (!wayland)
-        return QStringLiteral("data-control: <b>n/a</b> (Wayland-only, platform <b>%1</b>) · fallback <b>QClipboard</b>.").arg(plat.toHtmlEscaped());
-    const bool wlrActive = m_manager && m_manager->isActive() && m_device;
-    const bool extActive = m_extManager && m_extManager->isActive() && m_extDevice;
+    StatusInputs in;
+    in.wayland = isWayland();
+    in.platform = platformName();
+    in.registrySettled = m_registrySettled;
+    in.wlrManager = m_manager && m_manager->isActive();
+    in.wlrDevice = m_device != nullptr;
+    in.wlrVersion = m_manager ? static_cast<int>(m_manager->QWaylandClientExtension::version()) : 0;
+    in.extManager = m_extManager && m_extManager->isActive();
+    in.extDevice = m_extDevice != nullptr;
+    in.extVersion = m_extManager ? static_cast<int>(m_extManager->QWaylandClientExtension::version()) : 0;
+    return describeStatus(in);
+}
+
+QString WlrDataControlHelper::describeStatus(const StatusInputs &in)
+{
+    const QString plat = in.platform.toHtmlEscaped();
+    if (!in.wayland)
+        return QStringLiteral("data-control: <b>n/a</b> (Wayland-only, platform <b>%1</b>) · fallback <b>QClipboard</b>.").arg(plat);
+    const bool wlrActive = in.wlrManager && in.wlrDevice;
+    const bool extActive = in.extManager && in.extDevice;
     if (wlrActive || extActive) {
         QStringList backends;
         if (extActive)
-            backends << QStringLiteral("ext-data-control <b>active ✓</b> (v%1)").arg(
-                m_extManager ? static_cast<int>(m_extManager->QWaylandClientExtension::version()) : 1);
+            backends << QStringLiteral("ext-data-control <b>active ✓</b> (v%1)").arg(in.extVersion);
         if (wlrActive)
-            backends << QStringLiteral("wlr-data-control <b>active ✓</b> (v%1)").arg(
-                m_manager ? static_cast<int>(m_manager->QWaylandClientExtension::version()) : 2);
+            backends << QStringLiteral("wlr-data-control <b>active ✓</b> (v%1)").arg(in.wlrVersion);
         return QStringLiteral("data-control: %1 on <b>%2</b> · observes clipboard without focus.")
-            .arg(backends.join(QStringLiteral(" + ")), plat.toHtmlEscaped());
+            .arg(backends.join(QStringLiteral(" + ")), plat);
     }
-    const bool wlrMissing = !m_manager || !m_manager->isActive();
-    const bool extMissing = !m_extManager || !m_extManager->isActive();
-    if (wlrMissing && extMissing)
-        return QStringLiteral("data-control: <b>inactive</b> — compositor exposes neither <code>ext_data_control_manager_v1</code> nor <code>zwlr_data_control_manager_v1</code> (platform <b>%1</b>). Using <b>QClipboard</b> fallback (focused-window only).").arg(plat.toHtmlEscaped());
-    return QStringLiteral("data-control: <b>inactive</b> (no seat/device yet) on <b>%1</b> · waiting for Wayland registry.").arg(plat.toHtmlEscaped());
+    if (!in.registrySettled)
+        return QStringLiteral("data-control: <b>inactive</b> — waiting for Wayland registry on <b>%1</b>.").arg(plat);
+    if (!in.wlrManager && !in.extManager)
+        return QStringLiteral("data-control: <b>inactive</b> — compositor exposes neither <code>ext_data_control_manager_v1</code> nor <code>zwlr_data_control_manager_v1</code> (platform <b>%1</b>). Using <b>QClipboard</b> fallback (focused-window only).").arg(plat);
+    return QStringLiteral("data-control: <b>inactive</b> (no seat/device yet) on <b>%1</b> · waiting for a seat.").arg(plat);
 }
 
 void WlrDataControlHelper::start() {
@@ -434,6 +446,7 @@ void WlrDataControlHelper::start() {
     connect(m_extManager, &QWaylandClientExtension::activeChanged, this, &WlrDataControlHelper::onExtManagerActiveChanged);
     QTimer::singleShot(500, this, &WlrDataControlHelper::onManagerActiveChanged);
     QTimer::singleShot(500, this, &WlrDataControlHelper::onExtManagerActiveChanged);
+    QTimer::singleShot(500, this, [this] { m_registrySettled = true; });
 }
 
 void WlrDataControlHelper::stop() {
