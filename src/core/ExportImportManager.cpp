@@ -73,6 +73,31 @@ QString csvField(const QString &value)
     return QLatin1Char('"') + quoted + QLatin1Char('"');
 }
 
+// CSV formula-injection guard (security hardening): clipboard text can be
+// attacker-influenced, and a spreadsheet application opening the export
+// evaluates cells that begin with '=' or '@', and with '+' or '-' when not
+// followed by a digit, as formulas (classic DDE/WEBSERVICE exfiltration
+// payload). A leading space neutralizes the formula while leaving the
+// content readable; regular numbers (-5, +2.5) and prose are untouched.
+QString csvSafeField(const QString &value)
+{
+    // Only the very first character can trigger formula evaluation.
+    const QChar c = value.isEmpty() ? QChar() : value.front();
+    const bool nextIsDigit = value.size() > 1 && value.at(1).isDigit();
+    if (c == QLatin1Char('=') || c == QLatin1Char('@') || c == QLatin1Char('\t')
+        || ((c == QLatin1Char('+') || c == QLatin1Char('-')) && !nextIsDigit))
+        return QLatin1Char(' ') + value;
+    return value;
+}
+
+// csvField with the formula-injection guard applied: the user-data columns
+// (source app/window, tags, text) come from clipboard content, so they get
+// both treatments; app-controlled columns (ISO timestamp, type tag) skip it.
+QString csvSafeQuotedField(const QString &value)
+{
+    return csvField(csvSafeField(value));
+}
+
 QString htmlEscaped(const QString &value)
 {
     QString out = value;
@@ -1900,9 +1925,9 @@ bool ExportImportManager::writeCsvExport(const ExportRequest &request,
         out += QLatin1Char(',');
         out += csvField(QString::fromLatin1(contentTypeTag(record.type)));
         out += QLatin1Char(',');
-        out += csvField(record.sourceApp);
+        out += csvSafeQuotedField(record.sourceApp);
         out += QLatin1Char(',');
-        out += csvField(record.sourceWindow);
+        out += csvSafeQuotedField(record.sourceWindow);
         out += QLatin1Char(',');
         out += record.pinned ? QLatin1Char('1') : QLatin1Char('0');
         out += QLatin1Char(',');
@@ -1910,9 +1935,9 @@ bool ExportImportManager::writeCsvExport(const ExportRequest &request,
         out += QLatin1Char(',');
         out += QString::number(record.useCount);
         out += QLatin1Char(',');
-        out += csvField(tags);
+        out += csvSafeQuotedField(tags);
         out += QLatin1Char(',');
-        out += csvField(text);
+        out += csvSafeQuotedField(text);
         out += QLatin1Char('\n');
         if (++done % 64 == 0 && progress)
             progress(progressBase + done, progressTotal);

@@ -4,9 +4,9 @@
 > Constraints (binding for all new work): Qt Widgets + KF6 only (no QML rewrite); no cloud/account/telemetry/network listeners; no bundled themes/icons (runtime-discovered, read-only); `egoboard_core` stays QtCore+Sql-only; additive data-safe migrations; parameterized SQL; Wayland-safe paste (notification/portal over injection); QPalette + contrast floors; keyboard-first AT + `Reduce motion`; every item ships with headless ctest + `--smoke` (+ `--bench` where data-scale) and a release-checklist row.
 > Full history of this file: `git log -- ROADMAP.md`.
 
-**Revision 2026-12-01:** P2-B backup-service test passed on this host; manual compositor and SQLCipher validation remains blocked. P5-13 preflight measured constructor/startup wiring at 366 lines, below the 400–500-line split trigger; tracker fakes exist, while storage fake coverage remains open.
+**Revision 2026-12-04:** Security follow-up audit delivered the CSV formula-injection guard in the CSV export (user-data columns neutralized; numeric prefixes preserved) plus hermetic timeline-test day anchoring (midnight-window flake fixed). Manual compositor and SQLCipher validation remains blocked.
 
-**Status:** `v0.2` · Last updated 2026-12-01.
+**Status:** `v0.2` · Last updated 2026-12-04.
 
 ## Shipped
 
@@ -31,6 +31,7 @@ Out of horizon (never-line): no semantic search, LAN-sync pairing, or browser co
 
 ## Delivery ledger (one line each; detail in `git log`)
 
+- 2026-12-04 — Security follow-up: CSV export neutralizes formula-injection prefixes (`=`/`@`, `+`/`-` before a non-digit, tab) in the clipboard-derived columns with a leading space; numeric prefixes survive verbatim; full gate green (36/36 + `--smoke`); timeline keyboard/AT fixtures anchored at local noon so they no longer flake in the 00:00–01:00 window.
 - 2026-12-01 — P5-13 preflight: constructor/start wiring measures 366 lines (below the split trigger); tracker fakes are present, `IClipboardStorage` fake coverage remains open.
 - 2026-12-01 — P2-B host preflight: `ctest --test-dir build --output-on-failure -R '^tst_backupservice$'` passed 1/1 (6.15 s); logged-in Plasma X11, Plasma Wayland UI driving, and SQLCipher/KWallet encrypted-backup rows remain unverified on this host.
 - 2026-12-01 — P4-10/P4-11 gate close-out: `ctest` 36/36 + `--smoke` recorded; sanitizer re-runs green (ASan+UBSan 36/36, TSan 35/35, zero egoboard findings); sanitizer ctest made hermetic (`QT_QPA_PLATFORM=offscreen` pin + `scripts/lsan.supp`, third-party frames only, negative self-test verified).
@@ -77,4 +78,4 @@ Out of horizon (never-line): no semantic search, LAN-sync pairing, or browser co
 - No bundled themes/icons — runtime-discovered, read-only.
 - No vacuum/DB work on the GUI thread; no hardcoded paths (`QStandardPaths` + `SettingsManager`).
 
-Last updated: 2026-12-01.
+Last updated: 2026-12-04.
