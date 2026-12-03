@@ -4,6 +4,8 @@
 > Constraints (binding for all new work): Qt Widgets + KF6 only (no QML rewrite); no cloud/account/telemetry/network listeners; no bundled themes/icons (runtime-discovered, read-only); `egoboard_core` stays QtCore+Sql-only; additive data-safe migrations; parameterized SQL; Wayland-safe paste (notification/portal over injection); QPalette + contrast floors; keyboard-first AT + `Reduce motion`; every item ships with headless ctest + `--smoke` (+ `--bench` where data-scale) and a release-checklist row.
 > Full history of this file: `git log -- ROADMAP.md`.
 
+**Revision 2026-12-01:** P2-B backup-service test passed on this host; manual compositor and SQLCipher validation remains blocked. P5-13 preflight measured constructor/startup wiring at 366 lines, below the 400–500-line split trigger; tracker fakes exist, while storage fake coverage remains open.
+
 **Status:** `v0.2` · Last updated 2026-12-01.
 
 ## Shipped
@@ -16,9 +18,9 @@ Gates at last record (2026-12-01, Qt 6.8 + KF6 host): build clean (zero `-Wall -
 
 ## Open work (delivery order)
 
-1. **P2-B milestone validation (manual, host-blocked)** — logged-in Plasma X11 backup/restore flow, Plasma Wayland UI flow, SQLCipher encrypted-backup preservation. This host has no `pkg-config sqlcipher`; KWin rejects the virtual-keyboard/screenshot protocols used to drive the UI.
+1. **P2-B milestone validation (manual, host-blocked)** — current-host `tst_backupservice` passed (1/1, 6.15 s), covering ZIP round-trip/overwrite, cancellation cleanup, corrupt-archive rejection, and 50k-entry backup/restore. Still needed: logged-in Plasma X11 backup/restore, Plasma Wayland UI flow, and SQLCipher encrypted-backup preservation. This session is Plasma Wayland, `pkg-config sqlcipher` is absent (`EGOBOARD_USE_SQLCIPHER=OFF`), and KWin rejects the virtual-keyboard/screenshot protocols used to drive the UI.
 2. **P4-12 manual rows (manual, host-blocked)** — X11 + Plasma Wayland checklist rows per item; a GNOME/Mutter run for the data-control warning. Compositor-dependent behavior stays manual per `docs/release-checklist.md`.
-3. **P5-13 composition-root split** — measure `ApplicationContext` wiring; past 400–500 lines split into `PlatformServicesFactory` + `UiWiring` sub-roots, no cycles; exercise `IClipboardStorage`/`IActiveWindowTracker` seams with fakes. Acceptance: line-count + fake-coverage recorded; no behavior change.
+3. **P5-13 composition-root split** — preflight (2026-12-01): `ApplicationContext` constructor + `start()` wiring is 366 lines, below the 400–500-line split trigger, so no root extraction is warranted yet. Existing tests use `IActiveWindowTracker` fakes; add `IClipboardStorage` fake coverage before closing the seam-coverage acceptance. Re-measure before splitting into `PlatformServicesFactory` + `UiWiring`; keep dependencies acyclic and behavior unchanged.
 4. **P5-14 consistency sweeps (scripted)** — `DesignTokens.h` sweep for hardcoded spacing/color; `tr()` sweep for user-visible `QStringLiteral`; `EGOBOARD_HAVE_SQLCIPHER` leak audit (off-build contains no rekey/KWallet path). Wire all three + `check-qsqldatabase.sh` as checks. No theme-behavior change.
 5. **P6-15 performance budgets** — baseline `--bench=100000` with p50/p95 fail-on-regression policy; keyset O(1) proven at 100k/500k/1M; real scroll FPS for `EntryDelegate` at tens of thousands; `VACUUM`-never-blocks-GUI proven on a large DB. Budgets + FPS numbers recorded; P8 consumes them.
 6. **P7-16 UX tails** — G6 snippet-editor stacking under narrow widths; G10 fractional-scale + full touch/HiDPI validation; groups overlay empty-state/count pass; `GroupTreeModel` count-cache perf at narrow widths; tour/cheatsheet/`>commands` refreshed for zip/cpq. High-contrast + keyboard-first + pseudo-long German probes stay acceptance requirements.
@@ -29,6 +31,8 @@ Out of horizon (never-line): no semantic search, LAN-sync pairing, or browser co
 
 ## Delivery ledger (one line each; detail in `git log`)
 
+- 2026-12-01 — P5-13 preflight: constructor/start wiring measures 366 lines (below the split trigger); tracker fakes are present, `IClipboardStorage` fake coverage remains open.
+- 2026-12-01 — P2-B host preflight: `ctest --test-dir build --output-on-failure -R '^tst_backupservice$'` passed 1/1 (6.15 s); logged-in Plasma X11, Plasma Wayland UI driving, and SQLCipher/KWallet encrypted-backup rows remain unverified on this host.
 - 2026-12-01 — P4-10/P4-11 gate close-out: `ctest` 36/36 + `--smoke` recorded; sanitizer re-runs green (ASan+UBSan 36/36, TSan 35/35, zero egoboard findings); sanitizer ctest made hermetic (`QT_QPA_PLATFORM=offscreen` pin + `scripts/lsan.supp`, third-party frames only, negative self-test verified).
 - 2026-12-01 — P4-12 probe honesty + docs: `LayerShellHelper::isAvailable` requires compositor-advertised `zwlr_layer_shell_v1`; data-control diagnostics via pure `describeStatus()`; stale-lock-after-SIGKILL proven; theme fingerprint window + sibling churn pinned; screencast limits in `docs/release-checklist.md`. Manual rows pending.
 - 2026-11-29 — Security hardening pass (queue minus AppImage tail): D-Bus read/control split + allowlist, shared `CaptureGate` dedup gate, theme TOCTOU via `ThemeFileAccess`, `SystemThemeWatcher` fingerprint + rate-limit + validation, script-actions trust boundary, snippet/transform caps, X11 paste focus check, `SingleInstanceGuard` transport, Wayland-XML SHA-256 pins, `CrashReport` extraLogs redaction, AppImage provenance steps; 18 new test slots.
@@ -72,3 +76,5 @@ Out of horizon (never-line): no semantic search, LAN-sync pairing, or browser co
 - No cloud, no account, no telemetry, no AI exfiltration.
 - No bundled themes/icons — runtime-discovered, read-only.
 - No vacuum/DB work on the GUI thread; no hardcoded paths (`QStandardPaths` + `SettingsManager`).
+
+Last updated: 2026-12-01.
