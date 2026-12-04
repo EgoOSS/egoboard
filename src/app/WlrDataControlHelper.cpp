@@ -641,8 +641,8 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
         if (allLocal) {
             record.type = ContentType::Files;
             QJsonArray a; for (auto &p: paths) a.append(p);
-            record.textData = QString::fromUtf8(QJsonDocument(a).toJson(QJsonDocument::Compact));
-            const QByteArray textUtf8 = record.textData.toUtf8();
+            const QByteArray textUtf8 = QJsonDocument(a).toJson(QJsonDocument::Compact);
+            record.textData = QString::fromUtf8(textUtf8);
             record.sizeBytes = textUtf8.size();
             QString names; for (auto &p: paths) { if (!names.isEmpty()) names+=QStringLiteral(", "); names+=QFileInfo(p).fileName(); }
             record.preview = QStringLiteral("%1 %2: %3").arg(paths.size()).arg(paths.size()==1?QStringLiteral("file"):QStringLiteral("files")).arg(singleLineLocal(names));
@@ -676,8 +676,8 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
             if (isFilePathListLocal(textLocal, &paths)) {
                 record.type = ContentType::Files;
                 QJsonArray a; for (auto &p: paths) a.append(p);
-                record.textData = QString::fromUtf8(QJsonDocument(a).toJson(QJsonDocument::Compact));
-                const QByteArray textUtf8 = record.textData.toUtf8();
+                const QByteArray textUtf8 = QJsonDocument(a).toJson(QJsonDocument::Compact);
+                record.textData = QString::fromUtf8(textUtf8);
                 record.sizeBytes = textUtf8.size();
                 QString names; for (auto &p: paths) { if (!names.isEmpty()) names+=QStringLiteral(", "); names+=QFileInfo(p).fileName(); }
                 record.preview = QStringLiteral("%1 %2: %3").arg(paths.size()).arg(paths.size()==1?QStringLiteral("file"):QStringLiteral("files")).arg(singleLineLocal(names));
