@@ -1,6 +1,7 @@
 #include <QtTest>
 
 #include "ClipboardListModel.h"
+#include "FakeClipboardStorage.h"
 #include "StorageManager.h"
 
 #include <QDataStream>
@@ -28,6 +29,8 @@ private slots:
     void initialPageLoadedSignalReportsEmptiness();
     void incrementalSignalsPatchTheWindow();
     void accessibleRolesDescribeEntry();
+    void fakeSeamPaginationAndFiltering();
+    void fakeSeamDedupAndLiveUpdates();
     void cleanupTestCase();
 
 private:
@@ -416,6 +419,155 @@ void TestListModel::accessibleRolesDescribeEntry()
 
     const QString description = model.data(idx, Qt::AccessibleDescriptionRole).toString();
     QVERIFY(description.contains(QStringLiteral("Pinned")));
+}
+
+// P5-13 seam-coverage acceptance: the model must run against the
+// IClipboardStorage interface alone, with an in-memory fake standing in for
+// the concrete StorageManager — otherwise the interface is dead weight.
+void TestListModel::fakeSeamPaginationAndFiltering()
+{
+    FakeClipboardStorage storage;
+
+    const int total = 250; // ClipboardListModel::kPageSize is 200
+    for (int i = 0; i < total; ++i) {
+        ClipboardRecord rec = makeRecord(QByteArray::number(i), QStringLiteral("item-%1").arg(i), 1000 + i);
+        if (i % 50 == 0)
+            rec.pinned = true;
+        QVERIFY(storage.insertOrUpdate(rec) > 0);
+    }
+
+    ClipboardListModel model(&storage);
+    model.refresh();
+
+    // Newest order, keyset-paged across the fake's fetchPage.
+    QCOMPARE(model.rowCount(), ClipboardListModel::kPageSize);
+    QCOMPARE(model.idAt(0), total); // distinct timestamps: newest row first
+    QVERIFY(model.canFetchMore({}));
+    model.fetchMore({});
+    QCOMPARE(model.rowCount(), total);
+    QVERIFY(!model.canFetchMore({}));
+    QCOMPARE(model.idAt(total - 1), 1); // oldest row last
+
+    // Filter round-trips through the same seam.
+    FilterSpec pinnedFilter;
+    pinnedFilter.pinnedOnly = true;
+    model.setFilter(pinnedFilter);
+    QCOMPARE(model.rowCount(), 5);
+    for (int r = 0; r < model.rowCount(); ++r)
+        QVERIFY(model.data(model.index(r, 0), ClipboardListModel::PinnedRole).toBool());
+
+    FilterSpec searchFilter;
+    searchFilter.searchText = QStringLiteral("item-249");
+    model.setFilter(searchFilter);
+    QCOMPARE(model.rowCount(), 1);
+    QCOMPARE(model.idAt(0), total);
+
+    // MostUsed sort: the useCount part of the keyset cursor is honored too.
+    // Bump one old entry repeatedly so it must outrank the 200-row first page.
+    for (int bump = 0; bump < 3; ++bump)
+        storage.insertOrUpdate(makeRecord(QByteArray::number(5), QStringLiteral("item-5"), 5000));
+    FilterSpec usedFilter;
+    usedFilter.sortMode = FilterSpec::SortMode::MostUsed;
+    model.setFilter(usedFilter);
+    QCOMPARE(model.rowCount(), ClipboardListModel::kPageSize);
+    QCOMPARE(model.recordAt(0).useCount, 3);
+    QCOMPARE(model.recordAt(0).textData.isEmpty(), true); // summary fields only
+    model.fetchMore({});
+    QCOMPARE(model.rowCount(), total);
+
+    // Oldest order pages from the other end (the bumped item-5 sits at
+    // timestamp 5000, the newest timestamp in the set).
+    FilterSpec oldestFilter;
+    oldestFilter.sortMode = FilterSpec::SortMode::Oldest;
+    model.setFilter(oldestFilter);
+    QCOMPARE(model.recordAt(0).timestamp, qint64(1000));
+    model.fetchMore({});
+    QCOMPARE(model.recordAt(total - 1).timestamp, qint64(5000));
+}
+
+void TestListModel::fakeSeamDedupAndLiveUpdates()
+{
+    FakeClipboardStorage storage;
+
+    // Dedup contract, verbatim from the interface: a hash hit updates the row
+    // instead of inserting, timestamps only move forward, the latest payload
+    // wins and use_count climbs.
+    ClipboardRecord first = makeRecord(QByteArrayLiteral("seam"), QStringLiteral("first"), 1000);
+    first.ocrText = QStringLiteral("kept-ocr");
+    first.pinned = true;
+    const qint64 id = storage.insertOrUpdate(first);
+    QVERIFY(id > 0);
+
+    bool updated = false;
+    ClipboardRecord older = makeRecord(QByteArrayLiteral("seam"), QStringLiteral("second"), 500);
+    QCOMPARE(storage.insertOrUpdate(older, &updated), id);
+    QCOMPARE(updated, true);
+    const ClipboardRecord *stored = storage.recordById(id);
+    QVERIFY(stored);
+    QCOMPARE(stored->timestamp, qint64(1000)); // an older copy cannot sink the row
+    QCOMPARE(stored->textData, QStringLiteral("second")); // latest payload wins
+    QCOMPARE(stored->useCount, 1);
+    QCOMPARE(stored->pinned, true); // a pin is never dropped
+    QCOMPARE(stored->ocrText, QStringLiteral("kept-ocr")); // OCR survives a copy without text
+
+    // A payload-less image copy must not wipe a stored blob.
+    ClipboardRecord image = makeRecord(QByteArrayLiteral("blob"), QString(), 100);
+    image.type = ContentType::Image;
+    image.blobData = QByteArrayLiteral("png-bytes");
+    image.hasBlob = true;
+    const qint64 imageId = storage.insertOrUpdate(image);
+    QVERIFY(storage.fetchFull(imageId, &image));
+    QCOMPARE(image.blobData, QByteArrayLiteral("png-bytes"));
+    image.hasBlob = true;
+    image.blobData.clear(); // incoming copy claims a blob but carries no bytes
+    storage.insertOrUpdate(image);
+    QVERIFY(storage.fetchFull(imageId, &image));
+    QCOMPARE(image.blobData, QByteArrayLiteral("png-bytes"));
+
+    // Live model updates through the seam's signals.
+    ClipboardListModel model(&storage);
+    model.refresh();
+    QCOMPARE(model.rowCount(), 2);
+
+    QSignalSpy resetSpy(&model, &QAbstractItemModel::modelReset);
+    QSignalSpy insertedSpy(&model, &QAbstractItemModel::rowsInserted);
+    QSignalSpy removedSpy(&model, &QAbstractItemModel::rowsRemoved);
+    QSignalSpy changedSpy(&model, &QAbstractItemModel::dataChanged);
+
+    // New capture: spliced at the top, no reset.
+    const qint64 newer = storage.insertOrUpdate(
+        makeRecord(QByteArrayLiteral("live"), QStringLiteral("newer"), 3000));
+    QCOMPARE(insertedSpy.count(), 1);
+    QCOMPARE(resetSpy.count(), 0);
+    QCOMPARE(model.idAt(0), newer);
+
+    // Dedup touch of the pinned "seam" row moves it back to the top.
+    storage.insertOrUpdate(makeRecord(QByteArrayLiteral("seam"), QStringLiteral("third"), 4000));
+    QCOMPARE(resetSpy.count(), 0);
+    QCOMPARE(model.rowCount(), 3);
+    QCOMPARE(model.idAt(0), id);
+    QCOMPARE(model.recordAt(0).preview, QStringLiteral("third"));
+
+    // A pin toggle patches the one row without a reset (the dedup touch
+    // above already fired one dataChanged via replaceRow).
+    const int changedBefore = changedSpy.count();
+    QVERIFY(storage.setPinned(newer, true));
+    QCOMPARE(changedSpy.count(), changedBefore + 1);
+    QCOMPARE(resetSpy.count(), 0);
+    QCOMPARE(model.data(model.index(model.rowForId(newer), 0), ClipboardListModel::PinnedRole).toBool(),
+             true);
+
+    // Removal drops exactly that row.
+    QVERIFY(storage.remove(newer));
+    QCOMPARE(removedSpy.count(), 1);
+    QCOMPARE(resetSpy.count(), 0);
+    QCOMPARE(model.rowCount(), 2);
+    QCOMPARE(model.rowForId(newer), -1);
+
+    // Full resets (import, clear) still reload from page one.
+    QCOMPARE(storage.clearHistory(true), 2);
+    QCOMPARE(resetSpy.count() > 0, true);
+    QCOMPARE(model.rowCount(), 0);
 }
 
 QTEST_GUILESS_MAIN(TestListModel)

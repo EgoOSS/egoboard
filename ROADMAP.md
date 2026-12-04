@@ -6,6 +6,8 @@
 
 **Revision 2026-12-04:** Security follow-up audit delivered the CSV formula-injection guard in the CSV export (user-data columns neutralized; numeric prefixes preserved) plus hermetic timeline-test day anchoring (midnight-window flake fixed). Manual compositor and SQLCipher validation remains blocked.
 
+**Revision 2026-12-04 (P5-13 seam coverage):** `IClipboardStorage` fake delivered (`tests/FakeClipboardStorage.h`, in-memory mirror of the documented dedup/summary/pagination contract); `tst_listmodel` gained two fake-driven slots (`fakeSeamPaginationAndFiltering`, `fakeSeamDedupAndLiveUpdates`) so the list model runs against the interface alone, not the concrete `StorageManager`. Composition-root wiring re-measured at 366 lines — still below the 400–500 split trigger, no split. Full gate green (36/36 + `--smoke`; new slots ASan-clean).
+
 **Status:** `v0.2` · Last updated 2026-12-04.
 
 ## Shipped
@@ -20,7 +22,7 @@ Gates at last record (2026-12-01, Qt 6.8 + KF6 host): build clean (zero `-Wall -
 
 1. **P2-B milestone validation (manual, host-blocked)** — current-host `tst_backupservice` passed (1/1, 6.15 s), covering ZIP round-trip/overwrite, cancellation cleanup, corrupt-archive rejection, and 50k-entry backup/restore. Still needed: logged-in Plasma X11 backup/restore, Plasma Wayland UI flow, and SQLCipher encrypted-backup preservation. This session is Plasma Wayland, `pkg-config sqlcipher` is absent (`EGOBOARD_USE_SQLCIPHER=OFF`), and KWin rejects the virtual-keyboard/screenshot protocols used to drive the UI.
 2. **P4-12 manual rows (manual, host-blocked)** — X11 + Plasma Wayland checklist rows per item; a GNOME/Mutter run for the data-control warning. Compositor-dependent behavior stays manual per `docs/release-checklist.md`.
-3. **P5-13 composition-root split** — preflight (2026-12-01): `ApplicationContext` constructor + `start()` wiring is 366 lines, below the 400–500-line split trigger, so no root extraction is warranted yet. Existing tests use `IActiveWindowTracker` fakes; add `IClipboardStorage` fake coverage before closing the seam-coverage acceptance. Re-measure before splitting into `PlatformServicesFactory` + `UiWiring`; keep dependencies acyclic and behavior unchanged.
+3. **P5-13 composition-root split** — preflight (2026-12-01, re-measured 2026-12-04): `ApplicationContext` constructor + `start()` wiring is 366 lines, below the 400–500-line split trigger, so no root extraction is warranted yet. Seam-coverage acceptance closed 2026-12-04: tests exercise both seams with fakes (`IActiveWindowTracker` fakes in `tst_clipboardwatcher`/`tst_datacontrol`; `IClipboardStorage` fake in `tst_listmodel` via `tests/FakeClipboardStorage.h`). Re-measure before any future split into `PlatformServicesFactory` + `UiWiring`; keep dependencies acyclic and behavior unchanged.
 4. **P5-14 consistency sweeps (scripted)** — `DesignTokens.h` sweep for hardcoded spacing/color; `tr()` sweep for user-visible `QStringLiteral`; `EGOBOARD_HAVE_SQLCIPHER` leak audit (off-build contains no rekey/KWallet path). Wire all three + `check-qsqldatabase.sh` as checks. No theme-behavior change.
 5. **P6-15 performance budgets** — baseline `--bench=100000` with p50/p95 fail-on-regression policy; keyset O(1) proven at 100k/500k/1M; real scroll FPS for `EntryDelegate` at tens of thousands; `VACUUM`-never-blocks-GUI proven on a large DB. Budgets + FPS numbers recorded; P8 consumes them.
 6. **P7-16 UX tails** — G6 snippet-editor stacking under narrow widths; G10 fractional-scale + full touch/HiDPI validation; groups overlay empty-state/count pass; `GroupTreeModel` count-cache perf at narrow widths; tour/cheatsheet/`>commands` refreshed for zip/cpq. High-contrast + keyboard-first + pseudo-long German probes stay acceptance requirements.
@@ -31,6 +33,7 @@ Out of horizon (never-line): no semantic search, LAN-sync pairing, or browser co
 
 ## Delivery ledger (one line each; detail in `git log`)
 
+- 2026-12-04 — P5-13 seam coverage: in-memory `IClipboardStorage` fake (`tests/FakeClipboardStorage.h`) + two fake-driven `tst_listmodel` slots (keyset pagination/filtering per sort mode, dedup contract incl. forward-only timestamps/pin preservation/payload-less blob guard, live splice/touch/remove/reset signals); composition-root wiring re-measured at 366 lines; gate green (36/36 + `--smoke`, touched test ASan-clean).
 - 2026-12-04 — Security follow-up: CSV export neutralizes formula-injection prefixes (`=`/`@`, `+`/`-` before a non-digit, tab) in the clipboard-derived columns with a leading space; numeric prefixes survive verbatim; full gate green (36/36 + `--smoke`); timeline keyboard/AT fixtures anchored at local noon so they no longer flake in the 00:00–01:00 window.
 - 2026-12-01 — P5-13 preflight: constructor/start wiring measures 366 lines (below the split trigger); tracker fakes are present, `IClipboardStorage` fake coverage remains open.
 - 2026-12-01 — P2-B host preflight: `ctest --test-dir build --output-on-failure -R '^tst_backupservice$'` passed 1/1 (6.15 s); logged-in Plasma X11, Plasma Wayland UI driving, and SQLCipher/KWallet encrypted-backup rows remain unverified on this host.
