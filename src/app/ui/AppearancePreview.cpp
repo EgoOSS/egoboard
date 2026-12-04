@@ -129,10 +129,11 @@ void AppearancePreview::paintEvent(QPaintEvent *)
 
     const int iconStripWidth = sampleIcons().size() * (metrics.iconSize + DesignTokens::SpaceXs);
     const int hintHeight = QFontMetrics(small).height();
+    const QFontMetrics hintMetrics = painter.fontMetrics();
     painter.drawText(QRect(DesignTokens::SpaceM, top,
                            width() - DesignTokens::SpaceM * 2 - iconStripWidth, hintHeight),
                      Qt::AlignVCenter | Qt::AlignLeft,
-                     painter.fontMetrics().elidedText(
+                     hintMetrics.elidedText(
                          tr("Hint text — timestamps, source apps, small print"), Qt::ElideRight,
                          width() - DesignTokens::SpaceM * 2 - iconStripWidth));
     top += hintHeight;
@@ -142,7 +143,7 @@ void AppearancePreview::paintEvent(QPaintEvent *)
     painter.drawText(QRect(DesignTokens::SpaceM, top,
                            width() - DesignTokens::SpaceM * 2 - iconStripWidth, hintHeight),
                      Qt::AlignVCenter | Qt::AlignLeft,
-                     painter.fontMetrics().elidedText(tr("Type to search… (placeholder)"),
+                     hintMetrics.elidedText(tr("Type to search… (placeholder)"),
                                                       Qt::ElideRight,
                                                       width() - DesignTokens::SpaceM * 2
                                                           - iconStripWidth));

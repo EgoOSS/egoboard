@@ -671,9 +671,11 @@ bool readTabs(const QString &path, QVector<Tab> *tabs, QString *error)
 
 QByteArray hashFor(ContentType type, const QByteArray &payload)
 {
-    return QCryptographicHash::hash(QByteArray(contentTypeTag(type)) + '\0' + payload,
-                                    QCryptographicHash::Sha256)
-        .toHex();
+    const QByteArray seed = QByteArray(contentTypeTag(type)) + '\0';
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    hash.addData(seed);
+    hash.addData(payload);
+    return hash.result().toHex();
 }
 
 bool toRecord(const QVariantMap &data, ClipboardRecord *record, QString *skipReason)
@@ -691,8 +693,9 @@ bool toRecord(const QVariantMap &data, ClipboardRecord *record, QString *skipRea
         record->type = ContentType::Text;
         record->textData = text;
         record->preview = singleLinePreview(text);
-        record->sizeBytes = text.toUtf8().size();
-        record->hash = hashFor(ContentType::Text, text.toUtf8());
+        const QByteArray textUtf8 = text.toUtf8();
+        record->sizeBytes = textUtf8.size();
+        record->hash = hashFor(ContentType::Text, textUtf8);
         return true;
     }
     if (data.contains(QStringLiteral("text/html"))) {
@@ -702,8 +705,9 @@ bool toRecord(const QVariantMap &data, ClipboardRecord *record, QString *skipRea
             record->type = ContentType::RichText;
             record->textData = html;
             record->preview = singleLinePreview(html);
-            record->sizeBytes = html.toUtf8().size();
-            record->hash = hashFor(ContentType::RichText, html.toUtf8());
+            const QByteArray htmlUtf8 = html.toUtf8();
+            record->sizeBytes = htmlUtf8.size();
+            record->hash = hashFor(ContentType::RichText, htmlUtf8);
             return true;
         }
     }
@@ -740,8 +744,9 @@ bool toRecord(const QVariantMap &data, ClipboardRecord *record, QString *skipRea
                                   .arg(paths.size() == 1 ? QObject::tr("file")
                                                          : QObject::tr("files"))
                                   .arg(singleLinePreview(names));
-            record->sizeBytes = json.toUtf8().size();
-            record->hash = hashFor(ContentType::Files, json.toUtf8());
+            const QByteArray jsonUtf8 = json.toUtf8();
+            record->sizeBytes = jsonUtf8.size();
+            record->hash = hashFor(ContentType::Files, jsonUtf8);
             return true;
         }
         if (!raw.trimmed().isEmpty()) {
@@ -749,8 +754,9 @@ bool toRecord(const QVariantMap &data, ClipboardRecord *record, QString *skipRea
             record->type = ContentType::Text;
             record->textData = fallback;
             record->preview = singleLinePreview(fallback);
-            record->sizeBytes = fallback.toUtf8().size();
-            record->hash = hashFor(ContentType::Text, fallback.toUtf8());
+            const QByteArray fallbackUtf8 = fallback.toUtf8();
+            record->sizeBytes = fallbackUtf8.size();
+            record->hash = hashFor(ContentType::Text, fallbackUtf8);
             return true;
         }
     }
@@ -2118,15 +2124,15 @@ ExportImportManager::importKlipperHistory(const QString &databasePath, std::atom
                     record.type = ContentType::Text;
                     record.textData = text;
                     record.preview = singleLinePreview(text);
-                    record.sizeBytes = text.toUtf8().size();
+                    const QByteArray textUtf8 = text.toUtf8();
+                    record.sizeBytes = textUtf8.size();
                     record.timestamp = qMax<qint64>(1, qint64(added * 1000.0));
                     record.sourceApp = QStringLiteral("klipper");
                     record.pinned = query.value(3).toBool();
-                    record.hash = QCryptographicHash::hash(
-                                      QByteArray(contentTypeTag(record.type)) + '\0'
-                                          + text.toUtf8(),
-                                      QCryptographicHash::Sha256)
-                                      .toHex();
+                    QCryptographicHash entryHash(QCryptographicHash::Sha256);
+                    entryHash.addData(QByteArray(contentTypeTag(record.type)) + '\0');
+                    entryHash.addData(textUtf8);
+                    record.hash = entryHash.result().toHex();
                     records.append(record);
                 }
             }

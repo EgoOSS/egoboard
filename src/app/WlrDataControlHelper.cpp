@@ -228,10 +228,11 @@ QStringList applyRedactionLocal(ClipboardRecord *record, const QString &plainSou
         if (result.redactedCount == 0 && custom.isEmpty()) return {};
         const bool truncated = record->preview.endsWith(QChar(0x2026));
         record->textData = result.text;
-        record->sizeBytes = result.text.toUtf8().size();
+        const QByteArray textUtf8 = result.text.toUtf8();
+        record->sizeBytes = textUtf8.size();
         record->preview = singleLineLocal(result.text);
         if (truncated) record->preview += QStringLiteral(" …");
-        record->hash = hashPayloadLocal(ContentType::Text, result.text.toUtf8());
+        record->hash = hashPayloadLocal(ContentType::Text, textUtf8);
         record->sensitive = true;
         redactedKinds = result.redactedKinds;
         for (const QString &kind : custom)
@@ -248,10 +249,11 @@ QStringList applyRedactionLocal(ClipboardRecord *record, const QString &plainSou
     (void)redactCustomPatterns(&plain.text, settings);
     const bool truncated = record->preview.endsWith(QChar(0x2026));
     record->textData = html.text;
-    record->sizeBytes = html.text.toUtf8().size();
+    const QByteArray htmlUtf8 = html.text.toUtf8();
+    record->sizeBytes = htmlUtf8.size();
     record->preview = singleLineLocal(plain.text);
     if (truncated) record->preview += QStringLiteral(" …");
-    record->hash = hashPayloadLocal(ContentType::RichText, html.text.toUtf8());
+    record->hash = hashPayloadLocal(ContentType::RichText, htmlUtf8);
     record->sensitive = true;
     redactedKinds = html.redactedKinds;
     for (const QString &kind : htmlCustom)
@@ -640,10 +642,11 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
             record.type = ContentType::Files;
             QJsonArray a; for (auto &p: paths) a.append(p);
             record.textData = QString::fromUtf8(QJsonDocument(a).toJson(QJsonDocument::Compact));
-            record.sizeBytes = record.textData.toUtf8().size();
+            const QByteArray textUtf8 = record.textData.toUtf8();
+            record.sizeBytes = textUtf8.size();
             QString names; for (auto &p: paths) { if (!names.isEmpty()) names+=QStringLiteral(", "); names+=QFileInfo(p).fileName(); }
             record.preview = QStringLiteral("%1 %2: %3").arg(paths.size()).arg(paths.size()==1?QStringLiteral("file"):QStringLiteral("files")).arg(singleLineLocal(names));
-            record.hash = hashPayloadLocal(ContentType::Files, record.textData.toUtf8());
+            record.hash = hashPayloadLocal(ContentType::Files, textUtf8);
         }
     }
     if (record.hash.isEmpty() && mimeData->hasHtml()) {
@@ -652,7 +655,9 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
         if (safeStore > 0 && qint64(htmlStr.size()) > safeStore)
             htmlStr.truncate(qsizetype(safeStore));
         record.type = ContentType::RichText;
-        record.textData = htmlStr; record.sizeBytes = htmlStr.toUtf8().size();
+        record.textData = htmlStr;
+        const QByteArray htmlUtf8 = htmlStr.toUtf8();
+        record.sizeBytes = htmlUtf8.size();
         QString plainForPreview = mimeData->text();
         if (plainForPreview.isEmpty()) {
             // Plain flavor missing (disabled or unreadable): derive the
@@ -662,7 +667,7 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
             plainForPreview = document.toPlainText();
         }
         record.preview = singleLineLocal(plainForPreview);
-        record.hash = hashPayloadLocal(ContentType::RichText, htmlStr.toUtf8());
+        record.hash = hashPayloadLocal(ContentType::RichText, htmlUtf8);
     }
     if (record.hash.isEmpty() && mimeData->hasText()) {
         QString textLocal = mimeData->text();
@@ -672,16 +677,19 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
                 record.type = ContentType::Files;
                 QJsonArray a; for (auto &p: paths) a.append(p);
                 record.textData = QString::fromUtf8(QJsonDocument(a).toJson(QJsonDocument::Compact));
-                record.sizeBytes = record.textData.toUtf8().size();
+                const QByteArray textUtf8 = record.textData.toUtf8();
+                record.sizeBytes = textUtf8.size();
                 QString names; for (auto &p: paths) { if (!names.isEmpty()) names+=QStringLiteral(", "); names+=QFileInfo(p).fileName(); }
                 record.preview = QStringLiteral("%1 %2: %3").arg(paths.size()).arg(paths.size()==1?QStringLiteral("file"):QStringLiteral("files")).arg(singleLineLocal(names));
-                record.hash = hashPayloadLocal(ContentType::Files, record.textData.toUtf8());
+                record.hash = hashPayloadLocal(ContentType::Files, textUtf8);
             } else {
                 record.type = ContentType::Text;
                 const qint64 safeStore = qBound<qint64>(0, maxStore, kMaxOfferBytes);
                 if (safeStore > 0 && qint64(textLocal.size()) > safeStore) { textLocal.truncate(qsizetype(safeStore)); record.preview = singleLineLocal(textLocal)+QStringLiteral(" …"); } else record.preview = singleLineLocal(textLocal);
-                record.textData = textLocal; record.sizeBytes = textLocal.toUtf8().size();
-                record.hash = hashPayloadLocal(ContentType::Text, textLocal.toUtf8());
+                record.textData = textLocal;
+                const QByteArray textUtf8 = textLocal.toUtf8();
+                record.sizeBytes = textUtf8.size();
+                record.hash = hashPayloadLocal(ContentType::Text, textUtf8);
             }
         }
     }

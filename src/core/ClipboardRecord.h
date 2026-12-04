@@ -46,7 +46,10 @@ struct ClipboardRecord {
 inline QByteArray ClipboardRecord::hashPayload(ContentType type, const QByteArray &payload)
 {
     const QByteArray seed = QByteArray(contentTypeTag(type)) + '\0';
-    return QCryptographicHash::hash(seed + payload, QCryptographicHash::Sha256).toHex();
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    hash.addData(seed);
+    hash.addData(payload);
+    return hash.result().toHex();
 }
 
 inline QByteArray ClipboardRecord::computeHash() const
