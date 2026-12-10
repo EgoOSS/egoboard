@@ -1,6 +1,8 @@
 #include "DatabaseSchema.h"
 
 #include <QByteArray>
+#include <QHash>
+#include <QSet>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QStringList>
@@ -276,6 +278,84 @@ bool quickCheck(QSqlDatabase &db, QString *error)
     if (error && healthy)
         error->clear();
     return healthy;
+}
+
+bool validateBackupTriggers(QSqlDatabase &db, QString *error)
+{
+    QSqlQuery ftsTable(db);
+    if (!ftsTable.exec(QStringLiteral(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='entries_fts'"))) {
+        if (error)
+            *error = ftsTable.lastError().text();
+        return false;
+    }
+    if (!ftsTable.next()) {
+        QSqlQuery unexpected(db);
+        if (!unexpected.exec(QStringLiteral("SELECT name FROM sqlite_master WHERE type='trigger' LIMIT 1"))) {
+            if (error)
+                *error = unexpected.lastError().text();
+            return false;
+        }
+        if (unexpected.next()) {
+            if (error)
+                *error = QStringLiteral("Unexpected trigger in backup: %1")
+                             .arg(unexpected.value(0).toString());
+            return false;
+        }
+        if (error)
+            error->clear();
+        return true;
+    }
+
+    static const QHash<QString, QString> expected = {
+        {QStringLiteral("entries_ai"), QStringLiteral(
+             "CREATE TRIGGER IF NOT EXISTS entries_ai AFTER INSERT ON entries BEGIN "
+             "INSERT INTO entries_fts(rowid, preview, text_data, ocr_text) "
+             "VALUES (new.id, new.preview, new.text_data, new.ocr_text); END")},
+        {QStringLiteral("entries_ad"), QStringLiteral(
+             "CREATE TRIGGER IF NOT EXISTS entries_ad AFTER DELETE ON entries BEGIN "
+             "INSERT INTO entries_fts(entries_fts, rowid, preview, text_data, ocr_text) "
+             "VALUES ('delete', old.id, old.preview, old.text_data, old.ocr_text); END")},
+        {QStringLiteral("entries_au"), QStringLiteral(
+             "CREATE TRIGGER IF NOT EXISTS entries_au AFTER UPDATE ON entries BEGIN "
+             "INSERT INTO entries_fts(entries_fts, rowid, preview, text_data, ocr_text) "
+             "VALUES ('delete', old.id, old.preview, old.text_data, old.ocr_text); "
+             "INSERT INTO entries_fts(rowid, preview, text_data, ocr_text) "
+             "VALUES (new.id, new.preview, new.text_data, new.ocr_text); END")},
+    };
+    QSet<QString> found;
+    QSqlQuery query(db);
+    if (!query.exec(QStringLiteral("SELECT name, sql FROM sqlite_master WHERE type='trigger'"))) {
+        if (error)
+            *error = query.lastError().text();
+        return false;
+    }
+    while (query.next()) {
+        const QString name = query.value(0).toString();
+        const auto expectedSql = expected.constFind(name);
+        if (expectedSql == expected.cend()) {
+            if (error)
+                *error = QStringLiteral("Unexpected trigger in backup: %1").arg(name);
+            return false;
+        }
+        const QString expectedDefinition =
+            expectedSql.value().simplified().replace(QStringLiteral(" IF NOT EXISTS"), QString());
+        if (query.value(1).toString().simplified().compare(
+                expectedDefinition, Qt::CaseInsensitive) != 0) {
+            if (error)
+                *error = QStringLiteral("Unexpected trigger in backup: %1").arg(name);
+            return false;
+        }
+        found.insert(name);
+    }
+    if (found.size() != expected.size()) {
+        if (error)
+            *error = QStringLiteral("Backup is missing an expected search trigger.");
+        return false;
+    }
+    if (error)
+        error->clear();
+    return true;
 }
 
 bool rebuildSearchIndex(QSqlDatabase &db)

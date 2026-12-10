@@ -254,14 +254,15 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     QFont previewFont = originalFont;
     previewFont.setWeight(QFont::DemiBold);
     painter->setFont(previewFont);
+    const QFontMetrics previewMetrics = painter->fontMetrics();
     QString previewSource = index.data().toString();
     // R2 row extra: 1-based entry index prefix ("12 · text…").
     if (m_showEntryIndex)
         previewSource = tr("%1 · %2").arg(index.row() + 1).arg(previewSource);
     const QString preview =
-        painter->fontMetrics().elidedText(previewSource, Qt::ElideRight, textWidth);
+        previewMetrics.elidedText(previewSource, Qt::ElideRight, textWidth);
     const QRect previewRect(textLeft, top + metrics.padding, textWidth,
-                            painter->fontMetrics().height());
+                            previewMetrics.height());
     const QColor previewColor =
         DesignTokens::previewTextColor(option.palette, selected, enabled);
     if (m_searchTerms.isEmpty()) {
@@ -272,6 +273,7 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     }
 
     painter->setFont(originalFont);
+    const QFontMetrics metaMetrics = painter->fontMetrics();
     painter->setPen(DesignTokens::metaTextColor(option.palette, selected, enabled));
     QStringList metaParts;
     metaParts << relativeTime(index.data(ClipboardListModel::TimestampRole).toLongLong(),
@@ -291,10 +293,10 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     // R2 row extra: explicit use-count badge even at zero ("0 pastes").
     if (m_showUseCountBadge && useCount == 0)
         metaParts << tr("0 pastes");
-    const QString meta = painter->fontMetrics().elidedText(metaParts.join(QStringLiteral(" · ")),
-                                                           Qt::ElideRight, textWidth);
-    painter->drawText(QRect(textLeft, top + metrics.padding + painter->fontMetrics().height() + 2,
-                            textWidth, painter->fontMetrics().height()),
+    const QString meta = metaMetrics.elidedText(metaParts.join(QStringLiteral(" · ")),
+                                                Qt::ElideRight, textWidth);
+    painter->drawText(QRect(textLeft, top + metrics.padding + metaMetrics.height() + 2,
+                            textWidth, metaMetrics.height()),
                       Qt::AlignVCenter | Qt::AlignLeft, meta);
 
     painter->restore();

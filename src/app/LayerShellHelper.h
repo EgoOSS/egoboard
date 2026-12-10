@@ -3,6 +3,7 @@
 #include <QPoint>
 #include <QSize>
 #include <QString>
+#include <QStringList>
 
 class QWindow;
 class QScreen;
@@ -16,9 +17,18 @@ class LayerShellHelper : public QObject {
     Q_OBJECT
 public:
     static bool isWayland();
-    // True if the platform is wayland and LayerShellQt is linked in.
+    // True only when the platform is wayland, LayerShellQt is linked in,
+    // and the compositor advertises zwlr_layer_shell_v1. A linked library
+    // alone is not enough: LayerShellQt would silently make a plain toplevel.
     // Offscreen/CI returns false — keeps tests headless.
     static bool isAvailable();
+    // Live compositor check: one registry roundtrip on the native Wayland
+    // display, cached once it succeeds. False off Wayland, with no display
+    // yet, or when LayerShellQt is not built. GUI thread only.
+    static bool compositorAdvertisesLayerShell();
+    // Pure matrix behind compositorAdvertisesLayerShell(): the list is the
+    // interface names announced by the registry.
+    static bool advertisesLayerShell(const QStringList &globals);
     // Human-readable one-liner for Settings diagnostics.
     static QString diagnostics();
     static QString platformName();

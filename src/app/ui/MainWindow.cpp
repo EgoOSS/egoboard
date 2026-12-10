@@ -163,8 +163,9 @@ void MainWindow::buildUi()
     m_central = central;
     auto *layout = new QVBoxLayout(central);
     m_centralLayout = layout;
-    layout->setContentsMargins(6, 6, 6, 6);
-    layout->setSpacing(6);
+    layout->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceS,
+                               DesignTokens::SpaceS, DesignTokens::SpaceS);
+    layout->setSpacing(DesignTokens::SpaceS);
 
     // --- filter bar: search row + collapsible filter row (U2) ----------------
     m_filterWidget = new QWidget(central);

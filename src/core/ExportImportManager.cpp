@@ -73,6 +73,31 @@ QString csvField(const QString &value)
     return QLatin1Char('"') + quoted + QLatin1Char('"');
 }
 
+// CSV formula-injection guard (security hardening): clipboard text can be
+// attacker-influenced, and a spreadsheet application opening the export
+// evaluates cells that begin with '=' or '@', and with '+' or '-' when not
+// followed by a digit, as formulas (classic DDE/WEBSERVICE exfiltration
+// payload). A leading space neutralizes the formula while leaving the
+// content readable; regular numbers (-5, +2.5) and prose are untouched.
+QString csvSafeField(const QString &value)
+{
+    // Only the very first character can trigger formula evaluation.
+    const QChar c = value.isEmpty() ? QChar() : value.front();
+    const bool nextIsDigit = value.size() > 1 && value.at(1).isDigit();
+    if (c == QLatin1Char('=') || c == QLatin1Char('@') || c == QLatin1Char('\t')
+        || ((c == QLatin1Char('+') || c == QLatin1Char('-')) && !nextIsDigit))
+        return QLatin1Char(' ') + value;
+    return value;
+}
+
+// csvField with the formula-injection guard applied: the user-data columns
+// (source app/window, tags, text) come from clipboard content, so they get
+// both treatments; app-controlled columns (ISO timestamp, type tag) skip it.
+QString csvSafeQuotedField(const QString &value)
+{
+    return csvField(csvSafeField(value));
+}
+
 QString htmlEscaped(const QString &value)
 {
     QString out = value;
@@ -646,9 +671,11 @@ bool readTabs(const QString &path, QVector<Tab> *tabs, QString *error)
 
 QByteArray hashFor(ContentType type, const QByteArray &payload)
 {
-    return QCryptographicHash::hash(QByteArray(contentTypeTag(type)) + '\0' + payload,
-                                    QCryptographicHash::Sha256)
-        .toHex();
+    const QByteArray seed = QByteArray(contentTypeTag(type)) + '\0';
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    hash.addData(seed);
+    hash.addData(payload);
+    return hash.result().toHex();
 }
 
 bool toRecord(const QVariantMap &data, ClipboardRecord *record, QString *skipReason)
@@ -666,8 +693,9 @@ bool toRecord(const QVariantMap &data, ClipboardRecord *record, QString *skipRea
         record->type = ContentType::Text;
         record->textData = text;
         record->preview = singleLinePreview(text);
-        record->sizeBytes = text.toUtf8().size();
-        record->hash = hashFor(ContentType::Text, text.toUtf8());
+        const QByteArray textUtf8 = text.toUtf8();
+        record->sizeBytes = textUtf8.size();
+        record->hash = hashFor(ContentType::Text, textUtf8);
         return true;
     }
     if (data.contains(QStringLiteral("text/html"))) {
@@ -677,8 +705,9 @@ bool toRecord(const QVariantMap &data, ClipboardRecord *record, QString *skipRea
             record->type = ContentType::RichText;
             record->textData = html;
             record->preview = singleLinePreview(html);
-            record->sizeBytes = html.toUtf8().size();
-            record->hash = hashFor(ContentType::RichText, html.toUtf8());
+            const QByteArray htmlUtf8 = html.toUtf8();
+            record->sizeBytes = htmlUtf8.size();
+            record->hash = hashFor(ContentType::RichText, htmlUtf8);
             return true;
         }
     }
@@ -715,8 +744,9 @@ bool toRecord(const QVariantMap &data, ClipboardRecord *record, QString *skipRea
                                   .arg(paths.size() == 1 ? QObject::tr("file")
                                                          : QObject::tr("files"))
                                   .arg(singleLinePreview(names));
-            record->sizeBytes = json.toUtf8().size();
-            record->hash = hashFor(ContentType::Files, json.toUtf8());
+            const QByteArray jsonUtf8 = json.toUtf8();
+            record->sizeBytes = jsonUtf8.size();
+            record->hash = hashFor(ContentType::Files, jsonUtf8);
             return true;
         }
         if (!raw.trimmed().isEmpty()) {
@@ -724,8 +754,9 @@ bool toRecord(const QVariantMap &data, ClipboardRecord *record, QString *skipRea
             record->type = ContentType::Text;
             record->textData = fallback;
             record->preview = singleLinePreview(fallback);
-            record->sizeBytes = fallback.toUtf8().size();
-            record->hash = hashFor(ContentType::Text, fallback.toUtf8());
+            const QByteArray fallbackUtf8 = fallback.toUtf8();
+            record->sizeBytes = fallbackUtf8.size();
+            record->hash = hashFor(ContentType::Text, fallbackUtf8);
             return true;
         }
     }
@@ -1900,9 +1931,9 @@ bool ExportImportManager::writeCsvExport(const ExportRequest &request,
         out += QLatin1Char(',');
         out += csvField(QString::fromLatin1(contentTypeTag(record.type)));
         out += QLatin1Char(',');
-        out += csvField(record.sourceApp);
+        out += csvSafeQuotedField(record.sourceApp);
         out += QLatin1Char(',');
-        out += csvField(record.sourceWindow);
+        out += csvSafeQuotedField(record.sourceWindow);
         out += QLatin1Char(',');
         out += record.pinned ? QLatin1Char('1') : QLatin1Char('0');
         out += QLatin1Char(',');
@@ -1910,9 +1941,9 @@ bool ExportImportManager::writeCsvExport(const ExportRequest &request,
         out += QLatin1Char(',');
         out += QString::number(record.useCount);
         out += QLatin1Char(',');
-        out += csvField(tags);
+        out += csvSafeQuotedField(tags);
         out += QLatin1Char(',');
-        out += csvField(text);
+        out += csvSafeQuotedField(text);
         out += QLatin1Char('\n');
         if (++done % 64 == 0 && progress)
             progress(progressBase + done, progressTotal);
@@ -2093,15 +2124,15 @@ ExportImportManager::importKlipperHistory(const QString &databasePath, std::atom
                     record.type = ContentType::Text;
                     record.textData = text;
                     record.preview = singleLinePreview(text);
-                    record.sizeBytes = text.toUtf8().size();
+                    const QByteArray textUtf8 = text.toUtf8();
+                    record.sizeBytes = textUtf8.size();
                     record.timestamp = qMax<qint64>(1, qint64(added * 1000.0));
                     record.sourceApp = QStringLiteral("klipper");
                     record.pinned = query.value(3).toBool();
-                    record.hash = QCryptographicHash::hash(
-                                      QByteArray(contentTypeTag(record.type)) + '\0'
-                                          + text.toUtf8(),
-                                      QCryptographicHash::Sha256)
-                                      .toHex();
+                    QCryptographicHash entryHash(QCryptographicHash::Sha256);
+                    entryHash.addData(QByteArray(contentTypeTag(record.type)) + '\0');
+                    entryHash.addData(textUtf8);
+                    record.hash = entryHash.result().toHex();
                     records.append(record);
                 }
             }

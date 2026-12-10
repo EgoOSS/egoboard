@@ -211,12 +211,13 @@ qint64 StorageManager::insertOrUpdate(const ClipboardRecord &record, bool *updat
         return 0;
     }
 
+    const QString hashText = QString::fromLatin1(record.hash);
     {
         QSqlQuery &find = preparedStatement(
             QStringLiteral("SELECT id FROM entries WHERE content_hash = :h LIMIT 1"));
         // The column is TEXT; hashes are hex, so bind them as text to match
         // both older normalized rows and new ones (BLOB binds would not).
-        find.bindValue(QStringLiteral(":h"), QString::fromLatin1(record.hash));
+        find.bindValue(QStringLiteral(":h"), hashText);
         if (!find.exec()) {
             qWarning("egoboard: duplicate lookup failed: %s", qPrintable(find.lastError().text()));
             rollbackTransaction();
@@ -272,7 +273,7 @@ qint64 StorageManager::insertOrUpdate(const ClipboardRecord &record, bool *updat
         " VALUES (:ts, :type, :h, :text, :blob, :preview, :size, :pinned, :sensitive, 0, :app, :win, :ocr)"));
     insert.bindValue(QStringLiteral(":ts"), record.timestamp);
     insert.bindValue(QStringLiteral(":type"), static_cast<int>(record.type));
-    insert.bindValue(QStringLiteral(":h"), QString::fromLatin1(record.hash));
+    insert.bindValue(QStringLiteral(":h"), hashText);
     insert.bindValue(QStringLiteral(":text"), record.textData);
     insert.bindValue(QStringLiteral(":blob"),
                      hasPayload ? QVariant(record.blobData) : QVariant());
@@ -1010,18 +1011,18 @@ StorageStats StorageManager::stats() const
         stats.entryCount = query.value(0).toLongLong();
         stats.totalBytes = query.value(1).toLongLong();
     }
-    if (query.exec(QStringLiteral("SELECT COUNT(*) FROM entries WHERE pinned = 1")) && query.next())
-        stats.pinnedCount = query.value(0).toLongLong();
     if (query.exec(
-            QStringLiteral("SELECT COUNT(*) FROM entries WHERE content_type = %1")
+            QStringLiteral("SELECT COALESCE(SUM(pinned = 1), 0),"
+                           " COALESCE(SUM(content_type = %1), 0),"
+                           " COALESCE(SUM(ocr_text IS NOT NULL AND ocr_text != ''), 0),"
+                           " COALESCE(SUM(sensitive = 1), 0) FROM entries")
                 .arg(static_cast<int>(ContentType::Image)))
-        && query.next())
-        stats.imageCount = query.value(0).toLongLong();
-    if (query.exec(QStringLiteral("SELECT COUNT(*) FROM entries WHERE ocr_text IS NOT NULL AND ocr_text != ''"))
-        && query.next())
-        stats.ocrCount = query.value(0).toLongLong();
-    if (query.exec(QStringLiteral("SELECT COUNT(*) FROM entries WHERE sensitive = 1")) && query.next())
-        stats.sensitiveCount = query.value(0).toLongLong();
+        && query.next()) {
+        stats.pinnedCount = query.value(0).toLongLong();
+        stats.imageCount = query.value(1).toLongLong();
+        stats.ocrCount = query.value(2).toLongLong();
+        stats.sensitiveCount = query.value(3).toLongLong();
+    }
     return stats;
 }
 

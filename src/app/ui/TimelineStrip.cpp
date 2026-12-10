@@ -461,10 +461,14 @@ void TimelineStrip::recompute()
     } else {
         // fallback: bin from fetched page
         auto all = m_storage->fetchPage(m_filter, {}, 10000);
+        QVector<QDate> binDates;
+        binDates.reserve(m_bins.size());
+        for (const DayBin &bin : m_bins)
+            binDates.append(QDateTime::fromMSecsSinceEpoch(bin.dayStartMs).date());
         for (auto &r: all) {
             QDate d = QDateTime::fromMSecsSinceEpoch(r.timestamp).date();
             for (int i = 0; i < m_bins.size(); ++i) {
-                if (QDateTime::fromMSecsSinceEpoch(m_bins[i].dayStartMs).date() == d) { m_bins[i].count++; break; }
+                if (binDates.at(i) == d) { m_bins[i].count++; break; }
             }
         }
     }

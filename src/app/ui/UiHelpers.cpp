@@ -167,8 +167,8 @@ QStringList UiHelpers::collectSettingTexts(const QWidget *page)
 
 bool UiHelpers::settingQueryMatches(const QStringList &texts, const QString &query)
 {
-    const QStringList tokens =
-        query.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+    static const QRegularExpression whitespace(QStringLiteral("\\s+"));
+    const QStringList tokens = query.split(whitespace, Qt::SkipEmptyParts);
     if (tokens.isEmpty())
         return true;
     const QString joined = texts.join(QLatin1Char('\n'));

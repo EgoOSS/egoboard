@@ -2,12 +2,14 @@
 
 #include "SingleInstanceGuard.h"
 
+#include <QFile>
 #include <QLocalSocket>
 #include <QRandomGenerator>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 
 #ifdef Q_OS_UNIX
+#include <csignal>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -105,22 +107,33 @@ void TestSingleInstance::ignoresNonShowMessages()
 void TestSingleInstance::recoversLockLeftBehindByCrash()
 {
 #ifdef Q_OS_UNIX
-    // Child takes the lock and exits without unlocking (simulated crash), so
-    // the lock file survives with a dead PID.
+    // Child takes the lock, then gets SIGKILL: no destructor, no unlock, no
+    // socket cleanup. The lock file, nonce file and server socket all survive
+    // with a dead PID, which is what a real crash leaves behind.
     const pid_t pid = fork();
     if (pid == 0) {
         SingleInstanceGuard child(m_lockPath, m_serverName);
-        _exit(child.tryLock() ? 0 : 1);
+        if (!child.tryLock())
+            _exit(1);
+        kill(getpid(), SIGKILL);
+        _exit(2); // unreachable: SIGKILL cannot be caught
     }
     QVERIFY(pid > 0);
     int status = 0;
     QCOMPARE(waitpid(pid, &status, 0), pid);
-    QVERIFY(WIFEXITED(status));
-    QCOMPARE(WEXITSTATUS(status), 0);
+    QVERIFY(WIFSIGNALED(status));
+    QCOMPARE(WTERMSIG(status), SIGKILL);
+    QVERIFY(QFile::exists(m_lockPath));
 
-    // Startup must recover instead of blocking forever on the stale lock.
-    SingleInstanceGuard guard(m_lockPath, m_serverName);
-    QVERIFY(guard.tryLock());
+    // Startup must recover instead of blocking forever on the stale lock,
+    // rotate the nonce, and accept show requests from the new primary.
+    SingleInstanceGuard primary(m_lockPath, m_serverName);
+    QVERIFY(primary.tryLock());
+    QSignalSpy showSpy(&primary, &SingleInstanceGuard::showRequested);
+    SingleInstanceGuard secondary(m_lockPath, m_serverName);
+    QVERIFY(!secondary.tryLock());
+    QVERIFY(secondary.sendShow());
+    QTRY_COMPARE(showSpy.count(), 1);
 #else
     QSKIP("POSIX-only crash simulation");
 #endif

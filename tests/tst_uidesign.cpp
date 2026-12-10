@@ -865,6 +865,18 @@ void TestUiDesign::sidebarModeSwitchesDirectionAndFlow()
 }
 
 namespace {
+// Anchor timeline fixtures at local noon of N days back so the day bucketing
+// (today/yesterday) cannot straddle midnight: a run in the 00:00–01:00 window
+// would otherwise place a now-1h record in yesterday and flake the asserts.
+qint64 dayRecordMs(int daysBack)
+{
+    return QDate::currentDate()
+        .startOfDay()
+        .addSecs(12 * 3600)
+        .addDays(-daysBack)
+        .toMSecsSinceEpoch();
+}
+
 // One history row for the timeline keyboard/AT tests below.
 ClipboardRecord makeTimelineRecord(const QByteArray &hash, qint64 timestamp)
 {
@@ -888,10 +900,10 @@ void TestUiDesign::timelineKeyboardMovesAndActivates()
     StorageManager storage(dir.filePath(QStringLiteral("timeline-keys.db")));
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     QVERIFY(storage.insertOrUpdate(makeTimelineRecord(QByteArrayLiteral("tk-today"),
-                                                      now - 3600000))
+                                                      dayRecordMs(0)))
             != 0);
     QVERIFY(storage.insertOrUpdate(makeTimelineRecord(QByteArrayLiteral("tk-yesterday"),
-                                                      now - 86400000 - 3600000))
+                                                      dayRecordMs(1)))
             != 0);
     TimelineStrip strip(&storage);
     strip.resize(400, 60);
@@ -1020,10 +1032,10 @@ void TestUiDesign::timelineDayOptionsFeedNarrowCombo()
     StorageManager storage(dir.filePath(QStringLiteral("timeline-options.db")));
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     QVERIFY(storage.insertOrUpdate(makeTimelineRecord(QByteArrayLiteral("do-today"),
-                                                      now - 3600000))
+                                                      dayRecordMs(0)))
             != 0);
     QVERIFY(storage.insertOrUpdate(makeTimelineRecord(QByteArrayLiteral("do-yesterday"),
-                                                      now - 86400000 - 3600000))
+                                                      dayRecordMs(1)))
             != 0);
     TimelineStrip strip(&storage);
     strip.resize(400, 60);

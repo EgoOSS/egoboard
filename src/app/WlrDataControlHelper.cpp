@@ -13,6 +13,7 @@
 #include <QFutureWatcher>
 #include <QGuiApplication>
 #include <QImage>
+#include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMimeData>
@@ -50,6 +51,20 @@ bool imageWithinBudget(const QImage &img)
     if (img.isNull())
         return false;
     return qint64(img.width()) * qint64(img.height()) <= kMaxImagePixels;
+}
+
+QImage decodeImageWithinBudget(const QByteArray &bytes, const QByteArray &format)
+{
+    QBuffer buffer;
+    buffer.setData(bytes);
+    if (!buffer.open(QIODevice::ReadOnly))
+        return {};
+    QImageReader reader(&buffer, format);
+    const QSize size = reader.size();
+    if (!size.isValid() || qint64(size.width()) * qint64(size.height()) > kMaxImagePixels)
+        return {};
+    QImage image = reader.read();
+    return imageWithinBudget(image) ? image : QImage();
 }
 
 // Ordered mime candidates for one selection, mirroring the old priority:
@@ -228,10 +243,11 @@ QStringList applyRedactionLocal(ClipboardRecord *record, const QString &plainSou
         if (result.redactedCount == 0 && custom.isEmpty()) return {};
         const bool truncated = record->preview.endsWith(QChar(0x2026));
         record->textData = result.text;
-        record->sizeBytes = result.text.toUtf8().size();
+        const QByteArray textUtf8 = result.text.toUtf8();
+        record->sizeBytes = textUtf8.size();
         record->preview = singleLineLocal(result.text);
         if (truncated) record->preview += QStringLiteral(" …");
-        record->hash = hashPayloadLocal(ContentType::Text, result.text.toUtf8());
+        record->hash = hashPayloadLocal(ContentType::Text, textUtf8);
         record->sensitive = true;
         redactedKinds = result.redactedKinds;
         for (const QString &kind : custom)
@@ -248,10 +264,11 @@ QStringList applyRedactionLocal(ClipboardRecord *record, const QString &plainSou
     (void)redactCustomPatterns(&plain.text, settings);
     const bool truncated = record->preview.endsWith(QChar(0x2026));
     record->textData = html.text;
-    record->sizeBytes = html.text.toUtf8().size();
+    const QByteArray htmlUtf8 = html.text.toUtf8();
+    record->sizeBytes = htmlUtf8.size();
     record->preview = singleLineLocal(plain.text);
     if (truncated) record->preview += QStringLiteral(" …");
-    record->hash = hashPayloadLocal(ContentType::RichText, html.text.toUtf8());
+    record->hash = hashPayloadLocal(ContentType::RichText, htmlUtf8);
     record->sensitive = true;
     redactedKinds = html.redactedKinds;
     for (const QString &kind : htmlCustom)
@@ -398,28 +415,40 @@ int WlrDataControlHelper::protocolVersion() const
 }
 
 QString WlrDataControlHelper::diagnostics() const {
-    const QString plat = platformName();
-    const bool wayland = isWayland();
-    if (!wayland)
-        return QStringLiteral("data-control: <b>n/a</b> (Wayland-only, platform <b>%1</b>) · fallback <b>QClipboard</b>.").arg(plat.toHtmlEscaped());
-    const bool wlrActive = m_manager && m_manager->isActive() && m_device;
-    const bool extActive = m_extManager && m_extManager->isActive() && m_extDevice;
+    StatusInputs in;
+    in.wayland = isWayland();
+    in.platform = platformName();
+    in.registrySettled = m_registrySettled;
+    in.wlrManager = m_manager && m_manager->isActive();
+    in.wlrDevice = m_device != nullptr;
+    in.wlrVersion = m_manager ? static_cast<int>(m_manager->QWaylandClientExtension::version()) : 0;
+    in.extManager = m_extManager && m_extManager->isActive();
+    in.extDevice = m_extDevice != nullptr;
+    in.extVersion = m_extManager ? static_cast<int>(m_extManager->QWaylandClientExtension::version()) : 0;
+    return describeStatus(in);
+}
+
+QString WlrDataControlHelper::describeStatus(const StatusInputs &in)
+{
+    const QString plat = in.platform.toHtmlEscaped();
+    if (!in.wayland)
+        return QStringLiteral("data-control: <b>n/a</b> (Wayland-only, platform <b>%1</b>) · fallback <b>QClipboard</b>.").arg(plat);
+    const bool wlrActive = in.wlrManager && in.wlrDevice;
+    const bool extActive = in.extManager && in.extDevice;
     if (wlrActive || extActive) {
         QStringList backends;
         if (extActive)
-            backends << QStringLiteral("ext-data-control <b>active ✓</b> (v%1)").arg(
-                m_extManager ? static_cast<int>(m_extManager->QWaylandClientExtension::version()) : 1);
+            backends << QStringLiteral("ext-data-control <b>active ✓</b> (v%1)").arg(in.extVersion);
         if (wlrActive)
-            backends << QStringLiteral("wlr-data-control <b>active ✓</b> (v%1)").arg(
-                m_manager ? static_cast<int>(m_manager->QWaylandClientExtension::version()) : 2);
+            backends << QStringLiteral("wlr-data-control <b>active ✓</b> (v%1)").arg(in.wlrVersion);
         return QStringLiteral("data-control: %1 on <b>%2</b> · observes clipboard without focus.")
-            .arg(backends.join(QStringLiteral(" + ")), plat.toHtmlEscaped());
+            .arg(backends.join(QStringLiteral(" + ")), plat);
     }
-    const bool wlrMissing = !m_manager || !m_manager->isActive();
-    const bool extMissing = !m_extManager || !m_extManager->isActive();
-    if (wlrMissing && extMissing)
-        return QStringLiteral("data-control: <b>inactive</b> — compositor exposes neither <code>ext_data_control_manager_v1</code> nor <code>zwlr_data_control_manager_v1</code> (platform <b>%1</b>). Using <b>QClipboard</b> fallback (focused-window only).").arg(plat.toHtmlEscaped());
-    return QStringLiteral("data-control: <b>inactive</b> (no seat/device yet) on <b>%1</b> · waiting for Wayland registry.").arg(plat.toHtmlEscaped());
+    if (!in.registrySettled)
+        return QStringLiteral("data-control: <b>inactive</b> — waiting for Wayland registry on <b>%1</b>.").arg(plat);
+    if (!in.wlrManager && !in.extManager)
+        return QStringLiteral("data-control: <b>inactive</b> — compositor exposes neither <code>ext_data_control_manager_v1</code> nor <code>zwlr_data_control_manager_v1</code> (platform <b>%1</b>). Using <b>QClipboard</b> fallback (focused-window only).").arg(plat);
+    return QStringLiteral("data-control: <b>inactive</b> (no seat/device yet) on <b>%1</b> · waiting for a seat.").arg(plat);
 }
 
 void WlrDataControlHelper::start() {
@@ -434,6 +463,7 @@ void WlrDataControlHelper::start() {
     connect(m_extManager, &QWaylandClientExtension::activeChanged, this, &WlrDataControlHelper::onExtManagerActiveChanged);
     QTimer::singleShot(500, this, &WlrDataControlHelper::onManagerActiveChanged);
     QTimer::singleShot(500, this, &WlrDataControlHelper::onExtManagerActiveChanged);
+    QTimer::singleShot(500, this, [this] { m_registrySettled = true; });
 }
 
 void WlrDataControlHelper::stop() {
@@ -626,11 +656,12 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
         if (allLocal) {
             record.type = ContentType::Files;
             QJsonArray a; for (auto &p: paths) a.append(p);
-            record.textData = QString::fromUtf8(QJsonDocument(a).toJson(QJsonDocument::Compact));
-            record.sizeBytes = record.textData.toUtf8().size();
+            const QByteArray textUtf8 = QJsonDocument(a).toJson(QJsonDocument::Compact);
+            record.textData = QString::fromUtf8(textUtf8);
+            record.sizeBytes = textUtf8.size();
             QString names; for (auto &p: paths) { if (!names.isEmpty()) names+=QStringLiteral(", "); names+=QFileInfo(p).fileName(); }
             record.preview = QStringLiteral("%1 %2: %3").arg(paths.size()).arg(paths.size()==1?QStringLiteral("file"):QStringLiteral("files")).arg(singleLineLocal(names));
-            record.hash = hashPayloadLocal(ContentType::Files, record.textData.toUtf8());
+            record.hash = hashPayloadLocal(ContentType::Files, textUtf8);
         }
     }
     if (record.hash.isEmpty() && mimeData->hasHtml()) {
@@ -639,7 +670,9 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
         if (safeStore > 0 && qint64(htmlStr.size()) > safeStore)
             htmlStr.truncate(qsizetype(safeStore));
         record.type = ContentType::RichText;
-        record.textData = htmlStr; record.sizeBytes = htmlStr.toUtf8().size();
+        record.textData = htmlStr;
+        const QByteArray htmlUtf8 = htmlStr.toUtf8();
+        record.sizeBytes = htmlUtf8.size();
         QString plainForPreview = mimeData->text();
         if (plainForPreview.isEmpty()) {
             // Plain flavor missing (disabled or unreadable): derive the
@@ -649,7 +682,7 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
             plainForPreview = document.toPlainText();
         }
         record.preview = singleLineLocal(plainForPreview);
-        record.hash = hashPayloadLocal(ContentType::RichText, htmlStr.toUtf8());
+        record.hash = hashPayloadLocal(ContentType::RichText, htmlUtf8);
     }
     if (record.hash.isEmpty() && mimeData->hasText()) {
         QString textLocal = mimeData->text();
@@ -658,17 +691,20 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
             if (isFilePathListLocal(textLocal, &paths)) {
                 record.type = ContentType::Files;
                 QJsonArray a; for (auto &p: paths) a.append(p);
-                record.textData = QString::fromUtf8(QJsonDocument(a).toJson(QJsonDocument::Compact));
-                record.sizeBytes = record.textData.toUtf8().size();
+                const QByteArray textUtf8 = QJsonDocument(a).toJson(QJsonDocument::Compact);
+                record.textData = QString::fromUtf8(textUtf8);
+                record.sizeBytes = textUtf8.size();
                 QString names; for (auto &p: paths) { if (!names.isEmpty()) names+=QStringLiteral(", "); names+=QFileInfo(p).fileName(); }
                 record.preview = QStringLiteral("%1 %2: %3").arg(paths.size()).arg(paths.size()==1?QStringLiteral("file"):QStringLiteral("files")).arg(singleLineLocal(names));
-                record.hash = hashPayloadLocal(ContentType::Files, record.textData.toUtf8());
+                record.hash = hashPayloadLocal(ContentType::Files, textUtf8);
             } else {
                 record.type = ContentType::Text;
                 const qint64 safeStore = qBound<qint64>(0, maxStore, kMaxOfferBytes);
                 if (safeStore > 0 && qint64(textLocal.size()) > safeStore) { textLocal.truncate(qsizetype(safeStore)); record.preview = singleLineLocal(textLocal)+QStringLiteral(" …"); } else record.preview = singleLineLocal(textLocal);
-                record.textData = textLocal; record.sizeBytes = textLocal.toUtf8().size();
-                record.hash = hashPayloadLocal(ContentType::Text, textLocal.toUtf8());
+                record.textData = textLocal;
+                const QByteArray textUtf8 = textLocal.toUtf8();
+                record.sizeBytes = textUtf8.size();
+                record.hash = hashPayloadLocal(ContentType::Text, textUtf8);
             }
         }
     }
@@ -781,8 +817,8 @@ void WlrDataControlHelper::buildMimeFromBlobs(const QHash<QString, QByteArray> &
     if (wantImage) {
         const QByteArray imgPng = blobs.value(QStringLiteral("image/png"));
         if (!imgPng.isEmpty()) {
-            const QImage img = QImage::fromData(imgPng, "PNG");
-            if (imageWithinBudget(img)) {
+            const QImage img = decodeImageWithinBudget(imgPng, QByteArrayLiteral("PNG"));
+            if (!img.isNull()) {
                 mimeData->setImageData(img);
                 hasData = true;
             }
@@ -790,8 +826,8 @@ void WlrDataControlHelper::buildMimeFromBlobs(const QHash<QString, QByteArray> &
         if (!hasData) {
             const QByteArray imgJpeg = blobs.value(QStringLiteral("image/jpeg"));
             if (!imgJpeg.isEmpty()) {
-                const QImage img = QImage::fromData(imgJpeg, "JPEG");
-                if (imageWithinBudget(img)) {
+                const QImage img = decodeImageWithinBudget(imgJpeg, QByteArrayLiteral("JPEG"));
+                if (!img.isNull()) {
                     mimeData->setImageData(img);
                     hasData = true;
                 }

@@ -9,6 +9,7 @@ class TestLayerShell : public QObject {
 private slots:
     void platformNameNotEmpty();
     void availableFalseOnOffscreen();
+    void advertisesLayerShellMatrix();
     void diagnosticsContainsPlatform();
     void configureNoCrashOffscreen();
     void diagnosticsRemainConsistent();
@@ -38,11 +39,22 @@ void TestLayerShell::availableFalseOnOffscreen()
         QVERIFY(!LayerShellHelper::isAvailable());
         QVERIFY(!LayerShellHelper::isWayland());
     } else if (plat == QLatin1String("wayland")) {
-        // On Wayland with LayerShellQt linked, expect available.
-#ifdef EGOBOARD_HAVE_LAYERSHELLQT
-        QVERIFY(LayerShellHelper::isAvailable());
-#endif
+        // Available only when the live compositor advertises layer-shell.
+        // Without LayerShellQt both sides are false, so this holds there too.
+        QCOMPARE(LayerShellHelper::isAvailable(), LayerShellHelper::compositorAdvertisesLayerShell());
     }
+}
+
+void TestLayerShell::advertisesLayerShellMatrix()
+{
+    QVERIFY(!LayerShellHelper::advertisesLayerShell({}));
+    // Mutter / KWin without layer-shell: data-control only, no overlay protocol.
+    QVERIFY(!LayerShellHelper::advertisesLayerShell(
+        {QStringLiteral("ext_data_control_manager_v1"), QStringLiteral("wl_compositor")}));
+    // Exact match only: v10 is not v1.
+    QVERIFY(!LayerShellHelper::advertisesLayerShell({QStringLiteral("zwlr_layer_shell_v10")}));
+    QVERIFY(LayerShellHelper::advertisesLayerShell(
+        {QStringLiteral("wl_compositor"), QStringLiteral("zwlr_layer_shell_v1")}));
 }
 
 void TestLayerShell::diagnosticsContainsPlatform()

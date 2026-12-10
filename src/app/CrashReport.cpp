@@ -432,6 +432,12 @@ Data collect(const Env &env)
             raw = raw.left(int(kMaxBacktraceBytes));
         data.backtraceRaw = redactForSharing(raw);
         data.frames = parseGdbBacktrace(raw);
+        for (Frame &frame : data.frames) {
+            frame.function = redactForSharing(frame.function);
+            frame.file = redactForSharing(frame.file);
+            frame.address = redactForSharing(frame.address);
+            frame.module = redactForSharing(frame.module);
+        }
         data.firstEgoboardFrame = firstEgoboardFrameIndex(data.frames);
         data.backtraceNote = data.frames.isEmpty()
             ? QStringLiteral("Backtrace text was provided but no frames parsed; raw kept below.")

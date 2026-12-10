@@ -71,6 +71,21 @@ QStringList extractHexColors(const QString &text)
     return out;
 }
 
+void confirmAndOpenExternalUrl(QWidget *parent, const QUrl &url)
+{
+    if (url.scheme() != QLatin1String("http") && url.scheme() != QLatin1String("https"))
+        return;
+    QMessageBox box(parent);
+    box.setIcon(QMessageBox::Question);
+    box.setTextFormat(Qt::PlainText);
+    box.setText(QObject::tr("Open this link in your browser?") + QLatin1Char('\n')
+                + QLatin1Char('\n') + url.toString());
+    box.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
+    box.setDefaultButton(QMessageBox::No);
+    if (box.exec() == QMessageBox::Yes)
+        QDesktopServices::openUrl(url);
+}
+
 } // namespace
 
 PreviewPane::PreviewPane(QWidget *parent)
@@ -109,8 +124,12 @@ PreviewPane::PreviewPane(QWidget *parent)
     m_metaLabel = new QLabel(this);
     m_metaLabel->setWordWrap(true);
     m_metaLabel->setTextFormat(Qt::RichText);
-    m_metaLabel->setOpenExternalLinks(true);
-    m_metaLabel->setContentsMargins(8, 4, 8, 4);
+    m_metaLabel->setOpenExternalLinks(false);
+    connect(m_metaLabel, &QLabel::linkActivated, this, [this](const QString &link) {
+        confirmAndOpenExternalUrl(this, QUrl(link));
+    });
+    m_metaLabel->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceXs,
+                                    DesignTokens::SpaceM, DesignTokens::SpaceXs);
     layout->addWidget(m_metaLabel);
 
     // U11 skeleton overlay: covers the stack while content loads.
@@ -141,8 +160,9 @@ void PreviewPane::buildHeaderBar()
     // shown by the owner (drawer mode); inline here it stays hidden.
     m_headerBar = new QWidget(this);
     auto *bar = new QHBoxLayout(m_headerBar);
-    bar->setContentsMargins(6, 4, 6, 4);
-    bar->setSpacing(6);
+    bar->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceXs,
+                            DesignTokens::SpaceS, DesignTokens::SpaceXs);
+    bar->setSpacing(DesignTokens::SpaceS);
 
     m_copyBtn = new QToolButton(m_headerBar);
     m_copyBtn->setText(tr("Copy"));
@@ -218,8 +238,9 @@ void PreviewPane::buildTransformBar()
 {
     m_transformBar = new QWidget(this);
     auto *bar = new QHBoxLayout(m_transformBar);
-    bar->setContentsMargins(6, 4, 6, 4);
-    bar->setSpacing(6);
+    bar->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceXs,
+                            DesignTokens::SpaceS, DesignTokens::SpaceXs);
+    bar->setSpacing(DesignTokens::SpaceS);
 
     m_transformBtn = new QToolButton(m_transformBar);
     m_transformBtn->setText(tr("Transform ▾"));
@@ -422,16 +443,7 @@ QWidget *PreviewPane::pageHtml()
     // navigation on click. Web links open only after an explicit confirmation.
     m_htmlView = new SafeHtmlView(this);
     connect(m_htmlView, &QTextBrowser::anchorClicked, this, [this](const QUrl &url) {
-        if (url.scheme() != QLatin1String("http") && url.scheme() != QLatin1String("https"))
-            return;
-        QMessageBox box(this);
-        box.setIcon(QMessageBox::Question);
-        box.setTextFormat(Qt::PlainText);
-        box.setText(tr("Open this link in your browser?\n\n%1").arg(url.toString()));
-        box.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
-        box.setDefaultButton(QMessageBox::No);
-        if (box.exec() == QMessageBox::Yes)
-            QDesktopServices::openUrl(url);
+        confirmAndOpenExternalUrl(this, url);
     });
     return m_htmlView;
 }
@@ -446,8 +458,9 @@ QWidget *PreviewPane::pageImage()
     // R2 image bar: zoom slider + fit/100% toggle.
     m_imageBar = new QWidget(page);
     auto *bar = new QHBoxLayout(m_imageBar);
-    bar->setContentsMargins(6, 4, 6, 4);
-    bar->setSpacing(6);
+    bar->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceXs,
+                            DesignTokens::SpaceS, DesignTokens::SpaceXs);
+    bar->setSpacing(DesignTokens::SpaceS);
     auto *zoomOut = new QToolButton(m_imageBar);
     zoomOut->setText(QStringLiteral("−"));
     zoomOut->setToolTip(tr("Zoom out"));

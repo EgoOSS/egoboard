@@ -23,6 +23,7 @@ private slots:
     void mergesCollidingLegacyHashRows();
     void dedupesCaseInsensitiveSavedSearches();
     void quickCheckReportsHealthyDatabase();
+    void backupTriggerValidationRejectsUnexpectedTriggers();
     void rebuildSearchIndexRepairsMissingIndex();
 };
 
@@ -348,6 +349,32 @@ void TestSchema::quickCheckReportsHealthyDatabase()
     error.clear();
     QVERIFY(!broken.quickCheck(&error));
     QVERIFY(!error.isEmpty());
+}
+
+void TestSchema::backupTriggerValidationRejectsUnexpectedTriggers()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    StorageManager storage(dir.filePath(QStringLiteral("backup-schema.db")));
+    QSqlDatabase db = storage.database();
+    QString error;
+    QVERIFY(DatabaseSchema::validateBackupTriggers(db, &error));
+    QVERIFY(error.isEmpty());
+
+    QSqlQuery create(db);
+    QVERIFY(create.exec(QStringLiteral(
+        "CREATE TRIGGER hostile_backup_trigger AFTER INSERT ON entries "
+        "BEGIN DELETE FROM entries; END")));
+    QVERIFY(!DatabaseSchema::validateBackupTriggers(db, &error));
+    QVERIFY(error.contains(QStringLiteral("hostile_backup_trigger")));
+
+    QSqlQuery replace(db);
+    QVERIFY(replace.exec(QStringLiteral("DROP TRIGGER hostile_backup_trigger")));
+    QVERIFY(replace.exec(QStringLiteral("DROP TRIGGER entries_ai")));
+    QVERIFY(replace.exec(QStringLiteral(
+        "CREATE TRIGGER entries_ai AFTER INSERT ON entries BEGIN DELETE FROM entries; END")));
+    QVERIFY(!DatabaseSchema::validateBackupTriggers(db, &error));
+    QVERIFY(error.contains(QStringLiteral("entries_ai")));
 }
 
 void TestSchema::rebuildSearchIndexRepairsMissingIndex()

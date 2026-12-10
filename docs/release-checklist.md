@@ -43,7 +43,23 @@ QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=100000  # budgets must hold
 - Paste shows the “press Ctrl+V” notification; with portal paste opted in,
   Plasma prompts once and pasting goes through the portal afterwards.
 - Start a screen share (e.g. a video call): the status-bar Sharing indicator
-  appears and previews blur until hovered; stopping clears both.
+  appears and previews blur until hovered; stopping clears both. Detection is
+  best-effort and lags up to 5 s (poll interval). Limits from the KDE 6
+  probe: a PipeWire node is flagged only when `node.name` contains
+  `screencast` or it is owned by `xdg-desktop-portal`; a plain webcam node
+  (`Video/Source`, no such marker) is never flagged. A sharing path that
+  creates no matching node stays undetected, so absence means "not sharing
+  as far as we can tell", never a guarantee. A portal-owned camera request
+  was not observed on this host and is the open false-positive risk.
+- Layer-shell (P4-12): Settings ▸ Diagnostics reports the layer-shell global
+  as advertised on KWin, and the quick-paste popup stays above other windows.
+- Theme watcher (P4-12): change the colour scheme in System Settings; open
+  windows repaint within ~1 s. Known limit: a theme key written past the first
+  256 KB of `kdeglobals` is caught by the KConfig channel only.
+- Data-control warning (P4-12): on a compositor without the data-control
+  protocols (e.g. GNOME/Mutter), Settings ▸ Diagnostics names the missing
+  `ext_data_control_manager_v1` / `zwlr_data_control_manager_v1`, says
+  QClipboard is used, and the app does not crash.
 - `eb query` in KRunner lists grouped matches with working actions.
 - Dashboard (P2-A): same as on X11 — Settings ▸ Usage and `>dashboard` open the
   local aggregates; charts are keyboard-focusable; no entry text is shown.
@@ -64,6 +80,7 @@ QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=100000  # budgets must hold
 |---|---|
 | KRunner dev files | Plugin skipped; app + tests unaffected |
 | `layer-shell-qt` | Popup falls back to a normal window |
+| Compositor without `zwlr_layer_shell_v1` (e.g. GNOME/Mutter) | `isAvailable()` is false; Diagnostics says "not advertised"; popup is a normal window, not an overlay |
 | XTest / `xdotool` | Manual-paste notification on X11 |
 | SQLCipher/KWallet | Encryption checkbox explains the missing build; history stays plaintext |
 | `libpipewire-0.3` | Sharing never reported; no indicator, no blur change |

@@ -16,6 +16,7 @@ private slots:
     void protocolStateIsSafeBeforeStart();
     void repeatedLifecycleCallsRemainInactiveOffscreen();
     void seatRetriesAreBounded();
+    void statusDescribesEveryState();
 };
 
 void TestDataControl::platformNameNotEmpty()
@@ -113,6 +114,61 @@ void TestDataControl::seatRetriesAreBounded()
     const int limit = WlrDataControlHelper::seatRetryLimit();
     QVERIFY(limit > 0);
     QVERIFY(limit <= 120);
+}
+
+void TestDataControl::statusDescribesEveryState()
+{
+    using S = WlrDataControlHelper::StatusInputs;
+    const QString gnome = QStringLiteral("GNOME");
+
+    // Off Wayland the protocols never apply.
+    S off;
+    off.platform = QStringLiteral("xcb");
+    QVERIFY(WlrDataControlHelper::describeStatus(off).contains(QStringLiteral("n/a")));
+
+    // Mutter: no data-control global at all, after the registry settled. This
+    // is the meaningful warning, not a crash or a silent fallback.
+    S none;
+    none.wayland = true;
+    none.platform = gnome;
+    none.registrySettled = true;
+    const QString warn = WlrDataControlHelper::describeStatus(none);
+    QVERIFY(warn.contains(QStringLiteral("neither")));
+    QVERIFY(warn.contains(QStringLiteral("QClipboard")));
+    QVERIFY(!warn.contains(QStringLiteral("active ✓")));
+
+    // Before the first registry check, "no protocol" is unknown, not missing.
+    S early = none;
+    early.registrySettled = false;
+    const QString pending = WlrDataControlHelper::describeStatus(early);
+    QVERIFY(!pending.contains(QStringLiteral("neither")));
+    QVERIFY(pending.contains(QStringLiteral("waiting for Wayland registry")));
+
+    // Manager bound but no seat yet: not the "neither" warning.
+    S noSeat = none;
+    noSeat.extManager = true;
+    const QString seat = WlrDataControlHelper::describeStatus(noSeat);
+    QVERIFY(!seat.contains(QStringLiteral("neither")));
+    QVERIFY(seat.contains(QStringLiteral("no seat/device yet")));
+
+    // ext-data-control active (KWin): the version and the backend are named.
+    S ext = none;
+    ext.extManager = ext.extDevice = true;
+    ext.extVersion = 1;
+    const QString extText = WlrDataControlHelper::describeStatus(ext);
+    QVERIFY(extText.contains(QStringLiteral("ext-data-control <b>active ✓</b> (v1)")));
+    QVERIFY(!extText.contains(QStringLiteral("wlr-data-control")));
+
+    // Both protocols active: both are listed.
+    S both = ext;
+    both.wlrManager = both.wlrDevice = true;
+    both.wlrVersion = 2;
+    QVERIFY(WlrDataControlHelper::describeStatus(both).contains(QStringLiteral(" + ")));
+
+    // Platform names are escaped before they reach the rich-text label.
+    S hostile = none;
+    hostile.platform = QStringLiteral("<x>");
+    QVERIFY(WlrDataControlHelper::describeStatus(hostile).contains(QStringLiteral("&lt;x&gt;")));
 }
 
 QTEST_MAIN(TestDataControl)
