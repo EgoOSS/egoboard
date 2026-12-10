@@ -14,6 +14,7 @@
 #include <QFileInfo>
 #include <QElapsedTimer>
 #include <QSignalSpy>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 
 // Automatic backups: the service schedules the work, the worker opens its own
@@ -29,6 +30,7 @@ private slots:
     void backupPackageRoundTripsDatabaseAndSettings();
     void backupCancelLeavesNoPartialPackage();
     void corruptPackageIsRejectedBeforeOverwrite();
+    void hostileNativeBackupTriggersAreRejectedBeforeOverwrite();
     void oversizedMetadataIsRejectedBeforeReadingPayloads();
     void backupFormatUsesAvailableDependencies();
     void fiftyThousandEntryBackupRestoreStaysWithinExportBudget();
@@ -293,6 +295,67 @@ void TestBackupService::corruptPackageIsRejectedBeforeOverwrite()
     QCOMPARE(unchanged.stats().entryCount, qint64(1));
     FilterSpec filter;
     filter.searchText = QStringLiteral("keep me");
+    QCOMPARE(unchanged.fetchPage(filter, {}, 10).size(), 1);
+}
+
+void TestBackupService::hostileNativeBackupTriggersAreRejectedBeforeOverwrite()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString sourcePath = dir.filePath(QStringLiteral("source.db"));
+    {
+        StorageManager source(sourcePath);
+        ClipboardRecord record;
+        record.hash = QByteArrayLiteral("hostile-backup-source");
+        record.type = ContentType::Text;
+        record.textData = QStringLiteral("attacker payload");
+        record.preview = record.textData;
+        record.timestamp = 1000;
+        QVERIFY(source.insertOrUpdate(record) > 0);
+        QSqlQuery trigger(source.database());
+        QVERIFY(trigger.exec(QStringLiteral(
+            "CREATE TRIGGER hostile_backup_trigger AFTER INSERT ON entries "
+            "BEGIN DELETE FROM entries; END")));
+    }
+
+    SettingsManager settings;
+    settings.setBackupsEnabled(false);
+    settings.setBackupFolder(dir.filePath(QStringLiteral("backups")));
+    QString backupPath;
+    {
+        BackupService backupService(sourcePath, &settings);
+        backupService.start();
+        QSignalSpy backupSpy(&backupService, &BackupService::finished);
+        QVERIFY(backupService.runNow());
+        QVERIFY(backupSpy.wait(15000));
+        QVERIFY2(backupSpy.first().at(0).toBool(), qPrintable(backupSpy.first().at(2).toString()));
+        backupPath = backupSpy.first().at(1).toString();
+    }
+
+    const QString targetPath = dir.filePath(QStringLiteral("target.db"));
+    {
+        StorageManager target(targetPath);
+        ClipboardRecord survivor;
+        survivor.hash = QByteArrayLiteral("must-survive-hostile-restore");
+        survivor.type = ContentType::Text;
+        survivor.textData = QStringLiteral("keep this history");
+        survivor.preview = survivor.textData;
+        survivor.timestamp = 2000;
+        QVERIFY(target.insertOrUpdate(survivor) > 0);
+    }
+    BackupService restoreService(targetPath, &settings);
+    restoreService.start();
+    QSignalSpy restoreSpy(&restoreService, &BackupService::restoreFinished);
+    QVERIFY(restoreService.restoreNow(backupPath, ExportImportManager::ImportMode::Overwrite));
+    QVERIFY(restoreSpy.wait(15000));
+    QCOMPARE(restoreSpy.count(), 1);
+    QCOMPARE(restoreSpy.first().at(0).toBool(), false);
+    QVERIFY(restoreSpy.first().at(2).toString().contains(QStringLiteral("hostile_backup_trigger")));
+
+    StorageManager unchanged(targetPath);
+    QCOMPARE(unchanged.stats().entryCount, qint64(1));
+    FilterSpec filter;
+    filter.searchText = QStringLiteral("keep this history");
     QCOMPARE(unchanged.fetchPage(filter, {}, 10).size(), 1);
 }
 

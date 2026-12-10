@@ -491,10 +491,10 @@ void TestKRunner::controlClientAllowlistMatchesKnownAutomation()
         QStringLiteral("/usr/lib/libexec/kf6/kwin_wayland")));
     QVERIFY(EgoboardDbusAdaptor::isTrustedControlClient(QStringLiteral("/usr/bin/kwin_x11")));
     QVERIFY(EgoboardDbusAdaptor::isTrustedControlClient(QStringLiteral("/usr/bin/kwin")));
-    // A second egoboard instance (the ShowWindow fallback), incl. AppImage
-    // mount paths whose basename is still the app binary.
+    // A second egoboard instance (the ShowWindow fallback) from a system
+    // install or the exact running binary; writable mount-like paths are refused.
     QVERIFY(EgoboardDbusAdaptor::isTrustedControlClient(QStringLiteral("/usr/bin/egoboard")));
-    QVERIFY(EgoboardDbusAdaptor::isTrustedControlClient(
+    QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(
         QStringLiteral("/tmp/.mount_EgoboardAb12/egoboard")));
     QVERIFY(EgoboardDbusAdaptor::isTrustedControlClient(
         QStringLiteral("/opt/example/bin/krunner")));
@@ -513,14 +513,16 @@ void TestKRunner::controlClientRefusesLocalSpoofs()
 {
     // The basename alone must not trust: a same-UID attacker can place any
     // binary at /tmp/egoboard or /tmp/krunner and the basename would match.
-    // The canonical path must be a system install, an AppImage mount, or our
-    // own binary.
+    // The canonical path must be a system install or our own binary;
+    // writable AppImage-like paths are deliberately not trusted.
     QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(
         QDir::tempPath() + QStringLiteral("/egoboard")));
     QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(
         QDir::tempPath() + QStringLiteral("/krunner")));
     QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(
         QDir::tempPath() + QStringLiteral("/.mount_fake/krunner")));
+    QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(
+        QDir::tempPath() + QStringLiteral("/.mount_fake/egoboard")));
     QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(
         QStringLiteral("/dev/shm/egoboard")));
     QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(

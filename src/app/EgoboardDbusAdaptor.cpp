@@ -89,9 +89,8 @@ bool EgoboardDbusAdaptor::isTrustedControlClient(const QString &executablePath)
     // Rejected: relative paths, world-writable temp locations (/tmp, /dev/shm,
     // /run/user), the home directory (user-writable), deleted executables
     // ("(deleted)" suffix) and anything outside the system install roots.
-    // Allowed: system installs (package-manager / Nix-store / Flatpak paths),
-    // an AppImage mount (./.mount_*/egoboard) for the egoboard basename, and
-    // the running egoboard binary itself (development builds live in the home
+    // Allowed: system installs (package-manager / Nix-store / Flatpak paths)
+    // and the running egoboard binary itself (development builds live in the home
     // directory, so path equality with our own executable is the dev case).
     if (executablePath.isEmpty())
         return false;
@@ -132,9 +131,6 @@ bool EgoboardDbusAdaptor::isTrustedControlClient(const QString &executablePath)
             if (resolved.startsWith(root))
                 return true;
         }
-        if (resolved.startsWith(QStringLiteral("/tmp/.mount_"))
-            || resolved.startsWith(QStringLiteral("/.mount_")))
-            return true;
         return false;
     }
     if (!automation.contains(base))

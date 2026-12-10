@@ -70,9 +70,9 @@ history, not here:
   no longer trusts the `/proc/<pid>/exe` basename alone (a same-UID copy at
   `/tmp/egoboard` or `/tmp/krunner` would match it). The canonical path
   must be a system install root (`/usr`, `/opt`, `/snap`, Nix store,
-  Flatpak), an AppImage mount (`./.mount_*/egoboard`), or the running
-  egoboard binary itself; relative paths, `/tmp`, `/dev/shm`, `/run/user`,
-  the home directory and `(deleted)` executables are refused.
+  Flatpak), or the running egoboard binary itself; relative paths, `/tmp`,
+  including AppImage-like `.mount_*` directories, `/dev/shm`, `/run/user`, the
+  home directory and `(deleted)` executables are refused.
 - **Byte-count ceilings + settings import cap** (hardening):
   `maxItemBytes`/`maxImageBytes`/`diskCapBytes`/`maxEntries` are
   positive-clamped (32 MiB / 64 MiB / 1 TiB / 5 M) in both setters and

@@ -13,6 +13,7 @@
 #include <QFutureWatcher>
 #include <QGuiApplication>
 #include <QImage>
+#include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMimeData>
@@ -50,6 +51,20 @@ bool imageWithinBudget(const QImage &img)
     if (img.isNull())
         return false;
     return qint64(img.width()) * qint64(img.height()) <= kMaxImagePixels;
+}
+
+QImage decodeImageWithinBudget(const QByteArray &bytes, const QByteArray &format)
+{
+    QBuffer buffer;
+    buffer.setData(bytes);
+    if (!buffer.open(QIODevice::ReadOnly))
+        return {};
+    QImageReader reader(&buffer, format);
+    const QSize size = reader.size();
+    if (!size.isValid() || qint64(size.width()) * qint64(size.height()) > kMaxImagePixels)
+        return {};
+    QImage image = reader.read();
+    return imageWithinBudget(image) ? image : QImage();
 }
 
 // Ordered mime candidates for one selection, mirroring the old priority:
@@ -802,8 +817,8 @@ void WlrDataControlHelper::buildMimeFromBlobs(const QHash<QString, QByteArray> &
     if (wantImage) {
         const QByteArray imgPng = blobs.value(QStringLiteral("image/png"));
         if (!imgPng.isEmpty()) {
-            const QImage img = QImage::fromData(imgPng, "PNG");
-            if (imageWithinBudget(img)) {
+            const QImage img = decodeImageWithinBudget(imgPng, QByteArrayLiteral("PNG"));
+            if (!img.isNull()) {
                 mimeData->setImageData(img);
                 hasData = true;
             }
@@ -811,8 +826,8 @@ void WlrDataControlHelper::buildMimeFromBlobs(const QHash<QString, QByteArray> &
         if (!hasData) {
             const QByteArray imgJpeg = blobs.value(QStringLiteral("image/jpeg"));
             if (!imgJpeg.isEmpty()) {
-                const QImage img = QImage::fromData(imgJpeg, "JPEG");
-                if (imageWithinBudget(img)) {
+                const QImage img = decodeImageWithinBudget(imgJpeg, QByteArrayLiteral("JPEG"));
+                if (!img.isNull()) {
                     mimeData->setImageData(img);
                     hasData = true;
                 }

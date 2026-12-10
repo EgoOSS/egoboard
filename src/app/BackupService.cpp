@@ -2,6 +2,7 @@
 
 #include "BackupArchive.h"
 #include "BookmarkManager.h"
+#include "DatabaseSchema.h"
 #include "ExportImportManager.h"
 #include "SettingsManager.h"
 #include "SnippetManager.h"
@@ -194,6 +195,15 @@ void BackupWorker::restore(const QString &path, ExportImportManager::ImportMode 
             if (!archiveStorage->quickCheck(&checkError)) {
                 emit restoreFinished(false, path,
                                      tr("The database inside the backup failed its integrity check: %1")
+                                         .arg(checkError),
+                                     0, 0, 0, {});
+                return;
+            }
+            QSqlDatabase archiveDatabase = archiveStorage->database();
+            if (mode == ExportImportManager::ImportMode::Overwrite
+                && !DatabaseSchema::validateBackupTriggers(archiveDatabase, &checkError)) {
+                emit restoreFinished(false, path,
+                                     tr("The database inside the backup has an unsupported schema: %1")
                                          .arg(checkError),
                                      0, 0, 0, {});
                 return;

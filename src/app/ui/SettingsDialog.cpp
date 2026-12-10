@@ -2194,10 +2194,13 @@ QWidget *SettingsDialog::buildHotkeysPage()
         if (!m_hotkeyProblems)
             return;
         m_hotkeyProblems->setVisible(!problems.isEmpty());
+        QStringList escapedProblems = problems;
+        for (QString &problem : escapedProblems)
+            problem = problem.toHtmlEscaped();
         m_hotkeyProblems->setText(problems.isEmpty()
                                      ? QString()
                                      : tr("<b>Global shortcut problems:</b><br>%1")
-                                           .arg(problems.join(QStringLiteral("<br>"))));
+                                           .arg(escapedProblems.join(QStringLiteral("<br>"))));
     };
     for (KKeySequenceWidget *key : {toggleKey, quickKey, deleteKey, pauseKey}) {
         connect(key, &KKeySequenceWidget::keySequenceChanged, this,
@@ -2381,8 +2384,11 @@ void SettingsDialog::populateSnippetList()
         const QStringList problems = m_ctx.snippetShortcutProblems();
         m_snippetShortcutProblems->setVisible(!problems.isEmpty());
         if (!problems.isEmpty()) {
+            QStringList escapedProblems = problems;
+            for (QString &problem : escapedProblems)
+                problem = problem.toHtmlEscaped();
             m_snippetShortcutProblems->setText(tr("<b>Unbound snippet shortcuts:</b><br>%1")
-                                                   .arg(problems.join(QStringLiteral("<br>"))));
+                                                   .arg(escapedProblems.join(QStringLiteral("<br>"))));
         }
     }
 }

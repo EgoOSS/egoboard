@@ -11,6 +11,7 @@
 #include <QDir>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QImageReader>
 #include <QJsonDocument>
 #include <QStandardPaths>
 #include <QTextStream>
@@ -118,6 +119,10 @@ static bool prepareScratchDir(const QString &dirPath, const char *label)
 
 int main(int argc, char *argv[])
 {
+    // Bound Qt's implicit clipboard/image conversions before any MIME accessor
+    // can ask an image plugin to allocate a decompression-bomb bitmap.
+    QImageReader::setAllocationLimit(64);
+
     // The CLI modes are usually piped or captured (CI, the AppImage validator);
     // Qt routes logging to journald when stderr is not a TTY, which would hide
     // their reports. Force console logging for those runs only.

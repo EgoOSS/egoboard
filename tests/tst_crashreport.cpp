@@ -29,6 +29,7 @@ private slots:
     void boundsCapLogsAndFrames();
     void collectWithoutProbesIsHermetic();
     void extraLogsNeverCarrySecretsIntoTheBundle();
+    void backtraceFramesAreRedactedBeforeSerialization();
     void summaryServesBothCliAndSettings();
     void probesDegradeGracefullyWithoutTools();
 
@@ -397,6 +398,22 @@ void TestCrashReport::extraLogsNeverCarrySecretsIntoTheBundle()
     QVERIFY(!logs.contains(QStringLiteral("hunter2")));
     QVERIFY(!logs.contains(QStringLiteral("Zx9pQ2mT5rW8vL1nH4jK6sD0fG3bC7xA")));
     QVERIFY(logs.contains(QStringLiteral("••••")));
+}
+
+void TestCrashReport::backtraceFramesAreRedactedBeforeSerialization()
+{
+    const QString home = QDir::homePath();
+    QVERIFY(!home.isEmpty());
+    CrashReport::Env env;
+    env.runToolProbes = false;
+    env.gdbBacktraceRaw = QStringLiteral("#0 privateFunction at %1/secret.cpp:17").arg(home)
+                          + QLatin1Char(10);
+    const CrashReport::Data data = CrashReport::collect(env);
+    QCOMPARE(data.frames.size(), 1);
+    const QJsonObject frame = CrashReport::toJson(data).value(QStringLiteral("frames"))
+                                  .toArray().first().toObject();
+    QVERIFY(!frame.value(QStringLiteral("file")).toString().contains(home));
+    QVERIFY(!CrashReport::renderSummary(data).contains(home));
 }
 
 void TestCrashReport::summaryServesBothCliAndSettings()

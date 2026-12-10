@@ -74,9 +74,8 @@ public:
     // The executable path is what /proc/<pid>/exe resolves to. The basename
     // alone is not trusted (a same-UID copy named /tmp/egoboard or
     // /tmp/krunner would match it): the canonical path must be a system
-    // install root (/usr, /opt, /snap, Nix store, Flatpak), an AppImage mount
-    // (./.mount_*/egoboard), or our own running binary. Paths under /tmp,
-    // /dev/shm, /run/user or the home directory are refused. This stops
+    // install root (/usr, /opt, /snap, Nix store, Flatpak), or our own running
+    // binary. Paths under /tmp, /dev/shm, /run/user or the home directory are refused. This stops
     // non-targeted same-UID callers (scripts, renamed binaries); same-UID
     // code with direct file access can already read the database itself.
     static bool isTrustedControlClient(const QString &executablePath);
