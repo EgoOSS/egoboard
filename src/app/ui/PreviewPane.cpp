@@ -128,7 +128,8 @@ PreviewPane::PreviewPane(QWidget *parent)
     connect(m_metaLabel, &QLabel::linkActivated, this, [this](const QString &link) {
         confirmAndOpenExternalUrl(this, QUrl(link));
     });
-    m_metaLabel->setContentsMargins(8, 4, 8, 4);
+    m_metaLabel->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceXs,
+                                    DesignTokens::SpaceM, DesignTokens::SpaceXs);
     layout->addWidget(m_metaLabel);
 
     // U11 skeleton overlay: covers the stack while content loads.
@@ -159,8 +160,9 @@ void PreviewPane::buildHeaderBar()
     // shown by the owner (drawer mode); inline here it stays hidden.
     m_headerBar = new QWidget(this);
     auto *bar = new QHBoxLayout(m_headerBar);
-    bar->setContentsMargins(6, 4, 6, 4);
-    bar->setSpacing(6);
+    bar->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceXs,
+                            DesignTokens::SpaceS, DesignTokens::SpaceXs);
+    bar->setSpacing(DesignTokens::SpaceS);
 
     m_copyBtn = new QToolButton(m_headerBar);
     m_copyBtn->setText(tr("Copy"));
@@ -236,8 +238,9 @@ void PreviewPane::buildTransformBar()
 {
     m_transformBar = new QWidget(this);
     auto *bar = new QHBoxLayout(m_transformBar);
-    bar->setContentsMargins(6, 4, 6, 4);
-    bar->setSpacing(6);
+    bar->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceXs,
+                            DesignTokens::SpaceS, DesignTokens::SpaceXs);
+    bar->setSpacing(DesignTokens::SpaceS);
 
     m_transformBtn = new QToolButton(m_transformBar);
     m_transformBtn->setText(tr("Transform ▾"));
@@ -455,8 +458,9 @@ QWidget *PreviewPane::pageImage()
     // R2 image bar: zoom slider + fit/100% toggle.
     m_imageBar = new QWidget(page);
     auto *bar = new QHBoxLayout(m_imageBar);
-    bar->setContentsMargins(6, 4, 6, 4);
-    bar->setSpacing(6);
+    bar->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceXs,
+                            DesignTokens::SpaceS, DesignTokens::SpaceXs);
+    bar->setSpacing(DesignTokens::SpaceS);
     auto *zoomOut = new QToolButton(m_imageBar);
     zoomOut->setText(QStringLiteral("−"));
     zoomOut->setToolTip(tr("Zoom out"));

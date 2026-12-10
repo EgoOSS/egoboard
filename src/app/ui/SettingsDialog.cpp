@@ -732,7 +732,7 @@ QWidget *SettingsDialog::buildPrivacyPage()
     auto *kindLabel = new QLabel(tr("Redact these kinds (Redact mode):"), privacyBox);
     privacyLayout->addWidget(kindLabel);
     auto *kindRow = new QHBoxLayout();
-    kindRow->setSpacing(12);
+    kindRow->setSpacing(DesignTokens::SpaceL);
     const QStringList allKinds = SensitiveDataDetector::allKinds();
     for (const QString &kind : allKinds) {
         auto *box = new QCheckBox(kind, privacyBox);

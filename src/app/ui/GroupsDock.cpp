@@ -198,8 +198,9 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
 
     auto *container = new QWidget(this);
     auto *layout = new QVBoxLayout(container);
-    layout->setContentsMargins(4, 4, 4, 4);
-    layout->setSpacing(4);
+    layout->setContentsMargins(DesignTokens::SpaceXs, DesignTokens::SpaceXs,
+                               DesignTokens::SpaceXs, DesignTokens::SpaceXs);
+    layout->setSpacing(DesignTokens::SpaceXs);
 
     auto *toolbar = new QToolBar(container);
     toolbar->setIconSize(QSize(16, 16));
