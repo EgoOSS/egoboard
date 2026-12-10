@@ -62,3 +62,4 @@ dist/
 packaging/appimage/tools/
 .commandcode
 docs/plans/
+.qtcreator/
