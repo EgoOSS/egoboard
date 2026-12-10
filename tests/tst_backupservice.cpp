@@ -29,6 +29,7 @@ private slots:
     void backupPackageRoundTripsDatabaseAndSettings();
     void backupCancelLeavesNoPartialPackage();
     void corruptPackageIsRejectedBeforeOverwrite();
+    void oversizedMetadataIsRejectedBeforeReadingPayloads();
     void backupFormatUsesAvailableDependencies();
     void fiftyThousandEntryBackupRestoreStaysWithinExportBudget();
 
@@ -292,6 +293,61 @@ void TestBackupService::corruptPackageIsRejectedBeforeOverwrite()
     QCOMPARE(unchanged.stats().entryCount, qint64(1));
     FilterSpec filter;
     filter.searchText = QStringLiteral("keep me");
+    QCOMPARE(unchanged.fetchPage(filter, {}, 10).size(), 1);
+}
+
+void TestBackupService::oversizedMetadataIsRejectedBeforeReadingPayloads()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("history.db"));
+    {
+        StorageManager storage(dbPath);
+        ClipboardRecord record;
+        record.hash = QByteArrayLiteral("oversize-survivor");
+        record.type = ContentType::Text;
+        record.textData = QStringLiteral("keep this entry");
+        record.preview = record.textData;
+        record.timestamp = 1000;
+        QVERIFY(storage.insertOrUpdate(record) > 0);
+    }
+
+    SettingsManager settings;
+    settings.setBackupsEnabled(false);
+    BackupService service(dbPath, &settings);
+    service.start();
+
+    const QString backupPath = dir.filePath(QStringLiteral("oversized.backup"));
+    QVERIFY(QDir().mkpath(backupPath));
+    QFile payload(QDir(backupPath).filePath(QStringLiteral("database.sqlite")));
+    QVERIFY(payload.open(QIODevice::WriteOnly));
+    payload.close();
+    QFile settingsFile(QDir(backupPath).filePath(QStringLiteral("settings.json")));
+    QVERIFY(settingsFile.open(QIODevice::WriteOnly));
+    QCOMPARE(settingsFile.write(QByteArrayLiteral("{}")), qint64(2));
+    settingsFile.close();
+    const QByteArray manifest = QByteArrayLiteral(
+        "{\"format\":\"egoboard-backup\",\"version\":1,"
+        "\"payload\":\"database.sqlite\",\"payloadFormat\":\"sqlite\","
+        "\"databaseEncrypted\":false,\"entries\":{"
+        "\"database.sqlite\":{\"size\":0,\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\"},"
+        "\"settings.json\":{\"size\":8388609,\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\"}}}");
+    QFile manifestFile(QDir(backupPath).filePath(QStringLiteral("manifest.json")));
+    QVERIFY(manifestFile.open(QIODevice::WriteOnly));
+    QCOMPARE(manifestFile.write(manifest), qint64(manifest.size()));
+    manifestFile.close();
+
+    QSignalSpy restoreSpy(&service, &BackupService::restoreFinished);
+    QVERIFY(service.restoreNow(backupPath, ExportImportManager::ImportMode::Overwrite));
+    QVERIFY(restoreSpy.wait(15000));
+    QCOMPARE(restoreSpy.count(), 1);
+    QCOMPARE(restoreSpy.first().at(0).toBool(), false);
+    QVERIFY(restoreSpy.first().at(2).toString().contains(QStringLiteral("invalid file metadata")));
+
+    StorageManager unchanged(dbPath);
+    QCOMPARE(unchanged.stats().entryCount, qint64(1));
+    FilterSpec filter;
+    filter.searchText = QStringLiteral("keep this entry");
     QCOMPARE(unchanged.fetchPage(filter, {}, 10).size(), 1);
 }
 

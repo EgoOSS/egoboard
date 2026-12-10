@@ -4,11 +4,13 @@
 > Constraints (binding for all new work): Qt Widgets + KF6 only (no QML rewrite); no cloud/account/telemetry/network listeners; no bundled themes/icons (runtime-discovered, read-only); `egoboard_core` stays QtCore+Sql-only; additive data-safe migrations; parameterized SQL; Wayland-safe paste (notification/portal over injection); QPalette + contrast floors; keyboard-first AT + `Reduce motion`; every item ships with headless ctest + `--smoke` (+ `--bench` where data-scale) and a release-checklist row.
 > Full history of this file: `git log -- ROADMAP.md`.
 
+**Revision 2026-12-10:** Backup restore now rejects fallback-bundle manifests that declare settings/history payloads beyond their tighter format limits before hashing or reading those files; regression coverage confirms oversized metadata is rejected without changing history. Full gate: build clean, ctest 36/36 (74.75 s), `--smoke` OK, database-handle audit PASS.
+
 **Revision 2026-12-04:** Security follow-up audit delivered the CSV formula-injection guard in the CSV export (user-data columns neutralized; numeric prefixes preserved) plus hermetic timeline-test day anchoring (midnight-window flake fixed). Manual compositor and SQLCipher validation remains blocked.
 
 **Revision 2026-12-04 (P5-13 seam coverage):** `IClipboardStorage` fake delivered (`tests/FakeClipboardStorage.h`, in-memory mirror of the documented dedup/summary/pagination contract); `tst_listmodel` gained two fake-driven slots (`fakeSeamPaginationAndFiltering`, `fakeSeamDedupAndLiveUpdates`) so the list model runs against the interface alone, not the concrete `StorageManager`. Composition-root wiring re-measured at 366 lines — still below the 400–500 split trigger, no split. Full gate green (36/36 + `--smoke`; new slots ASan-clean).
 
-**Status:** `v0.2` · Last updated 2026-12-04.
+**Status:** `v0.2` · Last updated 2026-12-10.
 
 ## Shipped
 
@@ -33,6 +35,7 @@ Out of horizon (never-line): no semantic search, LAN-sync pairing, or browser co
 
 ## Delivery ledger (one line each; detail in `git log`)
 
+- 2026-12-10 — Backup restore rejects fallback-bundle manifests declaring settings over 8 MiB or JSON history over 100 MiB before file hashing; regression test confirms oversized metadata leaves current history untouched. Full gate green: build clean, ctest 36/36 (74.75 s), `--smoke` OK, database-handle audit PASS.
 - 2026-12-04 — P5-13 seam coverage: in-memory `IClipboardStorage` fake (`tests/FakeClipboardStorage.h`) + two fake-driven `tst_listmodel` slots (keyset pagination/filtering per sort mode, dedup contract incl. forward-only timestamps/pin preservation/payload-less blob guard, live splice/touch/remove/reset signals); composition-root wiring re-measured at 366 lines; gate green (36/36 + `--smoke`, touched test ASan-clean).
 - 2026-12-04 — Security follow-up: CSV export neutralizes formula-injection prefixes (`=`/`@`, `+`/`-` before a non-digit, tab) in the clipboard-derived columns with a leading space; numeric prefixes survive verbatim; full gate green (36/36 + `--smoke`); timeline keyboard/AT fixtures anchored at local noon so they no longer flake in the 00:00–01:00 window.
 - 2026-12-01 — P5-13 preflight: constructor/start wiring measures 366 lines (below the split trigger); tracker fakes are present, `IClipboardStorage` fake coverage remains open.
@@ -81,4 +84,4 @@ Out of horizon (never-line): no semantic search, LAN-sync pairing, or browser co
 - No bundled themes/icons — runtime-discovered, read-only.
 - No vacuum/DB work on the GUI thread; no hardcoded paths (`QStandardPaths` + `SettingsManager`).
 
-Last updated: 2026-12-04.
+Last updated: 2026-12-10.

@@ -177,8 +177,14 @@ bool parseManifest(const QByteArray &bytes, QJsonObject *manifest, QString *erro
         const QJsonObject metadata = it.value().toObject();
         const double size = metadata.value(QStringLiteral("size")).toDouble(-1.0);
         const QString digest = metadata.value(QStringLiteral("sha256")).toString();
+        const bool oversizedSettings = it.key() == QLatin1String("settings.json")
+            && size > double(kSettingsLimitBytes);
+        const bool oversizedHistory = payloadFormat == QLatin1String("egoboard-json")
+            && it.key() == QLatin1String("history.json")
+            && size > double(kMaxHistoryJsonBytes);
         if (!metadata.value(QStringLiteral("size")).isDouble() || size < 0.0
-            || size > double(kPayloadLimitBytes) || digest.size() != 64
+            || size > double(kPayloadLimitBytes) || oversizedSettings || oversizedHistory
+            || digest.size() != 64
             || !std::all_of(digest.cbegin(), digest.cend(), [](QChar c) {
                    return c.isDigit() || (c >= QLatin1Char('a') && c <= QLatin1Char('f'))
                        || (c >= QLatin1Char('A') && c <= QLatin1Char('F'));
