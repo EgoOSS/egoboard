@@ -307,7 +307,7 @@ void PreviewPane::refreshTransformMenu()
             for (const auto &sa : acts) {
                 if (disabled.contains(sa.id)) continue;
                 anyVisible = true;
-                QAction *a = menu->addAction(QStringLiteral("[JS] %1").arg(sa.label));
+                QAction *a = menu->addAction(tr("[JS] %1").arg(sa.label));
                 a->setToolTip(sa.filePath);
                 connect(a, &QAction::triggered, this, [this, id = sa.id]{ applyScript(id); });
             }

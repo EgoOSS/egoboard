@@ -214,7 +214,7 @@ void TrayController::refreshTooltipAndIcon()
             m_sni->setIconByPixmap(m_paused ? m_pausedIcon : m_appIcon);
         }
     } else if (m_fallbackIcon) {
-        m_fallbackIcon->setToolTip(QStringLiteral("Egoboard — %1\n%2").arg(header, body));
+        m_fallbackIcon->setToolTip(tr("Egoboard — %1\n%2").arg(header, body));
         if (m_paused != m_iconPaused) {
             m_iconPaused = m_paused;
             m_fallbackIcon->setIcon(m_paused ? m_pausedIcon : m_appIcon);

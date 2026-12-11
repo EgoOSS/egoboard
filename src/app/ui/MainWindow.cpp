@@ -1256,7 +1256,7 @@ void MainWindow::showContextMenu(const QPoint &pos)
         tMenu->addSeparator();
         if (m_ctx.scripts()) {
             for (const auto &sa : m_ctx.scripts()->actions()) {
-                QAction *a = tMenu->addAction(QStringLiteral("[JS] %1").arg(sa.label));
+                QAction *a = tMenu->addAction(tr("[JS] %1").arg(sa.label));
                 connect(a, &QAction::triggered, this, [this, sid = sa.id, entryId = index.data(ClipboardListModel::IdRole).toLongLong()]{
                     ClipboardRecord rec;
                     if (!m_ctx.storage()->fetchFull(entryId, &rec)) return;

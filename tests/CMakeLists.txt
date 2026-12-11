@@ -278,6 +278,15 @@ target_link_libraries(tst_dashboard PRIVATE egoboard::core Qt6::Widgets Qt6::Sql
 target_compile_options(tst_dashboard PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_dashboard COMMAND tst_dashboard)
 
+# P5-14 consistency sweeps: static source checks that run as ordinary ctest
+# entries, so the command that gates behaviour also gates the conventions
+# (DesignTokens, tr(), SQLCipher boundary, database-handle pairing).
+find_program(EGOBOARD_BASH NAMES bash REQUIRED)
+foreach(_egoboard_sweep IN ITEMS check-designtokens check-tr check-sqlcipher check-qsqldatabase)
+    add_test(NAME ${_egoboard_sweep}
+        COMMAND ${EGOBOARD_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/${_egoboard_sweep}.sh)
+endforeach()
+
 # Sanitizer suites run hermetic: QT_QPA_PLATFORM=offscreen pins them off the
 # ambient session (under a Wayland compositor the uninstrumented
 # libQt6WaylandClient adds LSAN leak noise and TSan bogus mutex reports that
