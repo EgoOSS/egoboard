@@ -157,6 +157,19 @@ int main(int argc, char *argv[])
         QStringLiteral("Run a synthetic scale benchmark and exit (optional entry count)."),
         QStringLiteral("entries"), QStringLiteral("50000"));
     parser.addOption(benchOption);
+    // P6-15: p50/p95 bench runs are compared against a recorded baseline and
+    // fail on a regression; the same options (re)record it.
+    QCommandLineOption benchBaselineOption(
+        QStringLiteral("bench-baseline"),
+        QStringLiteral("Compare the --bench run against this baseline file "
+                       "(default: bench/baseline-<entries>.json)."),
+        QStringLiteral("file"), QString());
+    parser.addOption(benchBaselineOption);
+    QCommandLineOption benchRecordOption(
+        QStringLiteral("bench-record-baseline"),
+        QStringLiteral("Record this --bench run as the regression baseline (to the "
+                       "--bench-baseline file, or the default path)."));
+    parser.addOption(benchRecordOption);
     QCommandLineOption crashReportOption(
         QStringLiteral("crash-report"),
         QStringLiteral("Write a local crash/support report and exit (optional target folder)."),
@@ -215,8 +228,11 @@ int main(int argc, char *argv[])
     ApplicationContext context(databasePath, !smoke && !bench);
     if (smoke)
         return context.smokeTest();
-    if (bench)
-        return context.benchmark(parser.value(benchOption).toInt());
+    if (bench) {
+        return context.benchmark(parser.value(benchOption).toInt(),
+                                 parser.value(benchBaselineOption),
+                                 parser.isSet(benchRecordOption));
+    }
 
     QObject::connect(&guard, &SingleInstanceGuard::showRequested, &context,
                      &ApplicationContext::showMainWindow);

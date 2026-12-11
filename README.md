@@ -32,6 +32,8 @@ Clipboard history manager for KDE Plasma. Keeps everything you copy, lets you se
 - [Usage](./docs/usage.md) — shortcuts, search syntax, privacy, backups/imports, dashboard, KRunner/D-Bus, platform notes, diagnostics.
 - [Build](./docs/build.md) — dependencies, optional integrations, build/test commands, AppImage.
 - [Release checklist](./docs/release-checklist.md) — X11/Wayland, optional-feature matrix, packaging.
+- [Contributing](./CONTRIBUTING.md) — fork and branch workflow, commit and pull request rules, code style, testing.
+- [Security](./SECURITY.md) — supported versions, private vulnerability reporting, response timelines, coordinated disclosure.
 
 ## License
 

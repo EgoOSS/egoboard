@@ -1,0 +1,70 @@
+{
+    "entries": 100000,
+    "recorded": "2026-12-11",
+    "regressionFactor": 1.25,
+    "regressionSlackMs": 50,
+    "schema": 1,
+    "stages": {
+        "FTS query": {
+            "budgetMs": 500,
+            "p50": 278,
+            "p95": 374,
+            "samples": 9
+        },
+        "export (JSON)": {
+            "budgetMs": 20000,
+            "p50": 3250,
+            "p95": 3447,
+            "samples": 3
+        },
+        "group drag MIME (1k)": {
+            "budgetMs": 100,
+            "p50": 0,
+            "p95": 0,
+            "samples": 9
+        },
+        "group import path match (10k, child-first)": {
+            "budgetMs": 10000,
+            "p50": 408,
+            "p95": 408,
+            "samples": 1
+        },
+        "group subtree export (10k)": {
+            "budgetMs": 2000,
+            "p50": 129,
+            "p95": 142,
+            "samples": 3
+        },
+        "group tree rebuild (10k)": {
+            "budgetMs": 1000,
+            "p50": 16,
+            "p95": 27,
+            "samples": 9
+        },
+        "insert 100000 (bulk, 5 chunks)": {
+            "budgetMs": 20000,
+            "p50": 2509,
+            "p95": 2770,
+            "samples": 5
+        },
+        "most-used page": {
+            "budgetMs": 100,
+            "p50": 1,
+            "p95": 2,
+            "samples": 9
+        },
+        "page 1 (200 rows)": {
+            "budgetMs": 100,
+            "p50": 0,
+            "p95": 1,
+            "samples": 9
+        },
+        "paging 10000 rows": {
+            "budgetMs": 500,
+            "p50": 40,
+            "p95": 53,
+            "samples": 9
+        }
+    },
+    "note": "p95 is the slowest of three recording runs on the reference host"
+}

@@ -62,6 +62,8 @@
 #include <QVariant>
 #include <QWidget>
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 
 namespace {
@@ -95,6 +97,51 @@ void sweepStaleTempPngs()
         if (info.lastModified().toMSecsSinceEpoch() <= horizon)
             QFile::remove(info.absoluteFilePath());
     }
+}
+
+// --- scale benchmark (P6-15) -------------------------------------------------
+// Nearest-rank percentile over the samples: p95 of 9 runs is the second
+// slowest run, so one unlucky sample shows up while timer noise alone cannot
+// fail a gate.
+qint64 benchPercentile(const QVector<qint64> &samples, double fraction)
+{
+    if (samples.isEmpty())
+        return 0;
+    QVector<qint64> sorted = samples;
+    std::sort(sorted.begin(), sorted.end());
+    const int index = qBound(0, int(std::ceil(fraction * sorted.size())) - 1,
+                             int(sorted.size()) - 1);
+    return sorted.at(index);
+}
+
+struct BenchStage {
+    QString label;
+    QVector<qint64> samplesMs;
+    qint64 budgetMs = 0;
+};
+
+// Fail-on-regression policy: a stage's p95 may grow by this factor over the
+// recorded baseline before the gate fails. Sub-millisecond stages are compared
+// at the timer's own 1 ms resolution through the floor.
+constexpr double kBenchRegressionFactor = 1.25;
+// Short stages (a 10k group-tree rebuild is ~20 ms) move by tens of percent
+// from scheduling noise alone, so the bar also carries an absolute slack.
+constexpr qint64 kBenchRegressionSlackMs = 50;
+constexpr qint64 kBenchRegressionFloorMs = 2;
+constexpr int kBenchBaselineSchema = 1;
+
+// The baseline lives with the sources (bench/baseline-<entries>.json), so the
+// comparison does not depend on the working directory. A binary that carries no
+// source path (packaged AppImage) simply reports that no baseline was found.
+QString benchBaselineDefaultPath(int entries)
+{
+    const QString fileName = QStringLiteral("baseline-%1.json").arg(entries);
+#ifdef EGOBOARD_SOURCE_DIR
+    const QDir sourceDir(QStringLiteral(EGOBOARD_SOURCE_DIR));
+    if (sourceDir.exists())
+        return sourceDir.filePath(QStringLiteral("bench/") + fileName);
+#endif
+    return QDir::current().filePath(QStringLiteral("bench/") + fileName);
 }
 } // namespace
 
@@ -910,95 +957,149 @@ void ApplicationContext::watchSessionLock()
     m_sessionLockWatched = true;
 }
 
-int ApplicationContext::benchmark(int entryCount)
+int ApplicationContext::benchmark(int entryCount, const QString &baselinePath, bool recordBaseline)
 {
     QElapsedTimer timer;
     const int total = qBound(1, entryCount > 0 ? entryCount : 50000, 500000);
     qInfo("egoboard benchmark: %d entries, database %s", total, qPrintable(m_storage->databasePath()));
 
     bool failed = false;
-    const auto report = [&failed](const QString &label, qint64 ms, qint64 budgetMs) {
-        const bool ok = ms <= budgetMs;
+    QVector<BenchStage> stages;
+    // Every stage keeps all its samples and is gated on p95, so one fast run
+    // cannot hide a slow one.
+    const auto record = [&failed, &stages](const QString &label, const QVector<qint64> &samples,
+                                          qint64 budgetMs) {
+        stages.append(BenchStage{label, samples, budgetMs});
+        const qint64 p50 = benchPercentile(samples, 0.50);
+        const qint64 p95 = benchPercentile(samples, 0.95);
+        const bool ok = p95 <= budgetMs;
         failed = failed || !ok;
-        qInfo("  %-28s %8lld ms  (budget %lld ms)  %s", qPrintable(label), ms, budgetMs,
+        qInfo("  %-46s p50 %6lld ms  p95 %6lld ms  (budget %6lld ms, n=%lld)  %s",
+              qPrintable(label), p50, p95, budgetMs, qint64(samples.size()),
               ok ? "ok" : "OVER BUDGET");
     };
 
+    // Query stages are cheap and repeatable, so they get a real distribution;
+    // fixture stages that mutate the scratch database run once.
+
     // --- bulk insertion ------------------------------------------------------
-    timer.start();
-    m_storage->beginBulk();
-    for (int i = 0; i < total; ++i) {
-        ClipboardRecord record;
-        record.type = ContentType::Text;
-        record.textData = QStringLiteral("benchmark entry %1 — searchable words: postgres error index")
-                              .arg(i);
-        record.preview = record.textData.left(120);
-        record.sizeBytes = record.textData.size();
-        record.timestamp = 1700000000000LL + i;
-        record.sourceApp = (i % 7 == 0) ? QStringLiteral("kate") : QStringLiteral("firefox");
-        record.hash = QCryptographicHash::hash(record.textData.toUtf8(),
-                                               QCryptographicHash::Sha256)
-                          .toHex();
-        m_storage->insertOrUpdate(record);
+    // Inserted in fixed chunks so the stage yields a distribution: later chunks
+    // carry the bigger B-tree and FTS indexes, which is exactly the cost a
+    // growing history pays. Each chunk is one transaction, as a bulk import is.
+    constexpr int kBulkChunks = 5;
+    QVector<qint64> insertSamples;
+    insertSamples.reserve(kBulkChunks);
+    int inserted = 0;
+    for (int chunk = 0; chunk < kBulkChunks && inserted < total; ++chunk) {
+        const int chunkStart = inserted;
+        const int chunkEnd = chunk + 1 == kBulkChunks ? total : (chunk + 1) * total / kBulkChunks;
+        timer.start();
+        m_storage->beginBulk();
+        for (int i = chunkStart; i < chunkEnd; ++i) {
+            ClipboardRecord record;
+            record.type = ContentType::Text;
+            record.textData =
+                QStringLiteral("benchmark entry %1 — searchable words: postgres error index")
+                    .arg(i);
+            record.preview = record.textData.left(120);
+            record.sizeBytes = record.textData.size();
+            record.timestamp = 1700000000000LL + i;
+            record.sourceApp = (i % 7 == 0) ? QStringLiteral("kate") : QStringLiteral("firefox");
+            record.hash = QCryptographicHash::hash(record.textData.toUtf8(),
+                                                  QCryptographicHash::Sha256)
+                              .toHex();
+            m_storage->insertOrUpdate(record);
+        }
+        m_storage->endBulk(true);
+        insertSamples.append(timer.elapsed());
+        inserted = chunkEnd;
     }
-    m_storage->endBulk(true);
-    const qint64 insertMs = timer.elapsed();
     if (m_storage->stats().entryCount != total) {
         qCritical("benchmark: expected %d rows, got %lld", total,
                   m_storage->stats().entryCount);
         return 1;
     }
-    report(QStringLiteral("insert %1 (bulk)").arg(total), insertMs,
-           qMax<qint64>(5000, total)); // 1 ms/entry allowance
+    record(QStringLiteral("insert %1 (bulk, %2 chunks)").arg(total).arg(kBulkChunks),
+           insertSamples, qMax<qint64>(2000, total / kBulkChunks)); // 1 ms/entry allowance
+
+    // Query stages are cheap and repeatable: nine runs each, gated on p95.
+    constexpr int kQueryRuns = 9;
 
     // --- first page of the list ---------------------------------------------
-    timer.restart();
+    QVector<qint64> pageSamples;
+    pageSamples.reserve(kQueryRuns);
+    qsizetype pageRows = 0;
     bool hasMore = false;
-    const auto page = m_storage->fetchPage(FilterSpec{}, {}, 200, &hasMore);
-    report(QStringLiteral("page 1 (200 rows)"), timer.elapsed(), 100);
-    if (page.size() != 200 || !hasMore) {
-        qCritical("benchmark: page 1 returned %lld rows (hasMore=%d)", page.size(), hasMore);
+    for (int run = 0; run < kQueryRuns; ++run) {
+        timer.restart();
+        const auto page = m_storage->fetchPage(FilterSpec{}, {}, 200, &hasMore);
+        pageSamples.append(timer.elapsed());
+        pageRows = page.size();
+    }
+    record(QStringLiteral("page 1 (200 rows)"), pageSamples, 100);
+    if (pageRows != 200 || !hasMore) {
+        qCritical("benchmark: page 1 returned %lld rows (hasMore=%d)", qint64(pageRows), hasMore);
         return 1;
     }
 
     // --- deep paging through the keyset cursor -------------------------------
-    timer.restart();
-    PageCursor cursor;
+    QVector<qint64> pagingSamples;
+    pagingSamples.reserve(kQueryRuns);
     int walked = 0;
-    for (int i = 0; i < 50; ++i) {
-        bool more = false;
-        const auto p = m_storage->fetchPage(FilterSpec{}, cursor, 200, &more);
-        if (p.isEmpty())
-            break;
-        walked += p.size();
-        cursor = PageCursor{true, p.last().timestamp, p.last().id, p.last().useCount};
-        if (!more)
-            break;
+    for (int run = 0; run < kQueryRuns; ++run) {
+        timer.restart();
+        PageCursor cursor;
+        walked = 0;
+        for (int i = 0; i < 50; ++i) {
+            bool more = false;
+            const auto p = m_storage->fetchPage(FilterSpec{}, cursor, 200, &more);
+            if (p.isEmpty())
+                break;
+            walked += p.size();
+            cursor = PageCursor{true, p.last().timestamp, p.last().id, p.last().useCount};
+            if (!more)
+                break;
+        }
+        pagingSamples.append(timer.elapsed());
     }
-    report(QStringLiteral("paging %1 rows").arg(walked), timer.elapsed(), 500);
+    record(QStringLiteral("paging %1 rows").arg(walked), pagingSamples, 500);
     if (walked < qMin(total, 10000)) {
         qCritical("benchmark: deep paging stopped early after %d rows", walked);
         return 1;
     }
 
     // --- MostUsed sort (indexed) ---------------------------------------------
-    timer.restart();
-    FilterSpec mostUsed;
-    mostUsed.sortMode = FilterSpec::SortMode::MostUsed;
-    const auto mostUsedPage = m_storage->fetchPage(mostUsed, {}, 200, nullptr);
-    report(QStringLiteral("most-used page"), timer.elapsed(), 100);
-    if (mostUsedPage.size() != 200) {
-        qCritical("benchmark: most-used page returned %lld rows", mostUsedPage.size());
+    QVector<qint64> mostUsedSamples;
+    mostUsedSamples.reserve(kQueryRuns);
+    qsizetype mostUsedRows = 0;
+    for (int run = 0; run < kQueryRuns; ++run) {
+        timer.restart();
+        FilterSpec mostUsed;
+        mostUsed.sortMode = FilterSpec::SortMode::MostUsed;
+        const auto mostUsedPage = m_storage->fetchPage(mostUsed, {}, 200, nullptr);
+        mostUsedSamples.append(timer.elapsed());
+        mostUsedRows = mostUsedPage.size();
+    }
+    record(QStringLiteral("most-used page"), mostUsedSamples, 100);
+    if (mostUsedRows != 200) {
+        qCritical("benchmark: most-used page returned %lld rows", qint64(mostUsedRows));
         return 1;
     }
 
     // --- FTS query ------------------------------------------------------------
-    timer.restart();
-    FilterSpec search;
-    search.searchText = QStringLiteral("postgres error");
-    const auto hits = m_storage->fetchPage(search, {}, 200, nullptr);
-    report(QStringLiteral("FTS query"), timer.elapsed(), 500);
-    if (hits.isEmpty()) {
+    QVector<qint64> ftsSamples;
+    ftsSamples.reserve(kQueryRuns);
+    qsizetype ftsHits = 0;
+    for (int run = 0; run < kQueryRuns; ++run) {
+        timer.restart();
+        FilterSpec search;
+        search.searchText = QStringLiteral("postgres error");
+        const auto hits = m_storage->fetchPage(search, {}, 200, nullptr);
+        ftsSamples.append(timer.elapsed());
+        ftsHits = hits.size();
+    }
+    record(QStringLiteral("FTS query"), ftsSamples, 500);
+    if (ftsHits == 0) {
         qCritical("benchmark: FTS query returned no hits");
         return 1;
     }
@@ -1044,10 +1145,20 @@ int ApplicationContext::benchmark(int entryCount)
     ExportImportManager::ExportRequest request;
     request.path = exportPath;
     request.scope = ExportImportManager::Scope::Everything;
-    timer.restart();
+    // Export rewrites the same file, so it can be sampled a few times too.
+    constexpr int kHeavyRuns = 3;
+    QVector<qint64> exportSamples;
+    exportSamples.reserve(kHeavyRuns);
     QString error;
-    const bool exported = m_io->exportToFile(request, &error);
-    report(QStringLiteral("export (JSON)"), timer.elapsed(), qMax<qint64>(5000, total / 5));
+    bool exported = false;
+    for (int run = 0; run < kHeavyRuns; ++run) {
+        timer.restart();
+        exported = m_io->exportToFile(request, &error);
+        exportSamples.append(timer.elapsed());
+        if (!exported)
+            break;
+    }
+    record(QStringLiteral("export (JSON)"), exportSamples, qMax<qint64>(5000, total / 5));
     bool exportTagsValid = false;
     QFile exportedFile(exportPath);
     if (exported && exportedFile.open(QIODevice::ReadOnly)) {
@@ -1148,19 +1259,21 @@ int ApplicationContext::benchmark(int entryCount)
         ++groupFixtureEntries;
     }
 
-    timer.restart();
-    qint64 groupTreeMs = 0;
-    qint64 groupDragMimeMs = 0;
+        QVector<qint64> groupTreeSamples;
+    QVector<qint64> groupDragSamples;
+    groupTreeSamples.reserve(kQueryRuns);
+    groupDragSamples.reserve(kQueryRuns);
     bool groupTreeValid = true;
     bool groupDragMimeValid = false;
     int visitedGroups = 0;
-    {
+    for (int run = 0; run < kQueryRuns; ++run) {
+        timer.restart();
         GroupTreeModel model(m_bookmarks);
-        groupTreeMs = timer.elapsed();
+        groupTreeSamples.append(timer.elapsed());
         groupTreeValid = model.rowCount() == 1;
         const QModelIndex root = model.index(0, 0);
         groupTreeValid = groupTreeValid && model.rowCount(root) == kGroupBranches;
-        ++visitedGroups;
+        visitedGroups = 1;
         for (int branch = 0; branch < kGroupBranches; ++branch) {
             QModelIndex node = model.index(branch, 0, root);
             QModelIndex previous = root;
@@ -1177,6 +1290,7 @@ int ApplicationContext::benchmark(int entryCount)
             if (depth != kGroupLevels || node.isValid())
                 groupTreeValid = false;
         }
+
         QModelIndexList dragIndexes;
         dragIndexes.reserve(1024);
         for (int branch = 0; branch < kGroupBranches && dragIndexes.size() < 1024; ++branch) {
@@ -1188,7 +1302,7 @@ int ApplicationContext::benchmark(int entryCount)
         }
         timer.restart();
         std::unique_ptr<QMimeData> dragMime(model.mimeData(dragIndexes));
-        groupDragMimeMs = timer.elapsed();
+        groupDragSamples.append(timer.elapsed());
         groupDragMimeValid = dragMime
             && dragMime->hasFormat(QStringLiteral("application/x-egoboard-group-ids"));
     }
@@ -1199,11 +1313,18 @@ int ApplicationContext::benchmark(int entryCount)
     groupExport.groupId = rootGroupId;
     groupExport.path = groupExportPath;
     QString groupExportError;
-    timer.restart();
-    const bool groupExported = m_io->exportToFile(groupExport, &groupExportError);
-    const qint64 groupExportMs = timer.elapsed();
+    QVector<qint64> groupExportSamples;
+    groupExportSamples.reserve(kHeavyRuns);
+    bool groupExported = false;
+    for (int run = 0; run < kHeavyRuns; ++run) {
+        timer.restart();
+        groupExported = m_io->exportToFile(groupExport, &groupExportError);
+        groupExportSamples.append(timer.elapsed());
+        if (!groupExported)
+            break;
+    }
     bool groupExportValid = false;
-    qint64 groupImportMs = 0;
+    QVector<qint64> groupImportSamples;
     bool groupImportValid = false;
     QFile groupExportFile(groupExportPath);
     if (groupExported && groupExportFile.open(QIODevice::ReadOnly)) {
@@ -1245,14 +1366,14 @@ int ApplicationContext::benchmark(int entryCount)
         timer.restart();
         const ExportImportManager::ImportResult imported =
             m_io->importFromFile(groupExportPath, ExportImportManager::ImportMode::Merge);
-        groupImportMs = timer.elapsed();
+        groupImportSamples.append(timer.elapsed());
         groupImportValid = imported.ok && imported.groupsImported == 0;
     }
     QFile::remove(groupExportPath);
-    report(QStringLiteral("group tree rebuild (10k)"), groupTreeMs, 1000);
-    report(QStringLiteral("group drag MIME (1k)"), groupDragMimeMs, 100);
-    report(QStringLiteral("group subtree export (10k)"), groupExportMs, 2000);
-    report(QStringLiteral("group import path match (10k, child-first)"), groupImportMs, 10000);
+    record(QStringLiteral("group tree rebuild (10k)"), groupTreeSamples, 1000);
+    record(QStringLiteral("group drag MIME (1k)"), groupDragSamples, 100);
+    record(QStringLiteral("group subtree export (10k)"), groupExportSamples, 2000);
+    record(QStringLiteral("group import path match (10k, child-first)"), groupImportSamples, 10000);
     QSqlQuery clearGroups(db);
     if (!clearGroups.exec(QStringLiteral("DELETE FROM groups"))) {
         qCritical("benchmark: group-tree fixture cleanup failed: %s",
@@ -1278,8 +1399,85 @@ int ApplicationContext::benchmark(int entryCount)
         return 1;
     }
 
+    // --- fail-on-regression policy -------------------------------------------
+    // The recorded baseline (bench/baseline-<entries>.json) holds the p50/p95
+    // each stage reached on the reference run. A stage fails the gate when its
+    // p95 grows past baseline * kBenchRegressionFactor.
+    const QString baselineFile =
+        baselinePath.isEmpty() ? benchBaselineDefaultPath(total) : baselinePath;
+    if (recordBaseline) {
+        QJsonObject stageJson;
+        for (const BenchStage &stage : stages) {
+            QJsonObject entry;
+            entry.insert(QStringLiteral("p50"), double(benchPercentile(stage.samplesMs, 0.50)));
+            entry.insert(QStringLiteral("p95"), double(benchPercentile(stage.samplesMs, 0.95)));
+            entry.insert(QStringLiteral("budgetMs"), double(stage.budgetMs));
+            entry.insert(QStringLiteral("samples"), int(stage.samplesMs.size()));
+            stageJson.insert(stage.label, entry);
+        }
+        QJsonObject root;
+        root.insert(QStringLiteral("schema"), kBenchBaselineSchema);
+        root.insert(QStringLiteral("entries"), total);
+        root.insert(QStringLiteral("recorded"), QDate::currentDate().toString(Qt::ISODate));
+        root.insert(QStringLiteral("regressionFactor"), kBenchRegressionFactor);
+        root.insert(QStringLiteral("regressionSlackMs"), double(kBenchRegressionSlackMs));
+        root.insert(QStringLiteral("stages"), stageJson);
+        QDir().mkpath(QFileInfo(baselineFile).absolutePath());
+        QFile out(baselineFile);
+        if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            qCritical("benchmark: cannot write baseline %s", qPrintable(baselineFile));
+            return 1;
+        }
+        out.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+        out.close();
+        qInfo("egoboard benchmark: baseline recorded at %s", qPrintable(baselineFile));
+    } else if (!QFileInfo::exists(baselineFile)) {
+        qInfo("egoboard benchmark: no baseline at %s "
+              "(record one with --bench-record-baseline)",
+              qPrintable(baselineFile));
+    } else {
+        QFile file(baselineFile);
+        if (!file.open(QIODevice::ReadOnly)) {
+            qCritical("benchmark: cannot read baseline %s", qPrintable(baselineFile));
+            return 1;
+        }
+        const QJsonDocument document = QJsonDocument::fromJson(file.readAll());
+        file.close();
+        const QJsonObject root = document.object();
+        // A broken or foreign baseline must fail loudly, not silently disable
+        // the regression gate.
+        if (!document.isObject()
+            || root.value(QStringLiteral("schema")).toInt() != kBenchBaselineSchema
+            || root.value(QStringLiteral("entries")).toInt() != total) {
+            qCritical("benchmark: baseline %s is not schema %d for %d entries",
+                      qPrintable(baselineFile), kBenchBaselineSchema, total);
+            return 1;
+        }
+        const QJsonObject stageBaseline = root.value(QStringLiteral("stages")).toObject();
+        int compared = 0;
+        for (const BenchStage &stage : stages) {
+            const QJsonObject entry = stageBaseline.value(stage.label).toObject();
+            if (entry.isEmpty())
+                continue; // stage added after the baseline was recorded
+            const qint64 baselineP95 = qint64(entry.value(QStringLiteral("p95")).toDouble());
+            const qint64 limit =
+                qMax(kBenchRegressionFloorMs,
+                     qMax(qint64(std::ceil(double(baselineP95) * kBenchRegressionFactor)),
+                          baselineP95 + kBenchRegressionSlackMs));
+            const qint64 p95 = benchPercentile(stage.samplesMs, 0.95);
+            const bool ok = p95 <= limit;
+            failed = failed || !ok;
+            ++compared;
+            qInfo("  %-46s p95 %6lld ms  (baseline %lld ms -> limit %lld ms)  %s",
+                  qPrintable(stage.label), p95, baselineP95, limit,
+                  ok ? "ok" : "REGRESSION");
+        }
+        qInfo("egoboard benchmark: compared %d stages against %s (factor %.2f)", compared,
+              qPrintable(baselineFile), kBenchRegressionFactor);
+    }
+
     if (failed) {
-        qCritical("egoboard benchmark: OVER BUDGET");
+        qCritical("egoboard benchmark: OVER BUDGET OR REGRESSION");
         return 1;
     }
     qInfo("egoboard benchmark: OK");

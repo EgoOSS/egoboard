@@ -11,7 +11,7 @@ cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ctest --test-dir build --output-on-failure
 QT_QPA_PLATFORM=offscreen ./build/egoboard --smoke
-QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=100000  # budgets must hold
+QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=100000  # budgets + baseline p95 must hold
 ```
 
 ## 2. Plasma X11 session

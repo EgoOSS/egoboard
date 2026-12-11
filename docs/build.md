@@ -143,9 +143,20 @@ suite outside containers or sandboxes that block local sockets.
 
 `--smoke` checks storage, groups, search, export/import, transforms, snippets,
 and platform probes, then exits. `--bench[=N]` (default 50,000 entries) loads a
-scratch database and reports insertion, page, keyset paging, MostUsed sort, FTS,
-and JSON export timings against budgets. The benchmark removes and recreates
-`/tmp/egoboard-bench` and `/tmp/egoboard-bench-export.json`.
+scratch database and reports p50/p95 insertion, page, keyset paging, MostUsed
+sort, FTS and JSON export timings against budgets. The benchmark removes and
+recreates `/tmp/egoboard-bench` and `/tmp/egoboard-bench-export.json`.
+
+Each stage keeps its samples and is gated on p95. When a recorded baseline
+exists (`bench/baseline-<N>.json` in the source tree) the run also fails if a
+stage's p95 grows by more than 25% over that baseline plus 50 ms of slack; a
+stage under 2 ms is compared at the 1 ms timer resolution. Re-record the
+baseline after a planned change:
+
+```bash
+QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=100000 --bench-record-baseline
+QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=100000 --bench-baseline=bench/baseline-100000.json
+```
 
 `-DEGOBOARD_USE_SQLCIPHER=OFF` disables SQLCipher even when its dependencies
 are installed. To disable ZIP backups, use `-DEGOBOARD_ENABLE_ZIP_BACKUPS=OFF`.

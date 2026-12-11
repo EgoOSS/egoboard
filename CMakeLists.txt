@@ -347,7 +347,9 @@ target_link_libraries(egoboard PRIVATE
 
 target_compile_definitions(egoboard PRIVATE
     EGOBOARD_VERSION="${EGOBOARD_VERSION}"
-    EGOBOARD_GIT_COMMIT="${EGOBOARD_GIT_COMMIT}")
+    EGOBOARD_GIT_COMMIT="${EGOBOARD_GIT_COMMIT}"
+    # --bench finds its recorded regression baseline next to the sources.
+    EGOBOARD_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 
 if(EGOBOARD_HAVE_LAYERSHELLQT)
     target_link_libraries(egoboard PRIVATE LayerShellQt::Interface)
