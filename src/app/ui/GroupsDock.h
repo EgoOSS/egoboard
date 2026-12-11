@@ -2,10 +2,13 @@
 
 #include "BookmarkManager.h"
 
+#include <QPointer>
 #include <QDockWidget>
 
 class IClipboardStorage;
 class GroupTreeModel;
+class QAction;
+class QPushButton;
 class QTreeView;
 
 // Left dock: the favorites group tree. Supports create/rename/delete/recolor/
@@ -38,10 +41,16 @@ private:
     void deleteSelected();
     void onSelectionChanged();
     void updateEmptyState(); // U13 empty state
+    void updateActionStates(); // edit/delete only act on a selected group
+    void fitOverlayWidth(); // drawer width follows the host window
 
     BookmarkManager *m_bookmarks = nullptr;
     GroupTreeModel *m_model = nullptr;
     QTreeView *m_tree = nullptr;
     QWidget *m_emptyState = nullptr; // U13 empty state overlay
+    QPushButton *m_showAllButton = nullptr;
+    QAction *m_editAction = nullptr;
+    QAction *m_deleteAction = nullptr;
+    QPointer<QWidget> m_host; // the window the drawer sizes itself against
     bool m_overlayMode = false; // U10: floating drawer under Medium/Narrow
 };

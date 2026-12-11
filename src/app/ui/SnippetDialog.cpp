@@ -16,6 +16,7 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QSplitter>
 #include <QVBoxLayout>
 
@@ -28,11 +29,13 @@ SnippetDialog::SnippetDialog(SnippetManager *manager, const QString &clipboardTe
 {
     setWindowTitle(tr("Snippets"));
     resize(780, 480);
-    setMinimumSize(560, 360); // narrow windows stack instead of clipping (R1)
+    setMinimumSize(480, 360); // narrow windows stack instead of clipping (R1)
     auto *layout = new QVBoxLayout(this);
 
-    auto *splitter = new QSplitter(Qt::Horizontal, this);
-    splitter->setMinimumWidth(DesignTokens::BreakpointNarrow - 220);
+    m_splitter = new QSplitter(Qt::Horizontal, this);
+    // Children stay whole: a pane collapsed to zero width has no way back.
+    m_splitter->setChildrenCollapsible(false);
+    auto *splitter = m_splitter;
     m_list = new QListWidget(splitter);
     m_list->setMinimumWidth(160);
     UiHelpers::styleItemList(m_list);
@@ -115,6 +118,34 @@ SnippetDialog::SnippetDialog(SnippetManager *manager, const QString &clipboardTe
 
     reload();
     if (m_list->count() > 0) m_list->setCurrentRow(0);
+    applyLayoutForWidth(width());
+}
+
+void SnippetDialog::resizeEvent(QResizeEvent *event)
+{
+    QDialog::resizeEvent(event);
+    applyLayoutForWidth(event->size().width());
+}
+
+void SnippetDialog::applyLayoutForWidth(int width)
+{
+    if (!m_splitter || !m_list)
+        return;
+    const bool stacked = DesignTokens::snippetStackedLayoutForWidth(width);
+    if (stacked == m_stacked)
+        return;
+    m_stacked = stacked;
+    m_splitter->setOrientation(stacked ? Qt::Vertical : Qt::Horizontal);
+    // Stacked: the list becomes a short index above the form and the dialog
+    // grows in height, because the form's minimums cannot fit into 480 px.
+    m_list->setMinimumWidth(stacked ? 0 : 160);
+    m_list->setMaximumHeight(stacked ? 120 : QWIDGETSIZE_MAX);
+    if (m_template)
+        m_template->setMinimumHeight(stacked ? 70 : 100);
+    if (m_preview)
+        m_preview->setMinimumHeight(stacked ? 70 : 100);
+    setMinimumSize(stacked ? 420 : 480, stacked ? 600 : 360);
+    m_splitter->setSizes(stacked ? QList<int>{120, 420} : QList<int>{200, 560});
 }
 
 void SnippetDialog::reload()

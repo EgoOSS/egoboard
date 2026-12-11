@@ -102,6 +102,13 @@ inline bool settingsNarrowLayoutForWidth(int width)
 {
     return width < SettingsSidebarCollapseWidth;
 }
+
+// Snippet editor (G6): under this width the list/editor splitter stacks
+// vertically, so neither pane is squeezed to an unusable width.
+inline bool snippetStackedLayoutForWidth(int width)
+{
+    return width < BreakpointNarrow;
+}
 enum class ShellMode { Narrow, Medium, Wide };
 
 inline ShellMode shellModeForWidth(int width)
@@ -131,6 +138,22 @@ inline constexpr int SkeletonAlpha = 60;
 
 // Preview drawer fraction of the window width (U1, Medium mode).
 inline constexpr qreal DrawerWidthFraction = 0.45;
+
+// Groups overlay drawer (U10): the floating dock off Wide. It keeps the same
+// width fraction as the preview drawer but is clamped so the tree stays
+// readable on a phone-width window and never covers the whole list.
+inline constexpr int GroupDrawerMinWidth = 240;
+inline constexpr int GroupDrawerMaxWidth = 420;
+inline constexpr int GroupDrawerGutter = 24; // list strip left visible
+
+inline int groupDrawerWidth(int parentWidth)
+{
+    if (parentWidth <= 0)
+        return GroupDrawerMinWidth;
+    const int ceiling = qMin(GroupDrawerMaxWidth, parentWidth - GroupDrawerGutter);
+    return qBound(GroupDrawerMinWidth, int(parentWidth * DrawerWidthFraction),
+                  qMax(GroupDrawerMinWidth, ceiling));
+}
 
 // Geometry of one history row: shared by the delegate that paints it, the
 // settings preview that imitates it and the tests that pin it.
@@ -189,6 +212,21 @@ inline QColor skeletonBase(const QPalette &palette)
     QColor color = palette.color(QPalette::Base);
     color.setAlpha(SkeletonAlpha);
     return color;
+}
+
+// Group row count pill (U10): the hover wash keeps the fill quiet on every
+// scheme, and the number uses the full text role — HighlightedText when the
+// row is selected — so it never drops below the text contrast floor.
+inline QColor groupCountFill(const QPalette &palette)
+{
+    QColor color = palette.color(QPalette::Highlight);
+    color.setAlpha(HoverAlpha);
+    return color;
+}
+
+inline QColor groupCountTextColor(const QPalette &palette, bool selected)
+{
+    return palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
 }
 
 // Toast surface: Window color with the card elevation; text uses normal roles.

@@ -4,6 +4,7 @@
 #include "GroupTreeModel.h"
 #include "UiHelpers.h"
 
+#include <QAction>
 #include <QApplication>
 #include <QColorDialog>
 #include <QComboBox>
@@ -21,6 +22,8 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
+#include <QStyle>
+#include <QStyledItemDelegate>
 #include <QToolBar>
 #include <QTreeView>
 #include <QVBoxLayout>
@@ -109,6 +112,62 @@ private:
     int m_dropCount = 0; // entries carried by the current drag (0 = none/group)
 };
 
+// Group rows carry the entry count as a right-aligned pill. The model's
+// DisplayRole keeps "Name (count)" for screen readers and tests, but the tree
+// paints the two parts apart so a long name elides instead of pushing the
+// count out of a narrow drawer.
+class GroupCountDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option,
+               const QModelIndex &index) const override
+    {
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
+        opt.text.clear(); // painted below, name and count apart
+        QStyle *style = opt.widget ? opt.widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, opt.widget);
+
+        const QRect textRect =
+            style->subElementRect(QStyle::SE_ItemViewItemText, &opt, opt.widget);
+        if (!textRect.isValid() || textRect.width() <= 0)
+            return;
+
+        const QString countText =
+            QString::number(index.data(GroupTreeModel::EntryCountRole).toInt());
+        const QFontMetrics metrics(opt.font);
+        const int pillWidth =
+            qMin(textRect.width(), metrics.horizontalAdvance(countText) + 2 * DesignTokens::SpaceS);
+        const int pillHeight = qMin(metrics.height(), textRect.height());
+        const QRect pill(textRect.right() - pillWidth + 1,
+                         textRect.center().y() - pillHeight / 2 + 1, pillWidth, pillHeight);
+
+        const bool selected = opt.state & QStyle::State_Selected;
+        const bool enabled = opt.state & QStyle::State_Enabled;
+
+        QRect nameRect = textRect;
+        nameRect.setRight(pill.left() - DesignTokens::SpaceS);
+
+        painter->save();
+        painter->setFont(opt.font);
+        painter->setPen(DesignTokens::previewTextColor(opt.palette, selected, enabled));
+        painter->drawText(
+            nameRect, Qt::AlignLeft | Qt::AlignVCenter,
+            metrics.elidedText(index.data(GroupTreeModel::NameRole).toString(), Qt::ElideRight,
+                               nameRect.width()));
+        if (selected)
+            painter->setBrush(Qt::NoBrush);
+        else
+            painter->setBrush(DesignTokens::groupCountFill(opt.palette));
+        painter->setPen(Qt::NoPen);
+        painter->drawRoundedRect(pill, DesignTokens::RadiusL, DesignTokens::RadiusL);
+        painter->setPen(DesignTokens::groupCountTextColor(opt.palette, selected));
+        painter->drawText(pill, Qt::AlignCenter, countText);
+        painter->restore();
+    }
+};
+
 class GroupDialog : public QDialog {
 public:
     GroupDialog(QWidget *parent, const QString &title, const QString &name, const QColor &color,
@@ -191,6 +250,7 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
                        IClipboardStorage *storage)
     : QDockWidget(tr("Favorites & Groups"), parent)
     , m_bookmarks(bookmarks)
+    , m_host(parent)
 {
     setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
     setFeatures(DockWidgetMovable | DockWidgetClosable);
@@ -207,12 +267,13 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
     QAction *newAction = toolbar->addAction(QIcon::fromTheme(QStringLiteral("list-add")),
                                             tr("New group"));
     connect(newAction, &QAction::triggered, this, &GroupsDock::newGroup);
-    QAction *editAction = toolbar->addAction(QIcon::fromTheme(QStringLiteral("configure")),
-                                             tr("Edit"));
-    connect(editAction, &QAction::triggered, this, &GroupsDock::editSelected);
-    QAction *deleteAction = toolbar->addAction(QIcon::fromTheme(QStringLiteral("list-remove")),
-                                               tr("Delete"));
-    connect(deleteAction, &QAction::triggered, this, &GroupsDock::deleteSelected);
+    m_editAction = toolbar->addAction(QIcon::fromTheme(QStringLiteral("configure")), tr("Edit"));
+    m_editAction->setObjectName(QStringLiteral("editGroupAction"));
+    connect(m_editAction, &QAction::triggered, this, &GroupsDock::editSelected);
+    m_deleteAction = toolbar->addAction(QIcon::fromTheme(QStringLiteral("list-remove")),
+                                        tr("Delete"));
+    m_deleteAction->setObjectName(QStringLiteral("deleteGroupAction"));
+    connect(m_deleteAction, &QAction::triggered, this, &GroupsDock::deleteSelected);
     layout->addWidget(toolbar);
 
     m_model = new GroupTreeModel(bookmarks, this, storage);
@@ -220,6 +281,7 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
 
     m_tree = new DropTargetTreeView(container);
     m_tree->setModel(m_model);
+    m_tree->setItemDelegate(new GroupCountDelegate(m_tree));
     m_tree->setHeaderHidden(true);
     m_tree->setDragDropMode(QAbstractItemView::DragDrop);
     m_tree->setDragEnabled(true);
@@ -233,17 +295,20 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
     connect(m_model, &QAbstractItemModel::modelReset, this, [this] { updateEmptyState(); });
     layout->addWidget(m_tree, 1);
 
-    // U13 empty state overlay for the group tree, with a New-group action.
+    // U13 empty state overlay for the group tree: one short line and one
+    // action, so it still fits the floating drawer on a narrow window.
     m_emptyState = UiHelpers::makeEmptyState(
-        QStringLiteral("folder"), tr("No groups yet"), tr("Create a group to organize your entries."),
-        m_tree->viewport(), tr("New group"), [this] { newGroup(); });
+        QStringLiteral("folder"), tr("No groups yet"),
+        tr("Create a group, then drag entries onto it."), m_tree->viewport(), tr("New group"),
+        [this] { newGroup(); });
     m_emptyState->setAttribute(Qt::WA_TransparentForMouseEvents, true);
     m_emptyState->hide();
     m_tree->viewport()->installEventFilter(this);
 
-    auto *showAll = new QPushButton(tr("Show all entries"), container);
-    connect(showAll, &QPushButton::clicked, this, [this] { emit groupSelected(0); });
-    layout->addWidget(showAll);
+    m_showAllButton = new QPushButton(tr("Show all entries"), container);
+    m_showAllButton->setObjectName(QStringLiteral("showAllEntriesButton"));
+    connect(m_showAllButton, &QPushButton::clicked, this, [this] { emit groupSelected(0); });
+    layout->addWidget(m_showAllButton);
 
     setWidget(container);
     updateEmptyState(); // fresh installs start with no groups: show the state now,
@@ -315,7 +380,20 @@ void GroupsDock::onSelectionChanged()
 {
     const QModelIndex current = m_tree->currentIndex();
     const auto group = m_model->groupForIndex(current);
+    updateActionStates();
     emit groupSelected(group.has_value() ? group->id : qint64(0));
+}
+
+void GroupsDock::updateActionStates()
+{
+    // No group under the cursor means Edit and Delete have nothing to act on;
+    // disabling them (instead of silently doing nothing) shows that state.
+    const bool hasGroup = m_model && m_tree
+        && m_model->groupForIndex(m_tree->currentIndex()).has_value();
+    if (m_editAction)
+        m_editAction->setEnabled(hasGroup);
+    if (m_deleteAction)
+        m_deleteAction->setEnabled(hasGroup);
 }
 
 void GroupsDock::focusTree()
@@ -329,16 +407,27 @@ void GroupsDock::setOverlayMode(bool overlay)
     if (overlay == m_overlayMode)
         return;
     m_overlayMode = overlay;
+    // The host is captured before setFloating: a floating dock is reparented
+    // to its own window, so parentWidget() no longer names the main window.
+    QWidget *host = m_host.data();
     setFloating(overlay);
+    if (host) {
+        overlay ? host->installEventFilter(this) : host->removeEventFilter(this);
+    }
     if (overlay) {
-        // Drawer width follows the window like the preview drawer does.
-        const int parentWidth = parentWidget() ? parentWidget()->width() : 0;
-        resize(qBound(240, int(parentWidth * DesignTokens::DrawerWidthFraction), 420),
-               height());
+        fitOverlayWidth();
         setAccessibleDescription(tr("Groups overlay drawer"));
     } else {
         setAccessibleDescription(tr("Groups dock"));
     }
+}
+
+void GroupsDock::fitOverlayWidth()
+{
+    const int hostWidth = m_host ? m_host->width() : 0;
+    const int target = DesignTokens::groupDrawerWidth(hostWidth);
+    if (width() != target)
+        resize(target, height());
 }
 
 void GroupsDock::updateEmptyState()
@@ -348,11 +437,18 @@ void GroupsDock::updateEmptyState()
     const bool empty = m_model->rowCount() == 0;
     m_emptyState->setGeometry(m_tree->viewport()->rect());
     m_emptyState->setVisible(empty);
+    // Nothing to reset while no group can hold a filter.
+    if (m_showAllButton)
+        m_showAllButton->setVisible(!empty);
+    updateActionStates();
 }
 
 bool GroupsDock::eventFilter(QObject *watched, QEvent *event)
 {
     if (m_emptyState && watched == m_tree->viewport() && event->type() == QEvent::Resize)
         m_emptyState->setGeometry(m_tree->viewport()->rect());
+    // Floating drawer: the width follows the host window as it narrows/widens.
+    if (m_overlayMode && watched == m_host.data() && event->type() == QEvent::Resize)
+        fitOverlayWidth();
     return QDockWidget::eventFilter(watched, event);
 }

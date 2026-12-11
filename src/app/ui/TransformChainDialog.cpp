@@ -94,10 +94,10 @@ TransformChainDialog::TransformChainDialog(const QString &inputText, ScriptActio
     // Scripts
     if (m_scripts) {
         for (const auto &a : m_scripts->actions()) {
-            auto *it = new QListWidgetItem(QStringLiteral("[JS] %1").arg(a.label), m_available);
+            auto *it = new QListWidgetItem(tr("[JS] %1").arg(a.label), m_available);
             it->setData(Qt::UserRole, a.id);
             it->setData(Qt::UserRole + 1, QStringLiteral("script"));
-            it->setToolTip(a.filePath + (a.matchPattern.isEmpty() ? QString() : QStringLiteral(" — match: ") + a.matchPattern));
+            it->setToolTip(a.filePath + (a.matchPattern.isEmpty() ? QString() : tr(" — match: ") + a.matchPattern));
         }
         if (m_scripts->actions().isEmpty()) {
             auto *it = new QListWidgetItem(tr("(no JS actions — add .js files to ~/.local/share/egoboard/actions/)"), m_available);

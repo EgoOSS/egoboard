@@ -23,6 +23,7 @@ void TestCheatsheet::defaultSectionsCoverEveryArea()
     bool hasMetaV = false;
     bool hasCtrlK = false;
     bool hasQuestion = false;
+    bool hasDelete = false;
     for (const auto &section : sections) {
         QVERIFY(!section.title.isEmpty());
         QVERIFY(!section.rows.isEmpty());
@@ -32,12 +33,14 @@ void TestCheatsheet::defaultSectionsCoverEveryArea()
             hasMetaV = hasMetaV || keys == QStringLiteral("Meta+V");
             hasCtrlK = hasCtrlK || keys == QStringLiteral("Ctrl+K");
             hasQuestion = hasQuestion || keys == QStringLiteral("?");
+            hasDelete = hasDelete || keys == QStringLiteral("Delete");
             ++totalRows;
         }
     }
     QVERIFY(hasMetaV);
     QVERIFY(hasCtrlK);
     QVERIFY(hasQuestion);
+    QVERIFY(hasDelete);
     QVERIFY(totalRows >= 20);
 }
 

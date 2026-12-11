@@ -49,8 +49,12 @@ public:
     void start();
     int smokeTest();
     // Synthetic scale check (--bench): bulk-loads entries into a scratch
-    // database and reports page/FTS/insert/export timings against budgets.
-    int benchmark(int entryCount);
+    // database and reports p50/p95 page/FTS/insert/export timings against
+    // budgets. With a baseline it also fails on a p95 regression;
+    // `recordBaseline` writes this run's numbers to `baselinePath` (an empty
+    // path means bench/baseline-<entries>.json next to the sources).
+    int benchmark(int entryCount, const QString &baselinePath = QString(),
+                  bool recordBaseline = false);
 
     SettingsManager *settings() const { return m_settings; }
     StorageManager *storage() const { return m_storage; }

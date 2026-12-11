@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(egoboard
-    VERSION 0.2.0
+    VERSION 0.2.1
     DESCRIPTION "KDE Plasma clipboard history manager"
     LANGUAGES CXX C)
 
@@ -48,7 +48,7 @@ endif()
 
 # Human-facing release label. CMake's project VERSION remains numeric for
 # package tooling; the app and generated artifacts use this full label.
-set(EGOBOARD_VERSION "0.2")
+set(EGOBOARD_VERSION "0.2.1")
 
 # Embed the commit that produced this binary. Watch the active Git ref as a
 # configure dependency so a new commit refreshes the value on the next build.
@@ -347,7 +347,9 @@ target_link_libraries(egoboard PRIVATE
 
 target_compile_definitions(egoboard PRIVATE
     EGOBOARD_VERSION="${EGOBOARD_VERSION}"
-    EGOBOARD_GIT_COMMIT="${EGOBOARD_GIT_COMMIT}")
+    EGOBOARD_GIT_COMMIT="${EGOBOARD_GIT_COMMIT}"
+    # --bench finds its recorded regression baseline next to the sources.
+    EGOBOARD_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 
 if(EGOBOARD_HAVE_LAYERSHELLQT)
     target_link_libraries(egoboard PRIVATE LayerShellQt::Interface)

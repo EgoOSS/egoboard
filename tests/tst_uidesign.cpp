@@ -16,6 +16,7 @@
 #include "DesignTokens.h"
 #include "EntryDelegate.h"
 #include "FirstRunTour.h"
+#include "GroupTreeModel.h"
 #include "GroupsDock.h"
 #include "SafeHtmlView.h"
 #include "SettingsStructure.h"
@@ -26,6 +27,7 @@
 #include <KColorScheme>
 #include <KSharedConfig>
 
+#include <QAction>
 #include <QApplication>
 #include <QAccessible>
 #include <QBuffer>
@@ -49,6 +51,7 @@
 #include <QStackedWidget>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QTreeView>
 #include <QVBoxLayout>
 #include <QVector>
 #include <QWidget>
@@ -110,6 +113,7 @@ private slots:
     void rowHeightStaysOnTheDelegateFormula();
     void timelineGeometryFitsAndHitTests();
     void shellModesFollowTheBreakpoints();
+    void snippetEditorStacksUnderNarrowWidth();
     void densityFloorsKeepTouchTargets();
     void timelineHeightFollowsTheFont();
     void popupElevationAndShadowAreShared();
@@ -368,6 +372,16 @@ void TestUiDesign::rowHeightStaysOnTheDelegateFormula()
     QVERIFY(row.dotAdvance() > row.dotDiameter);
     // The text block starts after the icon.
     QCOMPARE(row.contentLeft(0), row.margin + row.iconSize + row.margin);
+}
+
+void TestUiDesign::snippetEditorStacksUnderNarrowWidth()
+{
+    // G6: the snippet editor's list/editor splitter stacks below the shell
+    // breakpoint and stays side by side above it.
+    QVERIFY(DesignTokens::snippetStackedLayoutForWidth(DesignTokens::BreakpointNarrow - 1));
+    QVERIFY(DesignTokens::snippetStackedLayoutForWidth(480));
+    QVERIFY(!DesignTokens::snippetStackedLayoutForWidth(DesignTokens::BreakpointNarrow));
+    QVERIFY(!DesignTokens::snippetStackedLayoutForWidth(900));
 }
 
 void TestUiDesign::timelineGeometryFitsAndHitTests()
@@ -748,9 +762,35 @@ void TestUiDesign::groupsEmptyStateOffersNewGroup()
     }
     QVERIFY2(action != nullptr, "group-empty state has no New group action");
     QVERIFY(action->isVisible());
+    // Empty pencil: no filter to reset, and Edit/Delete have no target yet.
+    auto *showAll = dock.findChild<QPushButton *>(QStringLiteral("showAllEntriesButton"));
+    QVERIFY(showAll);
+    QVERIFY(!showAll->isVisible());
+    auto *edit = dock.findChild<QAction *>(QStringLiteral("editGroupAction"));
+    auto *remove = dock.findChild<QAction *>(QStringLiteral("deleteGroupAction"));
+    QVERIFY(edit && !edit->isEnabled());
+    QVERIFY(remove && !remove->isEnabled());
+
     QVERIFY(bookmarks.createGroup(QStringLiteral("Work")) != 0);
     QTest::qWait(100);
     QVERIFY(!action->isVisible());
+    QVERIFY(showAll->isVisible());
+
+    // The count is painted by the row delegate, so a grab must render cleanly
+    // with a group row present.
+    auto *tree = dock.findChild<QTreeView *>();
+    QVERIFY(tree);
+    const QModelIndex first = tree->model()->index(0, 0);
+    QVERIFY(first.isValid());
+    QCOMPARE(first.data(GroupTreeModel::EntryCountRole).toInt(), 0);
+    QCOMPARE(first.data(GroupTreeModel::NameRole).toString(), QStringLiteral("Work"));
+    QVERIFY(!dock.grab().isNull());
+
+    // A selected group turns both actions back on.
+    tree->setCurrentIndex(first);
+    QTest::qWait(20);
+    QVERIFY(edit->isEnabled());
+    QVERIFY(remove->isEnabled());
 }
 
 void TestUiDesign::settingQueryMatchingRequiresAllTokens()
@@ -1093,7 +1133,22 @@ void TestUiDesign::groupsOverlayDrawerFloats()
     QVERIFY(dock.isOverlayMode());
     QVERIFY(dock.isFloating());
     QVERIFY(!dock.accessibleDescription().isEmpty());
-    QVERIFY(dock.width() >= 240 && dock.width() <= 420);
+    QCOMPARE(dock.width(), DesignTokens::groupDrawerWidth(window.width()));
+    QVERIFY(dock.width() >= DesignTokens::GroupDrawerMinWidth);
+    QVERIFY(dock.width() <= DesignTokens::GroupDrawerMaxWidth);
+
+    // Narrow host: the drawer keeps its readable floor and leaves list room.
+    QCOMPARE(DesignTokens::groupDrawerWidth(320), DesignTokens::GroupDrawerMinWidth);
+    QCOMPARE(DesignTokens::groupDrawerWidth(0), DesignTokens::GroupDrawerMinWidth);
+    window.resize(420, 600);
+    QTest::qWait(50);
+    QCOMPARE(dock.width(), DesignTokens::GroupDrawerMinWidth);
+    QVERIFY(dock.width() <= window.width() - DesignTokens::GroupDrawerGutter);
+    // Widening the window moves the drawer with it even if the mode did not change.
+    window.resize(900, 600);
+    QTest::qWait(50);
+    QCOMPARE(dock.width(), DesignTokens::groupDrawerWidth(900));
+
     // Idempotent: re-asserting the mode neither re-floats nor renames.
     const QString description = dock.accessibleDescription();
     dock.setOverlayMode(true);
