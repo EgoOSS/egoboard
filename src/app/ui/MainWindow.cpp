@@ -202,14 +202,17 @@ void MainWindow::buildUi()
     m_recentSearchAction->setToolTip(tr("Recent searches"));
     connect(m_recentSearchAction, &QAction::triggered, this, &MainWindow::showRecentSearches);
 
-    // "Filters (n)": collapsed combo row under Medium/Narrow (U2).
+    // "Filters (n)": search-first header — the combo row stays collapsed at
+    // every width until the toggle asks for it. Active filters stay visible
+    // as removable chips, so a collapsed row never hides state.
     m_filtersButton = new QToolButton(m_filterWidget);
     m_filtersButton->setText(tr("Filters"));
     m_filtersButton->setIcon(QIcon::fromTheme(QStringLiteral("view-filter")));
     m_filtersButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    m_filtersButton->setPopupMode(QToolButton::InstantPopup);
+    m_filtersButton->setCheckable(true);
+    m_filtersButton->setToolTip(tr("Show or hide type, date, source, tag and sort filters"));
     m_filtersButton->setAccessibleName(tr("Filter options"));
-    m_filtersButton->setVisible(false);
+    m_filtersButton->setAccessibleDescription(m_filtersButton->toolTip());
     searchRow->addWidget(m_filtersButton);
 
     // Saved searches ("smart folders"): apply or store the current filter.
@@ -288,6 +291,8 @@ void MainWindow::buildUi()
     filterRow->addWidget(m_sortCombo);
 
     filterStack->addWidget(m_filterRow);
+    m_filterRow->setVisible(false);
+    connect(m_filtersButton, &QToolButton::toggled, m_filterRow, &QWidget::setVisible);
     layout->addWidget(m_filterWidget);
 
     // Typed field filters (app:, type:, …) and rejected values, mirrored from
@@ -535,11 +540,20 @@ void MainWindow::buildUi()
     m_moreButton->setText(tr("More"));
     m_moreButton->setIcon(QIcon::fromTheme(QStringLiteral("application-menu")));
     m_moreButton->setPopupMode(QToolButton::InstantPopup);
+    // Always show the label: icon-only toolbars would otherwise leave the
+    // only entry point to the secondary actions as a bare glyph.
+    m_moreButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_moreButton->setToolTip(tr("More actions — filters, groups, snippets, transforms, clear"));
     m_moreButton->setAccessibleName(tr("More actions"));
-    m_moreButton->setVisible(false);
+    // Added visible: a toolbar widget inserted hidden never gets laid out
+    // again (the toolbar keeps the action invisible), so the button appeared
+    // nowhere. The menu itself stays empty until updateToolbarOverflow fills it.
     m_toolbar->addWidget(m_moreButton);
+    // Minimal toolbar: only Paste/Copy/Pin/Delete and Settings stay on the
+    // bar; these secondary actions live in the More menu at every width.
     m_overflowActions = {m_pinnedOnlyAction, m_sensitiveAction, m_deleteFilteredAction,
-                         m_groupsAction, snipAction, chainAction, tourAction};
+                         m_groupsAction, paletteAction, snipAction, chainAction, tourAction,
+                         clearAction};
 
     // --- groups dock --------------------------------------------------------
     m_groupsDock = new GroupsDock(m_ctx.bookmarks(), this, m_ctx.storage());
@@ -2158,56 +2172,39 @@ void MainWindow::restoreSplitterForMode()
 
 void MainWindow::updateFilterBarMode()
 {
-    const bool collapsed = m_shellMode != DesignTokens::ShellMode::Wide;
+    // Search-first header: the button is always there, the combo row follows
+    // its checked state (no width-dependent collapsing any more).
+    const bool expanded = m_filtersButton && m_filtersButton->isChecked();
     if (m_filterRow)
-        m_filterRow->setVisible(!collapsed);
+        m_filterRow->setVisible(expanded);
     if (m_filtersButton) {
-        m_filtersButton->setVisible(collapsed);
         const int count = activeFilterCount();
         m_filtersButton->setText(count > 0 ? tr("Filters (%1)").arg(count) : tr("Filters"));
     }
-    // App combo keeps its 140 px floor only in Wide; off Wide it may shrink.
+    // The app combo keeps its 140 px floor only while the row is expanded;
+    // collapsed it may shrink again.
     if (m_appCombo)
-        m_appCombo->setMinimumWidth(m_shellMode == DesignTokens::ShellMode::Wide ? 140 : 0);
+        m_appCombo->setMinimumWidth(expanded ? 140 : 0);
 }
 
 void MainWindow::updateToolbarOverflow()
 {
     if (!m_toolbar || !m_moreButton)
         return;
-    const bool overflow = m_shellMode != DesignTokens::ShellMode::Wide;
-    m_moreButton->setVisible(overflow);
-    if (overflow) {
-        QMenu *menu = m_moreButton->menu();
-        if (!menu) {
-            menu = new QMenu(m_moreButton);
-            m_moreButton->setMenu(menu);
-        } else {
-            menu->clear();
-        }
-        for (QAction *action : m_overflowActions) {
-            if (!action)
-                continue;
-            m_toolbar->removeAction(action);
-            menu->addAction(action);
-        }
+    // Minimal toolbar at every width: secondary actions always live in the
+    // More menu, so the bar length no longer depends on the shell mode.
+    QMenu *menu = m_moreButton->menu();
+    if (!menu) {
+        menu = new QMenu(m_moreButton);
+        m_moreButton->setMenu(menu);
     } else {
-        // Back to Wide: re-add after the Delete action, before the separator.
-        if (QMenu *menu = m_moreButton->menu())
-            menu->clear();
-        for (QAction *action : m_overflowActions) {
-            if (!action || m_toolbar->actions().contains(action))
-                continue;
-            // Insert before the first overflow-adjacent fixed action: Palette.
-            QAction *before = nullptr;
-            for (QAction *candidate : m_toolbar->actions()) {
-                if (candidate->text() == tr("Palette")) {
-                    before = candidate;
-                    break;
-                }
-            }
-            m_toolbar->insertAction(before, action);
-        }
+        menu->clear();
+    }
+    for (QAction *action : m_overflowActions) {
+        if (!action)
+            continue;
+        m_toolbar->removeAction(action);
+        menu->addAction(action);
     }
 }
 

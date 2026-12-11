@@ -46,15 +46,10 @@ QuickPasteMenu::QuickPasteMenu(StorageManager *storage, int itemCount, QWidget *
                                DesignTokens::SpaceM);
     layout->setSpacing(DesignTokens::SpaceS);
 
-    auto *header = new QLabel(tr("Quick paste"), card);
-    QFont headerFont = header->font();
-    headerFont.setWeight(QFont::DemiBold);
-    header->setFont(headerFont);
-    layout->addWidget(header);
-
-    // R3: search-as-you-type on top; focus starts here.
+    // Minimal popup: no title row — the search field is the header and the
+    // list is the content. Focus starts in the field.
     m_search = new QLineEdit(card);
-    m_search->setPlaceholderText(tr("Type to filter…  •  type: app:"));
+    m_search->setPlaceholderText(tr("Quick paste — type to filter…  •  type: app:"));
     m_search->setClearButtonEnabled(true);
     m_search->setAccessibleName(tr("Filter quick paste entries"));
     UiHelpers::styleSearchField(m_search);
