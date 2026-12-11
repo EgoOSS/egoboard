@@ -25,6 +25,7 @@ QList<ShortcutCheatsheet::Section> ShortcutCheatsheet::defaultSections()
              {QStringLiteral("Alt+1…5"),
               tr("Focus search, list, preview, groups, timeline")},
              {QStringLiteral("Enter"), tr("Paste the selected entry")},
+             {QStringLiteral("Delete"), tr("Move the selected entries to the trash")},
              {QStringLiteral("Esc"), tr("Clear search, then filters, then close")},
              {QStringLiteral("?"), tr("This cheatsheet")},
          }},

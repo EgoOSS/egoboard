@@ -4,6 +4,14 @@
 > Constraints (binding for all new work): Qt Widgets + KF6 only (no QML rewrite); no cloud/account/telemetry/network listeners; no bundled themes/icons (runtime-discovered, read-only); `egoboard_core` stays QtCore+Sql-only; additive data-safe migrations; parameterized SQL; Wayland-safe paste (notification/portal over injection); QPalette + contrast floors; keyboard-first AT + `Reduce motion`; every item ships with headless ctest + `--smoke` (+ `--bench` where data-scale) and a release-checklist row.
 > Full history of this file: `git log -- ROADMAP.md`.
 
+**Revision 2026-12-11 (UX pass 3):** four interaction gaps closed. The snippet editor now stacks its list above the form below `BreakpointNarrow` instead of squeezing both panes (`DesignTokens::snippetStackedLayoutForWidth`, G6). The quick-paste popup shows "No matching entries" instead of an empty box when a filter matches nothing. Two or more active filters get a single "Clear all" button next to the chips. Delete on a focused history list moves the selected entries to the trash (cheatsheet row added). Gate: build clean, ctest 36/36, `--smoke` OK.
+
+**Revision 2026-12-11 (release 0.2.1):** version raised to 0.2.1 in CMake (`project VERSION`, `EGOBOARD_VERSION`) and in the AppImage script. AppImage `dist/Egoboard-0.2.1-x86_64.AppImage` built and validated: all packaging checks pass and the packaged `--smoke` returns 0.
+
+**Revision 2026-12-11 (top bar toggles):** "Pinned only" and "Groups" moved out of the More menu back onto the toolbar, after the four primary actions, because both are list toggles users switch often. More now holds only audit, delete-listed, palette, snippets, transforms, tour and clear.
+
+**Revision 2026-12-11 (UX minimal pass):** the header is calmer: the duplicate Filters dropdown (a checkable button that also opened a combo menu) is gone, so the button now only shows and hides the filter row; saved searches became an icon-only button so the search field stays the single focus of the row; the toolbar groups Paste/Copy/Pin/Delete + More on the left with Settings alone on the right, and vertical spacing between the header, chips, timeline and list is tighter. Copy-only now reads "Copy", and the primary actions carry shortcut/purpose tooltips.
+
 **Revision 2026-12-11:** Minimal, search-first shell: the filter combo row is collapsed behind the always-visible "Filters" toggle (chips still carry active filter state), the toolbar keeps only Paste/Copy/Pin/Delete + Settings and moves nine secondary actions into a "More" menu at every width, and the quick-paste popup lost its title row. The More button is now added visible — a toolbar widget inserted hidden was never laid out, so the overflow menu was unreachable off Wide. Gate: build clean, ctest 36/36 (43.63 s), `--smoke` OK.
 
 **Revision 2026-12-10:** Backup restore now rejects fallback-bundle manifests that declare settings/history payloads beyond their tighter format limits before hashing or reading those files; regression coverage confirms oversized metadata is rejected without changing history. Full gate: build clean, ctest 36/36 (74.75 s), `--smoke` OK, database-handle audit PASS.
@@ -12,7 +20,7 @@
 
 **Revision 2026-12-04 (P5-13 seam coverage):** `IClipboardStorage` fake delivered (`tests/FakeClipboardStorage.h`, in-memory mirror of the documented dedup/summary/pagination contract); `tst_listmodel` gained two fake-driven slots (`fakeSeamPaginationAndFiltering`, `fakeSeamDedupAndLiveUpdates`) so the list model runs against the interface alone, not the concrete `StorageManager`. Composition-root wiring re-measured at 366 lines — still below the 400–500 split trigger, no split. Full gate green (36/36 + `--smoke`; new slots ASan-clean).
 
-**Status:** `v0.2` · Last updated 2026-12-10.
+**Status:** `v0.2.1` · Last updated 2026-12-11.
 
 ## Shipped
 
@@ -29,7 +37,7 @@ Gates at last record (2026-12-01, Qt 6.8 + KF6 host): build clean (zero `-Wall -
 3. **P5-13 composition-root split** — preflight (2026-12-01, re-measured 2026-12-04): `ApplicationContext` constructor + `start()` wiring is 366 lines, below the 400–500-line split trigger, so no root extraction is warranted yet. Seam-coverage acceptance closed 2026-12-04: tests exercise both seams with fakes (`IActiveWindowTracker` fakes in `tst_clipboardwatcher`/`tst_datacontrol`; `IClipboardStorage` fake in `tst_listmodel` via `tests/FakeClipboardStorage.h`). Re-measure before any future split into `PlatformServicesFactory` + `UiWiring`; keep dependencies acyclic and behavior unchanged.
 4. **P5-14 consistency sweeps (scripted)** — `DesignTokens.h` sweep for hardcoded spacing/color; `tr()` sweep for user-visible `QStringLiteral`; `EGOBOARD_HAVE_SQLCIPHER` leak audit (off-build contains no rekey/KWallet path). Wire all three + `check-qsqldatabase.sh` as checks. No theme-behavior change.
 5. **P6-15 performance budgets** — baseline `--bench=100000` with p50/p95 fail-on-regression policy; keyset O(1) proven at 100k/500k/1M; real scroll FPS for `EntryDelegate` at tens of thousands; `VACUUM`-never-blocks-GUI proven on a large DB. Budgets + FPS numbers recorded; P8 consumes them.
-6. **P7-16 UX tails** — G6 snippet-editor stacking under narrow widths; G10 fractional-scale + full touch/HiDPI validation; groups overlay empty-state/count pass; `GroupTreeModel` count-cache perf at narrow widths; tour/cheatsheet/`>commands` refreshed for zip/cpq. High-contrast + keyboard-first + pseudo-long German probes stay acceptance requirements.
+6. **P7-16 UX tails** — G6 snippet-editor stacking delivered 2026-12-11; remaining: G10 fractional-scale + full touch/HiDPI validation; groups overlay empty-state/count pass; `GroupTreeModel` count-cache perf at narrow widths; tour/cheatsheet/`>commands` refreshed for zip/cpq. High-contrast + keyboard-first + pseudo-long German probes stay acceptance requirements.
 7. **P7-17 discoverability** — effective-settings + subsystem-availability lines stay current for every flag/probe added in P2–P4; no new settings page without search-index + per-page-reset + responsive-scroll coverage.
 8. **P8-18 release gate (repeated per release)** — clean build; 100% `ctest` + offscreen `--smoke`; `--bench=100000` at/above baseline; ASan/UBSan/TSan clean; manual X11 + Plasma Wayland smoke (paste sim, shortcuts, tray, dashboard, zip, cpq); SQLCipher-on and -off compile + smoke; AppImage builds + validates; desktop-entry/autostart + diagnostics sane.
 
@@ -37,6 +45,8 @@ Out of horizon (never-line): no semantic search, LAN-sync pairing, or browser co
 
 ## Delivery ledger (one line each; detail in `git log`)
 
+- 2026-12-11 — UX pass 3: snippet editor stacks vertically under narrow widths (G6), quick-paste "No matching entries" state, "Clear all" button for two or more filter chips, Delete on a focused history list trashes the selection (cheatsheet row). Gate green (build, ctest 36/36, `--smoke`).
+- 2026-12-11 — UX minimal pass: one behaviour per header control (Filters toggles only; the duplicate combo menu is removed), icon-only saved-searches button, primary toolbar group left + Settings right, tighter vertical rhythm, clearer action labels and tooltips. Gate green (build, ctest 36/36, `--smoke`).
 - 2026-12-11 — Minimal search-first UI pass: collapsible filter row behind the Filters toggle, four primary toolbar actions plus Settings with a working More overflow menu, title-less quick-paste popup; the hidden-at-creation toolbar widget bug that made the overflow unreachable is fixed. Gate green (36/36 + `--smoke`).
 - 2026-12-10 — Backup restore rejects fallback-bundle manifests declaring settings over 8 MiB or JSON history over 100 MiB before file hashing; regression test confirms oversized metadata leaves current history untouched. Full gate green: build clean, ctest 36/36 (74.75 s), `--smoke` OK, database-handle audit PASS.
 - 2026-12-04 — P5-13 seam coverage: in-memory `IClipboardStorage` fake (`tests/FakeClipboardStorage.h`) + two fake-driven `tst_listmodel` slots (keyset pagination/filtering per sort mode, dedup contract incl. forward-only timestamps/pin preservation/payload-less blob guard, live splice/touch/remove/reset signals); composition-root wiring re-measured at 366 lines; gate green (36/36 + `--smoke`, touched test ASan-clean).
@@ -65,7 +75,7 @@ Out of horizon (never-line): no semantic search, LAN-sync pairing, or browser co
 - Best-effort screencast limits: absence of a recognizable node reads as inactive; positive case needs a manual Plasma Wayland check.
 - The live portal handshake itself needs a compositor (manual Plasma Wayland check).
 - Compositor-dependent behavior stays manual per `docs/release-checklist.md`.
-- G6 snippet-editor stacking under narrow widths; G10 fractional-scale + full touch/HiDPI validation.
+- G10 fractional-scale + full touch/HiDPI validation.
 
 ## Quality gates (every batch)
 
@@ -87,4 +97,4 @@ Out of horizon (never-line): no semantic search, LAN-sync pairing, or browser co
 - No bundled themes/icons — runtime-discovered, read-only.
 - No vacuum/DB work on the GUI thread; no hardcoded paths (`QStandardPaths` + `SettingsManager`).
 
-Last updated: 2026-12-10.
+Last updated: 2026-12-11.

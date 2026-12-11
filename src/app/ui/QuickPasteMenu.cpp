@@ -64,6 +64,14 @@ QuickPasteMenu::QuickPasteMenu(StorageManager *storage, int itemCount, QWidget *
     UiHelpers::styleItemList(m_list);
     layout->addWidget(m_list, 1);
 
+    // R3: an empty result is a state, not a blank box.
+    m_emptyHint = UiHelpers::makeHint(tr("No matching entries — try another word."), card,
+                                      /*richText=*/false);
+    m_emptyHint->setAlignment(Qt::AlignCenter);
+    m_emptyHint->setAccessibleName(tr("No matching entries"));
+    m_emptyHint->hide();
+    layout->addWidget(m_emptyHint);
+
     layout->addWidget(UiHelpers::makeHint(
         tr("Click to paste · type to filter · 1–9 paste · ↑↓ move · Esc close"), card));
 
@@ -216,6 +224,8 @@ void QuickPasteMenu::refreshList()
     }
     if (m_list->count() > 0)
         m_list->setCurrentRow(0);
+    if (m_emptyHint)
+        m_emptyHint->setVisible(m_rows.isEmpty() && !query.isEmpty());
     adjustSize();
 }
 

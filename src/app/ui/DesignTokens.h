@@ -102,6 +102,13 @@ inline bool settingsNarrowLayoutForWidth(int width)
 {
     return width < SettingsSidebarCollapseWidth;
 }
+
+// Snippet editor (G6): under this width the list/editor splitter stacks
+// vertically, so neither pane is squeezed to an unusable width.
+inline bool snippetStackedLayoutForWidth(int width)
+{
+    return width < BreakpointNarrow;
+}
 enum class ShellMode { Narrow, Medium, Wide };
 
 inline ShellMode shellModeForWidth(int width)

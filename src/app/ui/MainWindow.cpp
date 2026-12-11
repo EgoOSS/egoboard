@@ -165,7 +165,7 @@ void MainWindow::buildUi()
     m_centralLayout = layout;
     layout->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceS,
                                DesignTokens::SpaceS, DesignTokens::SpaceS);
-    layout->setSpacing(DesignTokens::SpaceS);
+    layout->setSpacing(DesignTokens::SpaceXs);
 
     // --- filter bar: search row + collapsible filter row (U2) ----------------
     m_filterWidget = new QWidget(central);
@@ -216,12 +216,17 @@ void MainWindow::buildUi()
     searchRow->addWidget(m_filtersButton);
 
     // Saved searches ("smart folders"): apply or store the current filter.
+    // Icon-only so the header keeps the search field as its single focus; the
+    // tooltip and accessible name carry the label.
     m_savedSearchesButton = new QToolButton(m_filterWidget);
-    m_savedSearchesButton->setText(tr("Searches"));
     m_savedSearchesButton->setIcon(QIcon::fromTheme(QStringLiteral("folder-saved-search")));
-    m_savedSearchesButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_savedSearchesButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    m_savedSearchesButton->setFixedSize(DesignTokens::TouchTargetCompact,
+                                        DesignTokens::TouchTargetCompact);
     m_savedSearchesButton->setPopupMode(QToolButton::InstantPopup);
     m_savedSearchesButton->setToolTip(tr("Saved searches — apply one, or save the current filter combination."));
+    m_savedSearchesButton->setAccessibleName(tr("Saved searches"));
+    m_savedSearchesButton->setAccessibleDescription(m_savedSearchesButton->toolTip());
     QMenu *searchesMenu = new QMenu(m_savedSearchesButton);
     connect(searchesMenu, &QMenu::aboutToShow, this, &MainWindow::buildSavedSearchesMenu);
     m_savedSearchesButton->setMenu(searchesMenu);
@@ -452,29 +457,32 @@ void MainWindow::buildUi()
 
     QAction *pasteNow = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("edit-paste")),
                                             tr("Paste"));
+    pasteNow->setToolTip(tr("Paste into the active window (Enter)"));
     connect(pasteNow, &QAction::triggered, this, &MainWindow::pasteCurrent);
     m_pasteAction = pasteNow;
 
     QAction *copyOnly = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("edit-copy")),
-                                             tr("Copy only"));
+                                             tr("Copy"));
+    copyOnly->setToolTip(tr("Copy to the clipboard and keep this window open"));
     connect(copyOnly, &QAction::triggered, this, &MainWindow::copyCurrent);
     m_copyAction = copyOnly;
 
     QAction *pin = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("bookmarks")),
                                         tr("Pin"));
+    pin->setToolTip(tr("Keep the selected entry at the top"));
     pin->setCheckable(true);
     connect(pin, &QAction::toggled, this, [this](bool) { togglePinSelected(); });
     m_pinAction = pin;
 
     QAction *remove = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("edit-delete")),
                                            tr("Delete"));
+    remove->setToolTip(tr("Move the selected entries to the trash (undo available)"));
     connect(remove, &QAction::triggered, this, &MainWindow::deleteSelected);
     m_deleteAction = remove;
 
-    m_toolbar->addSeparator();
-
     m_pinnedOnlyAction = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("folder-pin")),
                                                tr("Pinned only"));
+    m_pinnedOnlyAction->setToolTip(tr("Show only pinned entries"));
     m_pinnedOnlyAction->setCheckable(true);
     connect(m_pinnedOnlyAction, &QAction::toggled, this, [this](bool on) {
         FilterSpec filter = m_model->filter();
@@ -503,6 +511,7 @@ void MainWindow::buildUi()
 
     m_groupsAction = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("view-choose")),
                                         tr("Groups"));
+    m_groupsAction->setToolTip(tr("Show or hide the groups panel"));
     m_groupsAction->setCheckable(true);
 
     QAction *paletteAction = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("system-search")),
@@ -519,9 +528,6 @@ void MainWindow::buildUi()
     chainAction->setToolTip(tr("Transform chain — combine multiple transforms with live preview"));
     connect(chainAction, &QAction::triggered, this, &MainWindow::openTransformChain);
 
-    QAction *settingsAction = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("configure")),
-                                                 tr("Settings"));
-    connect(settingsAction, &QAction::triggered, this, &MainWindow::openSettings);
     QAction *clearAction = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("edit-clear-all")),
                                               tr("Clear"));
     connect(clearAction, &QAction::triggered, this, &MainWindow::clearHistory);
@@ -543,17 +549,29 @@ void MainWindow::buildUi()
     // Always show the label: icon-only toolbars would otherwise leave the
     // only entry point to the secondary actions as a bare glyph.
     m_moreButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    m_moreButton->setToolTip(tr("More actions — filters, groups, snippets, transforms, clear"));
+    m_moreButton->setToolTip(tr("More actions — audit, palette, snippets, transforms, clear"));
     m_moreButton->setAccessibleName(tr("More actions"));
     // Added visible: a toolbar widget inserted hidden never gets laid out
     // again (the toolbar keeps the action invisible), so the button appeared
     // nowhere. The menu itself stays empty until updateToolbarOverflow fills it.
     m_toolbar->addWidget(m_moreButton);
-    // Minimal toolbar: only Paste/Copy/Pin/Delete and Settings stay on the
-    // bar; these secondary actions live in the More menu at every width.
-    m_overflowActions = {m_pinnedOnlyAction, m_sensitiveAction, m_deleteFilteredAction,
-                         m_groupsAction, paletteAction, snipAction, chainAction, tourAction,
-                         clearAction};
+
+    // Settings sits alone on the right edge: the history actions stay grouped
+    // on the left, and configuration is one predictable place away from them.
+    auto *toolbarSpacer = new QWidget(m_toolbar);
+    toolbarSpacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    m_toolbar->addWidget(toolbarSpacer);
+
+    QAction *settingsAction = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("configure")),
+                                                 tr("Settings"));
+    settingsAction->setToolTip(tr("Open settings"));
+    connect(settingsAction, &QAction::triggered, this, &MainWindow::openSettings);
+
+    // Minimal toolbar: Paste/Copy/Pin/Delete plus the two list toggles (Pinned
+    // only, Groups) and Settings stay on the bar; the rest lives in More at
+    // every width.
+    m_overflowActions = {m_sensitiveAction, m_deleteFilteredAction, paletteAction,
+                         snipAction, chainAction, tourAction, clearAction};
 
     // --- groups dock --------------------------------------------------------
     m_groupsDock = new GroupsDock(m_ctx.bookmarks(), this, m_ctx.storage());
@@ -690,37 +708,6 @@ void MainWindow::connectSignals()
                                           ? Qt::ToolButtonIconOnly
                                           : Qt::ToolButtonTextBesideIcon);
     });
-    if (m_filtersButton) {
-        auto *menu = new QMenu(m_filtersButton);
-        connect(menu, &QMenu::aboutToShow, this, [this, menu] {
-            menu->clear();
-            const auto addCombo = [this, menu](const QString &title, QComboBox *combo) {
-                auto *widgetAction = new QWidgetAction(menu);
-                auto *row = new QWidget(menu);
-                auto *rowLayout = new QHBoxLayout(row);
-                rowLayout->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceXs,
-                                              DesignTokens::SpaceS, DesignTokens::SpaceXs);
-                auto *label = new QLabel(title, row);
-                // A live mirror: selecting in the menu drives the real combo.
-                auto *mirror = new QComboBox(row);
-                for (int i = 0; i < combo->count(); ++i)
-                    mirror->addItem(combo->itemText(i), combo->itemData(i));
-                mirror->setCurrentIndex(combo->currentIndex());
-                connect(mirror, &QComboBox::currentIndexChanged, this,
-                        [combo](int index) { combo->setCurrentIndex(index); });
-                rowLayout->addWidget(label);
-                rowLayout->addWidget(mirror, 1);
-                widgetAction->setDefaultWidget(row);
-                menu->addAction(widgetAction);
-            };
-            addCombo(tr("Type:"), m_typeCombo);
-            addCombo(tr("Date:"), m_dateCombo);
-            addCombo(tr("Source:"), m_appCombo);
-            addCombo(tr("Tag:"), m_tagCombo);
-            addCombo(tr("Sort:"), m_sortCombo);
-        });
-        m_filtersButton->setMenu(menu);
-    }
 }
 
 void MainWindow::refreshAppFilter()
@@ -1973,6 +1960,14 @@ void MainWindow::repositionCenteredOnActiveScreen()
 
 void MainWindow::keyPressEvent(QKeyEvent *event)
 {
+    // Delete removes the selected entries, but only while the list owns the
+    // focus: in the search field or the preview it keeps its usual meaning.
+    if (event->key() == Qt::Key_Delete && event->modifiers() == Qt::NoModifier && m_list
+        && (m_list->hasFocus() || m_list->viewport()->hasFocus())) {
+        deleteSelected();
+        event->accept();
+        return;
+    }
     // Printable keys only reach here when no editor took them (line edits and
     // text views accept them first), so `/` and `?` are safe to grab here.
     if (event->key() == Qt::Key_Slash && !event->modifiers() && m_search) {
@@ -2265,6 +2260,19 @@ void MainWindow::rebuildFilterChips()
                                               chip.clear);
         m_chipLayout->insertWidget(m_chipLayout->count() - 1, widget);
         UiHelpers::animate(widget, UiHelpers::MotionKind::Chip);
+    }
+    // Two or more filters: one click clears the whole stack instead of one
+    // chip at a time. Rebuilt with the chips, so it never goes stale.
+    if (chips.size() >= 2) {
+        auto *clearAll = new QPushButton(tr("Clear all"), m_chipRow);
+        clearAll->setFlat(true);
+        clearAll->setCursor(Qt::PointingHandCursor);
+        clearAll->setMinimumHeight(DesignTokens::TouchTargetCompact);
+        clearAll->setToolTip(tr("Remove every active filter"));
+        clearAll->setAccessibleName(tr("Clear all filters"));
+        clearAll->setAccessibleDescription(clearAll->toolTip());
+        connect(clearAll, &QPushButton::clicked, this, &MainWindow::clearAllFilters);
+        m_chipLayout->insertWidget(m_chipLayout->count() - 1, clearAll);
     }
     m_chipRow->setVisible(!chips.isEmpty());
 }

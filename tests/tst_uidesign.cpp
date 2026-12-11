@@ -110,6 +110,7 @@ private slots:
     void rowHeightStaysOnTheDelegateFormula();
     void timelineGeometryFitsAndHitTests();
     void shellModesFollowTheBreakpoints();
+    void snippetEditorStacksUnderNarrowWidth();
     void densityFloorsKeepTouchTargets();
     void timelineHeightFollowsTheFont();
     void popupElevationAndShadowAreShared();
@@ -368,6 +369,16 @@ void TestUiDesign::rowHeightStaysOnTheDelegateFormula()
     QVERIFY(row.dotAdvance() > row.dotDiameter);
     // The text block starts after the icon.
     QCOMPARE(row.contentLeft(0), row.margin + row.iconSize + row.margin);
+}
+
+void TestUiDesign::snippetEditorStacksUnderNarrowWidth()
+{
+    // G6: the snippet editor's list/editor splitter stacks below the shell
+    // breakpoint and stays side by side above it.
+    QVERIFY(DesignTokens::snippetStackedLayoutForWidth(DesignTokens::BreakpointNarrow - 1));
+    QVERIFY(DesignTokens::snippetStackedLayoutForWidth(480));
+    QVERIFY(!DesignTokens::snippetStackedLayoutForWidth(DesignTokens::BreakpointNarrow));
+    QVERIFY(!DesignTokens::snippetStackedLayoutForWidth(900));
 }
 
 void TestUiDesign::timelineGeometryFitsAndHitTests()

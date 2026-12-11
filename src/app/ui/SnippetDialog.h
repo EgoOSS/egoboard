@@ -8,6 +8,8 @@ class QLabel;
 class QListWidget;
 class QLineEdit;
 class QPlainTextEdit;
+class QResizeEvent;
+class QSplitter;
 
 /**
  * @brief Simple snippet CRUD dialog (list on left, editor on right).
@@ -25,6 +27,7 @@ public:
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
 
 private:
     void reload();
@@ -38,6 +41,9 @@ private:
     void updateShortcutNote();
     // The editor's sequence as stored in the database.
     QString shortcutText() const;
+    // G6: under a narrow width the list and the form stack vertically instead
+    // of sharing one squeezed row.
+    void applyLayoutForWidth(int width);
 
     SnippetManager *m_manager = nullptr;
     QString m_clipboard;
@@ -48,5 +54,7 @@ private:
     KKeySequenceWidget *m_shortcut = nullptr;
     QLabel *m_shortcutNote = nullptr;
     QPlainTextEdit *m_preview = nullptr;
+    QSplitter *m_splitter = nullptr;
+    bool m_stacked = false;
     qint64 m_currentId = 0;
 };

@@ -6,6 +6,7 @@
 #include <QVector>
 #include <QWidget>
 
+class QLabel;
 class QLineEdit;
 class QListWidget;
 class QListWidgetItem;
@@ -58,6 +59,7 @@ private:
     SettingsManager *m_settings = nullptr;
     QLineEdit *m_search = nullptr;
     QListWidget *m_list = nullptr;
+    QLabel *m_emptyHint = nullptr; // shown when the filter matches nothing
     QTimer *m_autoHide = nullptr;
     int m_itemCount;
     bool m_layerShellConfigured = false;
