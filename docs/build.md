@@ -142,10 +142,16 @@ the test executables. Tests that use local sockets need AF_UNIX access; run the
 suite outside containers or sandboxes that block local sockets.
 
 `--smoke` checks storage, groups, search, export/import, transforms, snippets,
-and platform probes, then exits. `--bench[=N]` (default 50,000 entries) loads a
-scratch database and reports p50/p95 insertion, page, keyset paging, MostUsed
-sort, FTS and JSON export timings against budgets. The benchmark removes and
-recreates `/tmp/egoboard-bench` and `/tmp/egoboard-bench-export.json`.
+and platform probes, then exits. `--bench[=N]` (default 50,000 entries, up to
+1,000,000) loads a scratch database and reports p50/p95 insertion, page, keyset
+paging, MostUsed sort, FTS, JSON export and group timings against budgets. Two
+stages prove the scale claims: *keyset depth invariance* fetches one page from
+a cursor parked at the top, the middle and the last page of the history and
+fails when the deep page costs more than four times the top page (20 ms slack),
+so an OFFSET-style scan fails at any machine speed; *page during VACUUM* runs
+`VACUUM` on the worker thread and fails when a page served by the GUI
+connection waits more than 1 s. The benchmark removes and recreates
+`/tmp/egoboard-bench` and `/tmp/egoboard-bench-export.json`.
 
 Each stage keeps its samples and is gated on p95. When a recorded baseline
 exists (`bench/baseline-<N>.json` in the source tree) the run also fails if a
@@ -156,6 +162,8 @@ baseline after a planned change:
 ```bash
 QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=100000 --bench-record-baseline
 QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=100000 --bench-baseline=bench/baseline-100000.json
+# 500k keyset proof (long run, records bench/baseline-500000.json)
+QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=500000 --bench-record-baseline
 ```
 
 `-DEGOBOARD_USE_SQLCIPHER=OFF` disables SQLCipher even when its dependencies

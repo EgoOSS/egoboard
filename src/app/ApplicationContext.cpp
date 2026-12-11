@@ -42,6 +42,7 @@
 #include <QDBusConnection>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -57,6 +58,7 @@
 #include <QStandardPaths>
 #include <QTemporaryFile>
 #include <QTextDocument>
+#include <QThread>
 #include <QThreadPool>
 #include <QTimer>
 #include <QVariant>
@@ -129,6 +131,19 @@ constexpr double kBenchRegressionFactor = 1.25;
 constexpr qint64 kBenchRegressionSlackMs = 50;
 constexpr qint64 kBenchRegressionFloorMs = 2;
 constexpr int kBenchBaselineSchema = 1;
+// P6-15 keyset proof: one page fetched from a cursor parked at the top, the
+// middle and the bottom of the history must cost the same. The gate compares
+// the deepest fetch against the shallowest, so an OFFSET-style scan fails at
+// any machine speed (a plain budget would pass on a fast host).
+constexpr double kKeysetDepthFactor = 4.0;
+constexpr qint64 kKeysetDepthSlackUs = 20'000; // 20 ms of scheduler slack
+constexpr qint64 kKeysetPageBudgetMs = 50;
+constexpr int kKeysetDepthRuns = 9;
+// P6-15 VACUUM proof: maintenance runs on VacuumWorker's own thread and
+// connection; a page the GUI connection fetches meanwhile must not wait for
+// the whole compaction.
+constexpr qint64 kVacuumStallBudgetMs = 1'000;
+constexpr qint64 kVacuumProofTimeoutMs = 120'000;
 
 // The baseline lives with the sources (bench/baseline-<entries>.json), so the
 // comparison does not depend on the working directory. A binary that carries no
@@ -960,7 +975,9 @@ void ApplicationContext::watchSessionLock()
 int ApplicationContext::benchmark(int entryCount, const QString &baselinePath, bool recordBaseline)
 {
     QElapsedTimer timer;
-    const int total = qBound(1, entryCount > 0 ? entryCount : 50000, 500000);
+    // 1M is the ceiling the keyset-depth proof is meant to cover; the run is
+    // long there on purpose (a scale proof, not an everyday check).
+    const int total = qBound(1, entryCount > 0 ? entryCount : 50000, 1'000'000);
     qInfo("egoboard benchmark: %d entries, database %s", total, qPrintable(m_storage->databasePath()));
 
     bool failed = false;
@@ -1068,6 +1085,121 @@ int ApplicationContext::benchmark(int entryCount, const QString &baselinePath, b
         return 1;
     }
 
+    // --- keyset depth invariance (O(1) paging proof) -------------------------
+    // A keyset page must cost the same at the bottom of the history as at the
+    // top: that is the claim behind "instant at 500k+ entries". The cursor is
+    // walked to each depth untimed, then one page is fetched from it so a page
+    // whose cost grows with the row number shows up as a latency that grows
+    // with depth. Microseconds are kept for the ratio gate because a single
+    // page sits below the millisecond timer's resolution.
+    const auto cursorAtDepth = [this](int depth, PageCursor *out) {
+        PageCursor walk;
+        int seen = 0;
+        while (seen < depth) {
+            bool more = false;
+            const auto page = m_storage->fetchPage(FilterSpec{}, walk, 200, &more);
+            if (page.isEmpty() || !more)
+                return false;
+            seen += int(page.size());
+            walk = PageCursor{true, page.last().timestamp, page.last().id, page.last().useCount};
+        }
+        *out = walk;
+        return true;
+    };
+    struct KeysetDepthSample {
+        int depth = 0;
+        QVector<qint64> samplesUs;
+    };
+    // Top page, middle and the last page that still has a full page behind it.
+    const int keysetDepths[] = {200, total / 2, qMax(200, total - 200)};
+    QVector<KeysetDepthSample> keysetSamples;
+    keysetSamples.reserve(3);
+    for (const int depth : keysetDepths) {
+        PageCursor cursor;
+        if (!cursorAtDepth(depth, &cursor)) {
+            qCritical("benchmark: cannot park a keyset cursor at row %d", depth);
+            return 1;
+        }
+        KeysetDepthSample entry;
+        entry.depth = depth;
+        entry.samplesUs.reserve(kKeysetDepthRuns);
+        for (int run = 0; run < kKeysetDepthRuns; ++run) {
+            QElapsedTimer fetchTimer;
+            fetchTimer.start();
+            const auto page = m_storage->fetchPage(FilterSpec{}, cursor, 200, nullptr);
+            entry.samplesUs.append(fetchTimer.nsecsElapsed() / 1000);
+            if (page.isEmpty()) {
+                qCritical("benchmark: keyset page at row %d returned no rows", depth);
+                return 1;
+            }
+        }
+        keysetSamples.append(entry);
+    }
+    const auto microsecondsToMilliseconds = [](qint64 us) { return (us + 999) / 1000; };
+    QVector<qint64> keysetMilliseconds;
+    for (const KeysetDepthSample &entry : keysetSamples) {
+        keysetMilliseconds.clear();
+        keysetMilliseconds.reserve(entry.samplesUs.size());
+        for (const qint64 us : entry.samplesUs)
+            keysetMilliseconds.append(microsecondsToMilliseconds(us));
+        record(QStringLiteral("keyset page @ row %1").arg(entry.depth), keysetMilliseconds,
+               kKeysetPageBudgetMs);
+    }
+    const qint64 shallowP95Us = benchPercentile(keysetSamples.first().samplesUs, 0.95);
+    const qint64 deepestP95Us = benchPercentile(keysetSamples.last().samplesUs, 0.95);
+    const qint64 keysetLimitUs =
+        qMax(qint64(kKeysetDepthFactor * double(shallowP95Us)),
+             shallowP95Us + kKeysetDepthSlackUs);
+    const bool keysetFlat = deepestP95Us <= keysetLimitUs;
+    failed = failed || !keysetFlat;
+    qInfo("  %-46s p95 %6lld us  (row %d: %lld us -> limit %lld us)  %s",
+          "keyset depth invariance (deepest page)", qint64(deepestP95Us),
+          keysetSamples.last().depth, qint64(shallowP95Us), keysetLimitUs,
+          keysetFlat ? "ok" : "GROWS WITH DEPTH");
+
+    // --- VACUUM must not stall the GUI connection ----------------------------
+    // VACUUM runs on VacuumWorker's own thread and connection, so the GUI
+    // connection can keep serving pages while it compacts. The stage records
+    // the worst page the user would have waited for; a maintenance pass that
+    // held the write lock for its whole run would show up here.
+    bool vacuumDone = false;
+    bool vacuumOk = false;
+    const QMetaObject::Connection vacuumConnection =
+        connect(this, &ApplicationContext::vacuumFinished, this,
+                [&vacuumDone, &vacuumOk](bool ok, qint64) {
+                    vacuumDone = true;
+                    vacuumOk = ok;
+                });
+    QElapsedTimer vacuumTimer;
+    vacuumTimer.start();
+    qint64 worstPageUs = 0;
+    int pagesDuringVacuum = 0;
+    vacuumNow();
+    while (!vacuumDone && vacuumTimer.elapsed() < kVacuumProofTimeoutMs) {
+        QElapsedTimer pageTimer;
+        pageTimer.start();
+        const auto page = m_storage->fetchPage(FilterSpec{}, {}, 200, nullptr);
+        worstPageUs = qMax(worstPageUs, pageTimer.nsecsElapsed() / 1000);
+        if (page.isEmpty()) {
+            qCritical("benchmark: paging failed while VACUUM ran");
+            break;
+        }
+        ++pagesDuringVacuum;
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+        QThread::msleep(2); // leave the write lock to the worker most of the time
+    }
+    disconnect(vacuumConnection);
+    QVector<qint64> vacuumSamples{microsecondsToMilliseconds(worstPageUs)};
+    record(QStringLiteral("page during VACUUM (worst)"), vacuumSamples, kVacuumStallBudgetMs);
+    const qint64 rowsAfterVacuum = m_storage->stats().entryCount;
+    qInfo("  %-46s %d pages served in %lld ms", "VACUUM ran off the GUI thread",
+          pagesDuringVacuum, qint64(vacuumTimer.elapsed()));
+    if (!vacuumDone || !vacuumOk || pagesDuringVacuum == 0 || rowsAfterVacuum != total) {
+        qCritical("benchmark: VACUUM proof failed (finished=%d ok=%d pages=%d rows=%lld)",
+                  vacuumDone, vacuumOk, pagesDuringVacuum, rowsAfterVacuum);
+        return 1;
+    }
+
     // --- MostUsed sort (indexed) ---------------------------------------------
     QVector<qint64> mostUsedSamples;
     mostUsedSamples.reserve(kQueryRuns);
@@ -1098,7 +1230,10 @@ int ApplicationContext::benchmark(int entryCount, const QString &baselinePath, b
         ftsSamples.append(timer.elapsed());
         ftsHits = hits.size();
     }
-    record(QStringLiteral("FTS query"), ftsSamples, 500);
+    // FTS cost follows the corpus size, so the budget scales with the entry
+    // count instead of pinning the 100k tuning point (500 ms at 100k).
+    record(QStringLiteral("FTS query"), ftsSamples,
+           qMax<qint64>(500, qint64(500) * total / 100000));
     if (ftsHits == 0) {
         qCritical("benchmark: FTS query returned no hits");
         return 1;

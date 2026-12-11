@@ -12,7 +12,13 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 QT_QPA_PLATFORM=offscreen ./build/egoboard --smoke
 QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=100000  # budgets + baseline p95 must hold
+QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=500000  # keyset + VACUUM scale proof (long run)
 ```
+
+Manual row the bench cannot cover: scroll FPS. With 50k+ entries loaded, hold
+`Down`/`Page Down` and flick the wheel through the list; scrolling stays smooth
+(no visible stutter) and the timeline strip keeps up. Frame rate needs a real
+compositor, so it is checked here, not in `--bench`.
 
 ## 2. Plasma X11 session
 
