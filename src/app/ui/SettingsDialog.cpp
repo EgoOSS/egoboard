@@ -103,7 +103,10 @@ QString tesseractVersion()
 {
     QProcess p;
     p.start(QStringLiteral("tesseract"), {QStringLiteral("--version")});
-    if (!p.waitForFinished(1200)) return {};
+    if (!p.waitForFinished(1200)) {
+        p.kill(); // a timed-out probe must not leave the child running
+        return {};
+    }
     QString out = QString::fromUtf8(p.readAllStandardOutput() + p.readAllStandardError());
     const QString first = out.split(QLatin1Char('\n')).value(0).trimmed();
     return first.isEmpty() ? QStringLiteral("tesseract") : first;
@@ -114,8 +117,12 @@ QString kwinVersion()
     QProcess p;
     p.start(QStringLiteral("kwin_wayland"), {QStringLiteral("--version")});
     if (!p.waitForFinished(800)) {
+        p.kill(); // a timed-out probe must not leave the child running
         p.start(QStringLiteral("kwin_x11"), {QStringLiteral("--version")});
-        if (!p.waitForFinished(800)) return {};
+        if (!p.waitForFinished(800)) {
+            p.kill();
+            return {};
+        }
     }
     QString out = QString::fromUtf8(p.readAllStandardOutput() + p.readAllStandardError());
     return out.split(QLatin1Char('\n')).value(0).trimmed();

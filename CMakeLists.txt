@@ -10,6 +10,15 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
+# Security hardening needs optimization: glibc's _FORTIFY_SOURCE (added below)
+# is inert at -O0 and GCC warns about it. Default to Release when the build
+# type is unset so a bare `cmake -S . -B build` is still a hardened build.
+# Multi-config generators pick the config per-build, so only single-config
+# generators need the default.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type (default Release)" FORCE)
+endif()
+
 # --- Sanitizer / static-analysis build wiring ---------------------------------
 # Analysis builds live in separate dirs so the release build stays clean:
 #   cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo \

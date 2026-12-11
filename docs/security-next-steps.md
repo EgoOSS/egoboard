@@ -18,6 +18,17 @@ history, not here:
   source app/window are HTML-escaped; `Files` paste entries must be absolute
 - Encrypted history never falls back to plaintext backup JSON
 - Suppress windows use `QDeadlineTimer` (monotonic)
+- **CopyQ decompression-bomb guard** (2026-12-11): both `qUncompress` sites in the `.cpq`
+  importer validate the qCompress 4-byte expected-size header against a 32 MiB cap before
+  expanding; a crafted small payload can no longer announce gigabytes. Negative-tested
+  (`tst_exportimport::copyQRefusesDecompressionBomb`).
+- **Hardened-by-default build** (2026-12-11): `CMAKE_BUILD_TYPE` defaults to Release when
+  unset, so a bare configure no longer produces an `-O0` build where `_FORTIFY_SOURCE=3`
+  is silently inert.
+- **Scratch-dir TOCTOU** (2026-12-11): `--smoke`/`--bench` scratch-dir preparation re-verifies
+  symlink/ownership after creation, closing the check-vs-create race.
+- Probe hygiene (2026-12-11): timed-out `tesseract`/`kwin` version probes are killed instead
+  of left running.
 - **D-Bus read/control interface split** (2026-11-29): `data/org.egoboard.Egoboard.xml`
   is the checked-in contract (`org.egoboard.Egoboard` read vs.
   `org.egoboard.Egoboard.Control` write/automation, pinned against the

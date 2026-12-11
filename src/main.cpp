@@ -21,8 +21,6 @@
 
 #include "Version.h"
 
-#include "Version.h"
-
 // Local support workflow (U20): `--crash-report [dir]` collects the same
 // bounded, redacted bundle Settings ▸ Diagnostics previews, and
 // `--read-crash-report <file>` renders it back. Both stay clear of the
@@ -114,6 +112,18 @@ static bool prepareScratchDir(const QString &dirPath, const char *label)
         return false;
     }
     QFile::setPermissions(dirPath, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    // Re-verify after creation (TOCTOU): the pre-check above can go stale if
+    // another local process swaps the path between the check and mkpath. The
+    // scratch dir is only safe once the directory that actually exists is our
+    // own non-symlink directory.
+    const QFileInfo created(dirPath);
+    if (created.isSymLink() || created.ownerId() != uint(::getuid())) {
+        QTextStream(stderr)
+            << QStringLiteral("%1 scratch folder %2 is a symlink or not owned by this "
+                              "user; refusing.\n")
+                   .arg(label, dirPath);
+        return false;
+    }
     return true;
 }
 

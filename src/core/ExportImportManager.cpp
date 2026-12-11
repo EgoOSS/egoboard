@@ -315,6 +315,26 @@ constexpr qint64 kMaxPayloadBytes = 32LL * 1024 * 1024;
 constexpr qint64 kMaxFileBytes = 512LL * 1024 * 1024;
 constexpr int kMaxTextChars = 1024 * 1024;
 constexpr int kMaxBlobBytes = 10 * 1024 * 1024;
+// Decompression-bomb cap (security hardening): qCompress announces the
+// expected uncompressed size in a 4-byte big-endian header. A 32 MiB payload
+// could legitimately expand to far more, so qUncompress must never run on a
+// file whose header promises more than this cap — nothing that passes the
+// downstream kMaxTextChars/kMaxBlobBytes limits can ever need that much.
+constexpr qint64 kMaxUncompressedBytes = 32LL * 1024 * 1024;
+
+// Reads the qCompress header (4-byte big-endian expected size) and refuses
+// payloads that announce an expansion past the cap. Malformed/short payloads
+// are rejected too; qUncompress would refuse them anyway.
+bool announcedUncompressedSizeWithinCap(const QByteArray &payload)
+{
+    if (payload.size() < 4)
+        return false;
+    const quint32 expected = (quint32(quint8(payload.at(0))) << 24)
+        | (quint32(quint8(payload.at(1))) << 16)
+        | (quint32(quint8(payload.at(2))) << 8)
+        | quint32(quint8(payload.at(3)));
+    return qint64(expected) <= kMaxUncompressedBytes;
+}
 
 struct Tab {
     QString name;
@@ -398,6 +418,13 @@ bool readItemV2Body(QDataStream *stream, QVariantMap *data, QString *error)
             return false;
         }
         if (compressFlag) {
+            if (!announcedUncompressedSizeWithinCap(payload)) {
+                if (error)
+                    *error = QObject::tr("Corrupt CopyQ export: the compressed item payload "
+                                         "announces an oversized expansion.");
+                stream->setStatus(QDataStream::ReadCorruptData);
+                return false;
+            }
             const QByteArray uncompressed = qUncompress(payload);
             if (uncompressed.isEmpty()) {
                 if (error)
@@ -461,6 +488,13 @@ bool readOneItem(QDataStream *stream, QVariantMap *data, QString *error)
             return false;
         }
         if (!payload.isEmpty()) {
+            if (!announcedUncompressedSizeWithinCap(payload)) {
+                if (error)
+                    *error = QObject::tr("Corrupt CopyQ export: the compressed item payload "
+                                         "announces an oversized expansion.");
+                stream->setStatus(QDataStream::ReadCorruptData);
+                return false;
+            }
             const QByteArray uncompressed = qUncompress(payload);
             if (uncompressed.isEmpty()) {
                 if (error)
