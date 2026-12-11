@@ -21,6 +21,7 @@ public:
         ColorRole,
         IconRole,
         EntryCountRole,
+        NameRole, // group name alone; the delegate paints the count apart
     };
 
     explicit GroupTreeModel(BookmarkManager *bookmarks, QObject *parent = nullptr,

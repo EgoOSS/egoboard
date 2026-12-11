@@ -213,6 +213,8 @@ QVariant GroupTreeModel::data(const QModelIndex &index, int role) const
         return group.icon;
     case EntryCountRole:
         return count;
+    case NameRole:
+        return group.name;
     default:
         return {};
     }
@@ -225,6 +227,7 @@ QHash<int, QByteArray> GroupTreeModel::roleNames() const
     roles.insert(ColorRole, "color");
     roles.insert(IconRole, "icon");
     roles.insert(EntryCountRole, "entryCount");
+    roles.insert(NameRole, "name");
     return roles;
 }
 

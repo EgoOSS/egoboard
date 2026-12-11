@@ -129,6 +129,8 @@ void TestGroupTreeModel::modelRoles()
     QCOMPARE(model.data(idx, GroupTreeModel::IconRole).toString(), QStringLiteral("code-context"));
     QCOMPARE(model.data(idx, GroupTreeModel::EntryCountRole).toInt(), 0);
     QCOMPARE(model.data(idx, Qt::DisplayRole).toString(), QStringLiteral("Development (0)"));
+    // The delegate paints the name; the count travels in its own role.
+    QCOMPARE(model.data(idx, GroupTreeModel::NameRole).toString(), QStringLiteral("Development"));
     QVERIFY(model.data(idx, Qt::ToolTipRole).toString().contains(QStringLiteral("0 entries")));
     QVERIFY(model.data(idx, Qt::DecorationRole).isValid()); // QIcon
 
@@ -136,6 +138,7 @@ void TestGroupTreeModel::modelRoles()
     QCOMPARE(roleMap.value(GroupTreeModel::GroupIdRole), QByteArray("groupId"));
     QCOMPARE(roleMap.value(GroupTreeModel::ColorRole), QByteArray("color"));
     QCOMPARE(roleMap.value(GroupTreeModel::EntryCountRole), QByteArray("entryCount"));
+    QCOMPARE(roleMap.value(GroupTreeModel::NameRole), QByteArray("name"));
 }
 
 void TestGroupTreeModel::dynamicEntryCountUpdates()
