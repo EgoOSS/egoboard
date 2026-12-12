@@ -33,6 +33,10 @@ compositor, so it is checked here, not in `--bench`.
   still activate rows and mouse drag-and-drop still assigns entries to groups.
 - At the narrowest supported window width, assign/remove entries in nested
   groups and confirm counts update promptly without collapsing the tree.
+- Settings ▸ Diagnostics (P7-17): refresh the report and confirm capture,
+  privacy, OCR, automatic-backup and portal values match Settings; optional
+  subsystem availability agrees with the fallback shown by its UI. PipeWire
+  reports build support only, not proof that a session is or is not being shared.
 - With a high-contrast scheme, navigate the tour, cheatsheet, palette, and
   settings using only the keyboard. Check focus visibility, selected-row text,
   and pseudo-long German labels for clipping; confirm `Reduce motion` is

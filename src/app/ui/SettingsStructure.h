@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QtGlobal>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -51,6 +52,37 @@ struct AboutInfo {
     QString gitCommit; // short commit id for this build
     QStringList paragraphs; // short description, license, local-only note
 };
+
+// Whitelisted diagnostics values. Do not add backup paths, custom regexes,
+// ignored app names, or content-bearing user data here.
+struct DiagnosticsSnapshot {
+    bool ftsAvailable = false;
+    qint64 ftsRows = -1;
+    bool captureText = true;
+    bool captureRichText = true;
+    bool captureImages = true;
+    bool captureFiles = true;
+    bool monitorPrimarySelection = false;
+    bool pauseOnLock = true;
+    QString sensitiveMode;
+    bool privacyBlur = false;
+    int expireRuleCount = 0;
+    bool ocrEnabled = true;
+    bool ocrAvailable = false;
+    QString ocrLanguage;
+    int ocrMaxChars = 0;
+    bool automaticBackupsEnabled = false;
+    int backupKeep = 0;
+    bool zipBackupsAvailable = false;
+    bool databaseSnapshotAvailable = false;
+    bool portalPasteEnabled = false;
+    bool portalAvailable = false;
+    bool pipeWireProbeBuilt = false;
+};
+
+// Effective feature flags and optional subsystem availability, in stable
+// copyable lines for the Diagnostics report.
+QStringList diagnosticsLines(const DiagnosticsSnapshot &snapshot);
 
 // The settings sidebar itself (empty): full-width list rows, icon on the
 // left, label on the right. Single source of truth for the view config —

@@ -147,6 +147,7 @@ private slots:
     void settingsDeferredSnapshotsNeverTouchStorageOffThread();
     void settingsDeferredDeliverySurvivesEarlyClose();
     void settingsRepeatedOpenCloseStressesTheHandoff();
+    void settingsDiagnosticsShowEffectiveFlagsAndAvailability();
     void imageJpegEncoderRoundTripsPixels();
     void imageJpegEncoderRejectsUndecodableBlobs();
     void imageExportDialogDefaultsToSelection();
@@ -1563,6 +1564,60 @@ void TestUiDesign::settingsSidebarPlanGroupsNormalAndAdvanced()
     QVERIFY(!rows.last().header);
     QCOMPARE(rows.last().label, QStringLiteral("About"));
     QCOMPARE(rows.last().page, 10);
+}
+
+void TestUiDesign::settingsDiagnosticsShowEffectiveFlagsAndAvailability()
+{
+    SettingsStructure::DiagnosticsSnapshot snapshot;
+    snapshot.ftsAvailable = false;
+    snapshot.captureText = true;
+    snapshot.captureRichText = false;
+    snapshot.captureImages = true;
+    snapshot.captureFiles = false;
+    snapshot.monitorPrimarySelection = true;
+    snapshot.pauseOnLock = false;
+    snapshot.sensitiveMode = QStringLiteral("redact");
+    snapshot.privacyBlur = true;
+    snapshot.expireRuleCount = 2;
+    snapshot.ocrEnabled = false;
+    snapshot.ocrAvailable = true;
+    snapshot.ocrLanguage = QStringLiteral("eng");
+    snapshot.ocrMaxChars = 4096;
+    snapshot.automaticBackupsEnabled = true;
+    snapshot.backupKeep = 3;
+    snapshot.zipBackupsAvailable = false;
+    snapshot.databaseSnapshotAvailable = true;
+    snapshot.portalPasteEnabled = true;
+    snapshot.portalAvailable = false;
+    snapshot.pipeWireProbeBuilt = true;
+
+    const QStringList lines = SettingsStructure::diagnosticsLines(snapshot);
+    QCOMPARE(lines.size(), 7);
+    QCOMPARE(lines.at(0), QStringLiteral("FTS: unavailable; searchFallback=LIKE"));
+    QCOMPARE(lines.at(1), QStringLiteral("Capture: text=on rich=off image=on files=off "
+                                         "primarySelection=on pauseOnLock=off"));
+    QCOMPARE(lines.at(2), QStringLiteral("Privacy: sensitiveMode=redact blur=on expireRules=2"));
+    QCOMPARE(lines.at(3), QStringLiteral("OCR: enabled=off availability=available language=eng "
+                                         "maxChars=4096"));
+    QCOMPARE(lines.at(4), QStringLiteral("Backups: automatic=on keep=3 zip=unavailable "
+                                         "databaseSnapshot=available fallback=SQLite bundle"));
+    QCOMPARE(lines.at(5), QStringLiteral("PortalPaste: requested=on service=unavailable "
+                                         "fallback=notification"));
+    QCOMPARE(lines.at(6), QStringLiteral("Screencast: PipeWire probe=compiled; detection is "
+                                         "best-effort"));
+
+    snapshot.ftsAvailable = true;
+    snapshot.ftsRows = 42;
+    snapshot.pipeWireProbeBuilt = false;
+    const QStringList availableLines = SettingsStructure::diagnosticsLines(snapshot);
+    QCOMPARE(availableLines.at(0), QStringLiteral("FTS: available rows=42"));
+    QCOMPARE(availableLines.at(6), QStringLiteral("Screencast: PipeWire probe=not built; "
+                                                  "detection is best-effort"));
+
+    snapshot.ocrLanguage = QStringLiteral("eng\ninjected");
+    QCOMPARE(SettingsStructure::diagnosticsLines(snapshot).at(3),
+             QStringLiteral("OCR: enabled=off availability=available language=eng_injected "
+                            "maxChars=4096"));
 }
 
 void TestUiDesign::settingsSidebarLabelsStayFullyReadable()

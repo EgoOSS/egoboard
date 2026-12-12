@@ -95,6 +95,57 @@ AboutInfo aboutInfo(const QString &version, const QString &gitCommit)
     return info;
 }
 
+QStringList diagnosticsLines(const DiagnosticsSnapshot &snapshot)
+{
+    constexpr qsizetype kMaxDiagnosticOcrLanguageChars = 32; // Bound the copied report's setting value.
+    const auto onOff = [](bool enabled) { return enabled ? tr("on") : tr("off"); };
+    const auto availability = [](bool available) {
+        return available ? tr("available") : tr("unavailable");
+    };
+    QString ocrLanguage = snapshot.ocrLanguage.left(kMaxDiagnosticOcrLanguageChars);
+    for (QChar &character : ocrLanguage) {
+        if (!character.isLetterOrNumber() && character != QLatin1Char('-')
+            && character != QLatin1Char('_') && character != QLatin1Char('+'))
+            character = QLatin1Char('_');
+    }
+    if (ocrLanguage.isEmpty())
+        ocrLanguage = tr("unknown");
+
+    QStringList lines;
+    lines.reserve(7);
+    if (snapshot.ftsAvailable)
+        lines.append(tr("FTS: available rows=%1").arg(snapshot.ftsRows));
+    else
+        lines.append(tr("FTS: unavailable; searchFallback=LIKE"));
+    lines.append(tr("Capture: text=%1 rich=%2 image=%3 files=%4 primarySelection=%5 "
+                    "pauseOnLock=%6")
+                     .arg(onOff(snapshot.captureText), onOff(snapshot.captureRichText),
+                          onOff(snapshot.captureImages), onOff(snapshot.captureFiles),
+                          onOff(snapshot.monitorPrimarySelection), onOff(snapshot.pauseOnLock)));
+    lines.append(tr("Privacy: sensitiveMode=%1 blur=%2 expireRules=%3")
+                     .arg(snapshot.sensitiveMode.isEmpty() ? tr("unknown")
+                                                          : snapshot.sensitiveMode,
+                          onOff(snapshot.privacyBlur))
+                     .arg(snapshot.expireRuleCount));
+    lines.append(tr("OCR: enabled=%1 availability=%2 language=%3 maxChars=%4")
+                     .arg(onOff(snapshot.ocrEnabled), availability(snapshot.ocrAvailable),
+                          ocrLanguage)
+                     .arg(snapshot.ocrMaxChars));
+    lines.append(tr("Backups: automatic=%1 keep=%2 zip=%3 databaseSnapshot=%4 fallback=%5")
+                     .arg(onOff(snapshot.automaticBackupsEnabled))
+                     .arg(snapshot.backupKeep)
+                     .arg(availability(snapshot.zipBackupsAvailable),
+                          availability(snapshot.databaseSnapshotAvailable),
+                          snapshot.databaseSnapshotAvailable ? tr("SQLite bundle")
+                                                            : tr("history JSON")));
+    lines.append(tr("PortalPaste: requested=%1 service=%2 fallback=notification")
+                     .arg(onOff(snapshot.portalPasteEnabled),
+                          availability(snapshot.portalAvailable)));
+    lines.append(tr("Screencast: PipeWire probe=%1; detection is best-effort")
+                     .arg(snapshot.pipeWireProbeBuilt ? tr("compiled") : tr("not built")));
+    return lines;
+}
+
 QListWidget *createSidebar(QWidget *parent)
 {
     auto *sidebar = new QListWidget(parent);
