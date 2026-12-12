@@ -31,7 +31,7 @@ public:
     void showRecord(const ClipboardRecord &record);
     void showEmpty(const QString &message = {});
     void setScriptManager(ScriptActionManager *mgr) { m_scripts = mgr; }
-    void setSettingsManager(SettingsManager *mgr) { m_settings = mgr; }
+    void setSettingsManager(SettingsManager *mgr);
     // Drawer mode shows the header close button; inline keeps it hidden.
     void setCloseVisible(bool visible);
     // Words from the active search, marked in the current text preview.
