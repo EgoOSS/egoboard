@@ -37,10 +37,11 @@ compositor, so it is checked here, not in `--bench`.
   privacy, OCR, automatic-backup and portal values match Settings; optional
   subsystem availability agrees with the fallback shown by its UI. PipeWire
   reports build support only, not proof that a session is or is not being shared.
-- With a high-contrast scheme, navigate the tour, cheatsheet, palette, and
-  settings using only the keyboard. Check focus visibility, selected-row text,
-  and pseudo-long German labels for clipping; confirm `Reduce motion` is
-  respected.
+- With a high-contrast scheme, navigate the tour, cheatsheet, palette, settings,
+  and group drawer using only the keyboard. Check focus visibility,
+  selected-row text, and pseudo-long German labels for clipping; in the group
+  drawer, confirm the tree's accessible name and keyboard guidance are exposed.
+  Confirm `Reduce motion` is respected.
 
 ## 2. Plasma X11 session
 

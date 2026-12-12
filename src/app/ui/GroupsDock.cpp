@@ -282,6 +282,9 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
     m_tree = new DropTargetTreeView(container);
     m_tree->setModel(m_model);
     m_tree->setItemDelegate(new GroupCountDelegate(m_tree));
+    m_tree->setAccessibleName(tr("Favorite groups"));
+    m_tree->setAccessibleDescription(
+        tr("Select a group to filter history. Use the arrow keys to navigate and expand groups."));
     m_tree->setHeaderHidden(true);
     m_tree->setDragDropMode(QAbstractItemView::DragDrop);
     m_tree->setDragEnabled(true);
