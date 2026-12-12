@@ -4,6 +4,8 @@
 > Constraints (binding for all new work): Qt Widgets + KF6 only (no QML rewrite); no cloud/account/telemetry/network listeners; no bundled themes/icons (runtime-discovered, read-only); `egoboard_core` stays QtCore+Sql-only; additive data-safe migrations; parameterized SQL; Wayland-safe paste (notification/portal over injection); QPalette + contrast floors; keyboard-first AT + `Reduce motion`; every item ships with headless ctest + `--smoke` (+ `--bench` where data-scale) and a release-checklist row.
 > Full history of this file: `git log -- ROADMAP.md`.
 
+**Revision 2026-12-12 (P9 UX design backlog):** Added plan-only milestones P9-19–P9-26, ordered from consented usability research through interaction design, accessibility, visual consistency, responsive layouts, onboarding, perceived performance and privacy-preserving feedback. Existing milestones remain unchanged; no product behavior, research sessions or desktop validation is claimed.
+
 **Revision 2026-12-12 (P7-17 diagnostics):** Settings ▸ Diagnostics now formats effective capture, privacy, OCR, automatic-backup and portal settings plus FTS, ZIP/database-snapshot, portal and PipeWire build-support status through a pure helper. OCR language is capped and single-line sanitized; `tst_uidesign` covers settings, availability branches, fallbacks and report-line injection. `./scripts/test.sh` passed (`100% tests passed, 0 tests failed out of 40`; smoke OK). Live desktop parity remains an explicit release-checklist action and is not claimed here.
 
 **Revision 2026-12-12 (P7-16 count-update cache):** `GroupTreeModel` now resolves group IDs through a non-owning node hash, taking `membershipCountChanged` target lookup from a recursive tree walk to O(1). `tst_grouptreemodel` covers 256 siblings, a nested child count update, the exact `dataChanged` target, and cache invalidation on rebuild. Verified: `./scripts/test.sh` (40/40; smoke OK); `--bench=100000` passed all 14 stages, including group-tree rebuild p95 18 ms (17 ms baseline; 67 ms limit). No direct narrow-drawer UI timing is claimed; that remains a manual release check.
@@ -42,7 +44,7 @@
 
 **Revision 2026-12-04 (P5-13 seam coverage):** `IClipboardStorage` fake delivered (`tests/FakeClipboardStorage.h`, in-memory mirror of the documented dedup/summary/pagination contract); `tst_listmodel` gained two fake-driven slots (`fakeSeamPaginationAndFiltering`, `fakeSeamDedupAndLiveUpdates`) so the list model runs against the interface alone, not the concrete `StorageManager`. Composition-root wiring re-measured at 366 lines — still below the 400–500 split trigger, no split. Full gate green (36/36 + `--smoke`; new slots ASan-clean).
 
-**Status:** `v0.2.1` · Last updated: 2026-12-12 (P7-17 diagnostics).
+**Status:** `v0.2.1` · Last updated: 2026-12-12 (P9 UX design milestones added; plan-only).
 
 ## Shipped
 
@@ -63,10 +65,13 @@ Gates at last record (2026-12-01, Qt 6.8 + KF6 host): build clean (zero `-Wall -
 7. ~~**P7-17 discoverability** — delivered 2026-12-12: Diagnostics reports effective P2–P4 capture/privacy/OCR/backup/portal values and FTS, backup-format, portal, and PipeWire build-support status via a tested pure formatter; future settings pages still require search-index, per-page-reset, and responsive-scroll coverage.~~
 8. **P8-18 release gate (repeated per release)** — clean build; 100% `ctest` + offscreen `--smoke`; `--bench=100000` at/above baseline; ASan/UBSan/TSan clean; manual X11 + Plasma Wayland smoke (paste sim, shortcuts, tray, dashboard, zip, cpq); SQLCipher-on and -off compile + smoke; AppImage builds + validates with `EGOBOARD_RELEASE_BUILD=1`, pinned appimagetool/runtime, a clean AppDir scan, checksum and signature verification; desktop-entry/autostart + diagnostics sane.
 9. **AppImage host reproducibility** — Qt/KF6 and build-tool packages remain distro-managed with no repository lockfile. Record a pinned container/image digest and package snapshot for releases; do not claim the host dependencies are locked by the source tree.
+10. **P9-19–P9-26 UX/design sequence (planned)** — research-led improvements to task flows, accessibility, visual consistency, responsive layouts, onboarding, performance perception and privacy-preserving feedback; detailed objectives and acceptance criteria are appended below.
 
 Out of horizon (never-line): no semantic search, LAN-sync pairing, or browser companion without a fresh scoped proposal (privacy/compat/dep/migration/perf review each); cloud/account/telemetry/AI-exfiltration/listeners never.
 
 ## Delivery ledger (one line each; detail in `git log`)
+
+- 2026-12-12 — P9 UX/design roadmap added: repository review informed eight planned milestones covering usability research, interaction design, accessibility, visual consistency, responsive layouts, onboarding, perceived performance and privacy-preserving feedback; existing milestone text was preserved. Plan-only change; no implementation or desktop/research acceptance is claimed. First `./scripts/test.sh` had one `tst_exportimport::copyQTenThousandEntriesWithinBudget` timing overrun (5,337 ms vs 5,000 ms); the focused test passed (5.00 s), and the final `./scripts/test.sh` passed (`100% tests passed, 0 tests failed out of 40`; `egoboard smoke test: OK`).
 
 - 2026-12-12 — P7-17 diagnostics delivered: added a pure formatter and regression coverage for effective capture/privacy/OCR/backup/portal values, FTS and optional subsystem availability, fallback status, and single-line OCR-language sanitization. `./scripts/test.sh`: `100% tests passed, 0 tests failed out of 40`; `egoboard smoke test: OK`. Live desktop settings parity remains a release-checklist check and was not run in this headless pass.
 
@@ -136,4 +141,88 @@ Out of horizon (never-line): no semantic search, LAN-sync pairing, or browser co
 - No bundled themes/icons — runtime-discovered, read-only.
 - No vacuum/DB work on the GUI thread; no hardcoded paths (`QStandardPaths` + `SettingsManager`).
 
-Last updated: 2026-12-12 (P7-17 diagnostics).
+## P9 UX & design milestones (planned; chronological dependency order)
+
+This is a plan, not shipped behavior. The sequence builds on the current five-step `FirstRunTour`, `DesignTokens`, `UiHelpers`, responsive shell, `Settings ▸ Diagnostics` and widget tests; it does not propose a parallel UI architecture or telemetry/data-collection service. Calendar dates are intentionally unset; the IDs and dependencies define delivery order. Every implementation remains within Qt Widgets + KF6 and the local-only/privacy constraints above, adds widget tests and a release-checklist row, and runs the headless test/`--smoke` gate; run `--bench` for changed data paths.
+
+### P9-19 — Evidence-led usability research
+
+**Objective:** Replace assumptions with evidence about where people lose time or confidence in Egoboard's core clipboard workflows.
+
+**Deliverables:** A consent-based task protocol using synthetic clipboard entries for first capture/retrieval, search and filter recovery, pin/group/delete/undo, privacy settings, and backup/restore; an observation template; and a prioritized, de-identified findings register with task success, completion time, errors and confidence measures. Include keyboard-only and assistive-technology participants, and observe both Plasma X11 and Wayland workflows. Do not record real clipboard payloads or add telemetry.
+
+**Dependencies:** None. Host-blocked P2-B/P4-12 manual validation is not a prerequisite; use a separate supported session when needed.
+
+**Acceptance criteria:** The protocol and target cohort are documented before sessions; the findings report states sample limits and ties each issue to a reproducible step and evidence; no personal clipboard content or identifying participant data is retained; findings are prioritized and traceable into later P9 milestones; a research-session row is added to `docs/release-checklist.md`.
+
+### P9-20 — Task flows and interaction contracts
+
+**Objective:** Make Egoboard's frequent actions predictable across the main window, quick-paste popup, command palette and settings.
+
+**Deliverables:** Research-backed flow/state maps for capture → find/filter → preview → paste, quick-paste, `Ctrl+K`/`>` commands, pin/group/delete/undo, settings search, and backup/import/restore. Specify keyboard-first focus, selection, Escape/Back behavior, empty/loading/error states, stale selections, permission fallbacks and destructive-action recovery using the existing Qt Widgets surfaces.
+
+**Dependencies:** P9-19.
+
+**Acceptance criteria:** Each flow names its entry point, success state, recovery path and keyboard path; each interaction rule maps to a Qt Test case or a named manual checklist step; no flow requires a network service, a new UI toolkit, or a change to the `egoboard_core` boundary.
+
+### P9-21 — Accessibility and input parity
+
+**Objective:** Validate assistive use end to end, beyond the accessible names and keyboard coverage already present in the widgets.
+
+**Deliverables:** An accessibility inventory and test matrix for history/search, preview, quick-paste, command palette, timeline, groups drawer, settings, dashboard, dialogs and the existing tour. Cover accessible roles/names/descriptions, focus order/restoration, keyboard operation, selected/disabled state, contrast, text scaling, touch targets and `Reduce motion`.
+
+**Dependencies:** P9-20.
+
+**Acceptance criteria:** Add automated tests for custom-control accessibility metadata, keyboard navigation and focus recovery; run a screen-reader pass (Orca where available) and keyboard-only acceptance on Plasma X11 and Wayland; check high-contrast schemes, pseudo-long translations, 125%/150% scaling and reduced motion. Record the exact session/tool availability and unresolved issues in the release checklist; do not treat offscreen tests as compositor or screen-reader evidence.
+
+### P9-22 — Visual consistency and theme integrity
+
+**Objective:** Make hierarchy, states and affordances feel coherent across all user-facing surfaces without fighting Plasma themes.
+
+**Deliverables:** A component/state inventory covering primary and secondary actions, hover/focus/selection/disabled states, sensitive previews, empty/error/loading panels and dialogs; consolidate any verified drift through `DesignTokens`, `UiHelpers`, `QPalette`, `TextAppearance` and runtime-discovered icons/schemes. Keep appearance changes on the shared apply path; add no hardcoded color palette or bundled assets.
+
+**Dependencies:** P9-21.
+
+**Acceptance criteria:** `check-designtokens.sh` and contrast tests pass; light, dark and high-contrast installed schemes retain readable text, focus and selected-row states; missing optional theme resources degrade to the system default; manual visual review is recorded for the surfaces in the inventory and a release-checklist row is added.
+
+### P9-23 — Responsive layouts and touch validation
+
+**Objective:** Ensure the existing narrow/medium/wide shell, settings sidebar, preview and group drawers remain usable at real window sizes and input scales.
+
+**Deliverables:** Boundary-focused geometry tests for the existing 560/640/720/1100 px layout thresholds and widget coverage for history, settings, popups, preview and nested groups; documented minimum-size and overflow behavior. Extend the current fractional-scale, touch and narrow-drawer checklist rather than introducing competing breakpoints.
+
+**Dependencies:** P9-22.
+
+**Acceptance criteria:** Offscreen tests cover threshold transitions and 600/800/1366 px windows; Plasma X11 and Wayland manual checks at 125%/150% confirm no clipped or unreachable controls, preview/group actions remain discoverable, touch scrolling and taps work, and group counts remain visible. Verify interactive targets against the existing `DesignTokens` floors and record compositor-dependent evidence separately.
+
+### P9-24 — First-success onboarding
+
+**Objective:** Help a new user complete the first useful capture → find → paste cycle without making onboarding a prerequisite or weakening privacy.
+
+**Deliverables:** Research-backed updates to the existing five-step `FirstRunTour` and no-history empty state, with a clear first-success path, truthful platform/permission guidance, and obvious skip, replay and help paths. Keep the tour's privacy and backup cautions; do not create or capture sample clipboard data. Align the stale tour-step count in `AGENT.md` with the implementation and tests.
+
+**Dependencies:** P9-23.
+
+**Acceptance criteria:** `tst_tour` covers first-run, skip/dismiss, completion, replay and accessible progress; `tst_uidesign` covers the empty-state path and keyboard activation. A manual first-run task succeeds on both X11 and Wayland without storing personal content or requiring optional integrations; long text, focus, `Reduce motion` and accessibility behavior pass the P9-21 matrix.
+
+### P9-25 — Perceived performance and state feedback
+
+**Objective:** Keep the interface responsive and honest about work, complementing the existing storage benchmarks and first-page skeleton.
+
+**Deliverables:** A local, non-telemetry timing baseline for cold first page, search-to-results, preview opening and quick-paste activation, using synthetic 50k+ histories; state rules for fast versus slow completion, stale results, empty results, errors and cancelable long operations. Reuse existing loading helpers and the P6-15 benchmark rather than adding a second performance system.
+
+**Dependencies:** P6-15 and P9-24.
+
+**Acceptance criteria:** Publish measured p50/p95 interaction timings and explicitly chosen targets; automated tests prove loading feedback clears, stale content is not presented as current, selection/focus are preserved, and reduced motion disables shimmer; data-path changes stay within `--bench=100000`/recorded p95 budgets. Update the existing real-compositor 50k+ scroll-FPS checklist row; do not claim headless benchmark timing as frame-rate evidence.
+
+### P9-26 — Privacy-preserving feedback and iteration loop
+
+**Objective:** Turn user feedback into visible product decisions without telemetry, accounts, cloud services or automatic submission.
+
+**Deliverables:** A local, opt-in feedback template/flow that users can review and explicitly export, optionally using only the sanitized `SettingsStructure::DiagnosticsSnapshot`; a maintainer triage/disposition process that maps findings to a change, deferred item or documented no-change decision and feeds the next P9 research cycle. Never include clipboard contents, source-app/window names, local paths or unreviewed diagnostic data by default.
+
+**Dependencies:** P9-19 through P9-25.
+
+**Acceptance criteria:** Tests prove the default feedback artifact excludes clipboard payloads and sensitive/local identifiers, is created only on explicit user action, and is not automatically transmitted or persisted by Egoboard; the release checklist records one complete pilot loop from opt-in feedback through a documented disposition. Feed de-identified outcomes back into the next research/roadmap revision and keep every communication user-controlled.
+
+Last updated: 2026-12-12 (P9 UX design milestones added; plan-only).
