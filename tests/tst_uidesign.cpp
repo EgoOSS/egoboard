@@ -1173,14 +1173,44 @@ void TestUiDesign::groupsOverlayDrawerFloats()
     QVERIFY(entryId > 0);
     QVERIFY(bookmarks.assignEntry(entryId, childId));
     QCOMPARE(model->data(childIndex, GroupTreeModel::EntryCountRole).toInt(), 1);
+    tree->viewport()->repaint();
+    const QImage oneEntryImage = tree->viewport()->grab().toImage();
+    QVERIFY(!oneEntryImage.isNull());
     QCOMPARE(changedSpy.count(), 1);
     QCOMPARE(resetSpy.count(), 0);
     QVERIFY(tree->isExpanded(rootIndex));
     QCOMPARE(changedSpy.constFirst().at(0).value<QModelIndex>(), childIndex);
 
-    QVERIFY(bookmarks.removeFromGroup(entryId, childId));
-    QCOMPARE(model->data(childIndex, GroupTreeModel::EntryCountRole).toInt(), 0);
+    const qint64 secondEntryId =
+        storage.insertOrUpdate(makeSettingsProbeRecord(QByteArrayLiteral("groups-drawer-entry-2"),
+                                                       QStringLiteral("Another nested entry"),
+                                                       QStringLiteral("egoboard"), 1001));
+    QVERIFY(secondEntryId > 0);
+    QVERIFY(bookmarks.assignEntry(secondEntryId, childId));
+    QCOMPARE(model->data(childIndex, GroupTreeModel::EntryCountRole).toInt(), 2);
+    tree->viewport()->repaint();
+    const QImage twoEntryImage = tree->viewport()->grab().toImage();
+    QVERIFY(!twoEntryImage.isNull());
+    const QRect childRow = tree->visualRect(childIndex);
+    QVERIFY(childRow.isValid());
+    const QRect countRegion(childRow.right() - childRow.width() / 3, childRow.top(),
+                            childRow.width() / 3, childRow.height());
+    int changedPixels = 0;
+    for (int y = countRegion.top(); y <= countRegion.bottom(); ++y) {
+        for (int x = countRegion.left(); x <= countRegion.right(); ++x) {
+            if (oneEntryImage.pixel(x, y) != twoEntryImage.pixel(x, y))
+                ++changedPixels;
+        }
+    }
+    QVERIFY2(changedPixels > 0, "the right-aligned count pill did not repaint at drawer width");
     QCOMPARE(changedSpy.count(), 2);
+    QCOMPARE(resetSpy.count(), 0);
+    QVERIFY(tree->isExpanded(rootIndex));
+
+    QVERIFY(bookmarks.removeFromGroup(entryId, childId));
+    QVERIFY(bookmarks.removeFromGroup(secondEntryId, childId));
+    QCOMPARE(model->data(childIndex, GroupTreeModel::EntryCountRole).toInt(), 0);
+    QCOMPARE(changedSpy.count(), 4);
     QCOMPARE(resetSpy.count(), 0);
     QVERIFY(tree->isExpanded(rootIndex));
 
