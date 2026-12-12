@@ -45,6 +45,7 @@ protected:
 
 private:
     QWidget *buildGeneralPage();
+    QWidget *buildAppearancePage();
     QWidget *buildCapturePage();
     QWidget *buildPrivacyPage();
     QWidget *buildHistoryPage();

@@ -1711,8 +1711,8 @@ void TestUiDesign::settingsSidebarPlanGroupsNormalAndAdvanced()
     // advanced pages, About last. Headers carry no page; pages cover the
     // whole builder order exactly once.
     const QVector<SettingsStructure::SidebarRow> rows = SettingsStructure::sidebarRows();
-    QCOMPARE(rows.size(), 12);
-    const QStringList normal{QStringLiteral("General"), QStringLiteral("Capture"),
+    QCOMPARE(rows.size(), 13);
+    const QStringList normal{QStringLiteral("General"), QStringLiteral("Appearance"), QStringLiteral("Capture"),
                              QStringLiteral("History"), QStringLiteral("Usage"),
                              QStringLiteral("Shortcuts"), QStringLiteral("Storage")};
     for (int i = 0; i < normal.size(); ++i) {
@@ -1721,19 +1721,19 @@ void TestUiDesign::settingsSidebarPlanGroupsNormalAndAdvanced()
         QCOMPARE(rows.at(i).page, i);
         QVERIFY(!rows.at(i).iconName.isEmpty());
     }
-    QVERIFY(rows.at(6).header);
-    QCOMPARE(rows.at(6).label, QStringLiteral("Advanced"));
-    QCOMPARE(rows.at(6).page, -1);
+    QVERIFY(rows.at(7).header);
+    QCOMPARE(rows.at(7).label, QStringLiteral("Advanced"));
+    QCOMPARE(rows.at(7).page, -1);
     const QStringList advanced{QStringLiteral("Privacy"), QStringLiteral("Search & Preview"),
                                QStringLiteral("Automation"), QStringLiteral("Diagnostics")};
     for (int i = 0; i < advanced.size(); ++i) {
-        QVERIFY(!rows.at(7 + i).header);
-        QCOMPARE(rows.at(7 + i).label, advanced.at(i));
-        QCOMPARE(rows.at(7 + i).page, 6 + i);
+        QVERIFY(!rows.at(8 + i).header);
+        QCOMPARE(rows.at(8 + i).label, advanced.at(i));
+        QCOMPARE(rows.at(8 + i).page, 7 + i);
     }
     QVERIFY(!rows.last().header);
     QCOMPARE(rows.last().label, QStringLiteral("About"));
-    QCOMPARE(rows.last().page, 10);
+    QCOMPARE(rows.last().page, 11);
 }
 
 void TestUiDesign::settingsDiagnosticsShowEffectiveFlagsAndAvailability()
@@ -1862,15 +1862,15 @@ void TestUiDesign::settingsSidebarFilterKeepsHeadersWithMatches()
     QVector<QStringList> texts;
     for (const auto &row : rows)
         texts.append(QStringList{row.label});
-    texts[8].append(QStringLiteral("OCR language code")); // Search & Preview knob
+    texts[9].append(QStringLiteral("OCR language code")); // Search & Preview knob
 
     const QVector<bool> ocrVisible =
         SettingsStructure::filterSidebarRows(texts, rows, QStringLiteral("ocr"));
-    QVERIFY(ocrVisible.at(8)); // the matching page
-    QVERIFY(ocrVisible.at(6)); // its group header stays
+    QVERIFY(ocrVisible.at(9)); // the matching page
+    QVERIFY(ocrVisible.at(7)); // its group header stays
     QVERIFY(!ocrVisible.at(0)); // unrelated Normal pages hide
-    QVERIFY(!ocrVisible.at(11)); // About hides too
-    QCOMPARE(SettingsStructure::firstContentRow(ocrVisible, rows), 8);
+    QVERIFY(!ocrVisible.at(12)); // About hides too
+    QCOMPARE(SettingsStructure::firstContentRow(ocrVisible, rows), 9);
 
     const QVector<bool> noneVisible =
         SettingsStructure::filterSidebarRows(texts, rows, QStringLiteral("zzz-no-match"));
