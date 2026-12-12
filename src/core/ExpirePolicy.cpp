@@ -62,13 +62,6 @@ qint64 parseAgeSeconds(const QString &field)
     return amount * multiplier;
 }
 
-bool parseBool(const QString &field)
-{
-    const QString trimmed = field.trimmed().toLower();
-    return trimmed == QStringLiteral("1") || trimmed == QStringLiteral("true")
-        || trimmed == QStringLiteral("yes") || trimmed == QStringLiteral("on");
-}
-
 } // namespace
 
 QString ExpireRule::toString() const
@@ -85,10 +78,17 @@ ExpireRule ExpireRule::fromString(const QString &encoded)
     const QStringList parts = encoded.split(QLatin1Char('|'));
     if (parts.size() != 4)
         return rule;
+    const QString keepPinnedField = parts.at(3).trimmed().toLower();
+    static const QStringList kTruthy{QStringLiteral("1"), QStringLiteral("true"),
+                                    QStringLiteral("yes"), QStringLiteral("on")};
+    static const QStringList kFalsy{QStringLiteral("0"), QStringLiteral("false"),
+                                   QStringLiteral("no"), QStringLiteral("off")};
+    if (!kTruthy.contains(keepPinnedField) && !kFalsy.contains(keepPinnedField))
+        return rule; // malformed keepPinned: reject the whole rule
     rule.contentType = parseContentType(parts.at(0));
     rule.sourceAppWildcard = parts.at(1);
     rule.ageSeconds = parseAgeSeconds(parts.at(2));
-    rule.keepPinned = parseBool(parts.at(3));
+    rule.keepPinned = kTruthy.contains(keepPinnedField);
     return rule;
 }
 

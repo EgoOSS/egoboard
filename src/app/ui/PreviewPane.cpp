@@ -555,6 +555,14 @@ void PreviewPane::setScreencastActive(bool active)
     updateBlurOverlay();
 }
 
+void PreviewPane::setSettingsManager(SettingsManager *mgr)
+{
+    if (m_settings)
+        disconnect(m_settings, &SettingsManager::changed, this, &PreviewPane::updateBlurOverlay);
+    m_settings = mgr;
+    if (m_settings)
+        connect(m_settings, &SettingsManager::changed, this, &PreviewPane::updateBlurOverlay);
+}
 void PreviewPane::updateBlurOverlay()
 {    const bool blur = UiHelpers::shouldBlurPreview(
         m_current.isValid(), m_settings ? m_settings->privacyBlur() : false,
@@ -565,6 +573,9 @@ void PreviewPane::updateBlurOverlay()
         m_blurLabel->hide();
         return;
     }
+    m_blurLabel->setText(m_screencastActive
+                             ? tr("Blurred — screen sharing detected; content stays hidden")
+                             : tr("Blurred — hover or focus to reveal"));
     // Overlay the stack area; hover/focus hides it (eventFilter below).
     m_blurLabel->setParent(m_stack);
     m_blurLabel->setGeometry(m_stack->rect().adjusted(8, 8, -8, -8));
@@ -692,9 +703,14 @@ void PreviewPane::applySearchHighlights()
 bool PreviewPane::eventFilter(QObject *watched, QEvent *event)
 {
     // R2 privacy blur: hover or focus over the overlay reveals the payload.
+    // During best-effort screen-sharing detection the overlay stays put —
+    // revealing on hover would leak the payload to the shared audience, so
+    // the reveal action is disabled there and the label says so.
     if (watched == m_blurLabel && m_blurLabel) {
-        if (event->type() == QEvent::Enter || event->type() == QEvent::FocusIn
-            || event->type() == QEvent::MouseButtonPress)
+        const bool canReveal = !m_screencastActive;
+        if (canReveal && (event->type() == QEvent::Enter
+                          || event->type() == QEvent::FocusIn
+                          || event->type() == QEvent::MouseButtonPress))
             m_blurLabel->hide();
     }
     return QWidget::eventFilter(watched, event);
