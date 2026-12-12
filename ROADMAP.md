@@ -6,6 +6,8 @@
 
 **Revision 2026-12-12 (P9 trust/accessibility audit):** Appended P9-27 and P9-28 from repository review of bounded privacy/search behavior, retention parsing, live preview blur, keyboard access and contrast. These are plan-only follow-ups; prior milestone text is preserved verbatim.
 
+**Revision 2026-12-12 (P2-B encryption-state guard coverage):** Added a hermetic backup regression test that rejects a plaintext payload marked encrypted by its manifest and verifies the existing target history survives. Focused `tst_backupservice` passed 1/1 (7.14 s); `./scripts/test.sh` passed (`100% tests passed, 0 tests failed out of 40`; smoke OK). SQLCipher backup preservation and interactive desktop checks remain unverified on this Plasma Wayland host.
+
 **Revision 2026-12-12 (P9 UX design backlog):** Added plan-only milestones P9-19–P9-26, ordered from consented usability research through interaction design, accessibility, visual consistency, responsive layouts, onboarding, perceived performance and privacy-preserving feedback. Existing milestones remain unchanged; no product behavior, research sessions or desktop validation is claimed.
 
 **Revision 2026-12-12 (P7-17 diagnostics):** Settings ▸ Diagnostics now formats effective capture, privacy, OCR, automatic-backup and portal settings plus FTS, ZIP/database-snapshot, portal and PipeWire build-support status through a pure helper. OCR language is capped and single-line sanitized; `tst_uidesign` covers settings, availability branches, fallbacks and report-line injection. `./scripts/test.sh` passed (`100% tests passed, 0 tests failed out of 40`; smoke OK). Live desktop parity remains an explicit release-checklist action and is not claimed here.
@@ -46,7 +48,7 @@
 
 **Revision 2026-12-04 (P5-13 seam coverage):** `IClipboardStorage` fake delivered (`tests/FakeClipboardStorage.h`, in-memory mirror of the documented dedup/summary/pagination contract); `tst_listmodel` gained two fake-driven slots (`fakeSeamPaginationAndFiltering`, `fakeSeamDedupAndLiveUpdates`) so the list model runs against the interface alone, not the concrete `StorageManager`. Composition-root wiring re-measured at 366 lines — still below the 400–500 split trigger, no split. Full gate green (36/36 + `--smoke`; new slots ASan-clean).
 
-**Status:** `v0.2.1` · Last updated: 2026-12-12 (P9-27–P9-28 audit follow-ups added; plan-only).
+**Status:** `v0.2.1` · Last updated: 2026-12-12 (P2-B encryption-state coverage added; manual validation remains open).
 
 ## Shipped
 
@@ -58,7 +60,7 @@ Gates at last record (2026-12-01, Qt 6.8 + KF6 host): build clean (zero `-Wall -
 
 ## Open work (delivery order)
 
-1. **P2-B milestone validation (manual, host-blocked)** — current automated evidence (2026-12-12): focused `tst_backupservice` passed 1/1 (12.31 s); `./scripts/test.sh` passed with `100% tests passed, 0 tests failed out of 40` and `egoboard smoke test: OK`. Coverage includes ZIP/fallback round-trip and overwrite, cancel cleanup, corrupt/hostile-archive rejection, and 50k-entry backup/restore. Still needed: logged-in Plasma X11 backup/restore, Plasma Wayland UI flow, and SQLCipher encrypted-backup preservation. This host is currently Plasma Wayland (Xwayland `:0` is not a separate Plasma X11 session); `pkg-config sqlcipher` is absent and `EGOBOARD_USE_SQLCIPHER=OFF`. KWin rejects the virtual-keyboard/screenshot protocols used to drive the UI. The running packaged app and real user profile were left untouched, so no manual UI result is claimed.
+1. **P2-B milestone validation (manual, host-blocked)** — current automated evidence (2026-12-12): `tst_backupservice` passed 1/1 after adding encryption-state mismatch coverage (7.14 s); `./scripts/test.sh` passed with `100% tests passed, 0 tests failed out of 40` and `egoboard smoke test: OK`. Coverage includes ZIP/fallback round-trip and overwrite, cancel cleanup, corrupt/hostile-archive rejection, encryption-state mismatch rejection without changing target history, and 50k-entry backup/restore. Still needed: logged-in Plasma X11 backup/restore, Plasma Wayland UI flow, and SQLCipher encrypted-backup preservation. This host is currently Plasma Wayland (Xwayland `:0` is not a separate Plasma X11 session); `pkg-config sqlcipher` is unavailable and `EGOBOARD_USE_SQLCIPHER=OFF`. No local desktop automation driver is installed, so the UI flow was not run. The running packaged app and real user profile were left untouched; no manual UI result is claimed.
 2. **P4-12 manual rows (manual, host-blocked)** — X11 + Plasma Wayland checklist rows per item; a GNOME/Mutter run for the data-control warning. Compositor-dependent behavior stays manual per `docs/release-checklist.md`.
 3. **P5-13 composition-root split** — preflight (2026-12-01, re-measured 2026-12-04): `ApplicationContext` constructor + `start()` wiring is 366 lines, below the 400–500-line split trigger, so no root extraction is warranted yet. Seam-coverage acceptance closed 2026-12-04: tests exercise both seams with fakes (`IActiveWindowTracker` fakes in `tst_clipboardwatcher`/`tst_datacontrol`; `IClipboardStorage` fake in `tst_listmodel` via `tests/FakeClipboardStorage.h`). Re-measure before any future split into `PlatformServicesFactory` + `UiWiring`; keep dependencies acyclic and behavior unchanged.
 4. ~~**P5-14 consistency sweeps** — delivered 2026-12-11: `scripts/check-designtokens.sh`, `scripts/check-tr.sh`, `scripts/check-sqlcipher.sh` plus `check-qsqldatabase.sh` wired as `ctest` entries (40/40); `scripts/test.sh` runs all four before the build. No theme-behavior change.~~
@@ -74,6 +76,8 @@ Gates at last record (2026-12-01, Qt 6.8 + KF6 host): build clean (zero `-Wall -
 Out of horizon (never-line): no semantic search, LAN-sync pairing, or browser companion without a fresh scoped proposal (privacy/compat/dep/migration/perf review each); cloud/account/telemetry/AI-exfiltration/listeners never.
 
 ## Delivery ledger (one line each; detail in `git log`)
+
+- 2026-12-12 — P2-B validation advance: `tst_backupservice::encryptedBackupIsRejectedBeforePlaintextOverwrite` verifies a valid manifest claiming encryption cannot overwrite a plaintext database and leaves existing history intact. Focused `ctest --test-dir build -R '^tst_backupservice$' --output-on-failure` passed 1/1 (7.14 s); final `./scripts/test.sh` passed (`100% tests passed, 0 tests failed out of 40`; `egoboard smoke test: OK`). This does not prove SQLCipher snapshot/restore. Manual Plasma X11, Wayland UI, and SQLCipher rows remain open; this host is Wayland, SQLCipher is unavailable, and no local desktop automation driver is installed. No user profile or running app was used.
 
 - 2026-12-12 — P9-27/P9-28 audit follow-ups appended from repository review; added matching open release-checklist rows for P9-19–P9-28. Planning only: no product fixes, research sessions, or manual acceptance are claimed.
 
@@ -251,4 +255,4 @@ This is a plan, not shipped behavior. The sequence builds on the current five-st
 
 **Acceptance criteria:** Qt tests navigate every cheatsheet row and add, remove, and reorder a transform using only the keyboard; assistive-technology roles/names and focus return are verified. Contrast tests cover the actual hint/preview foregrounds against their rendered surfaces across installed light, dark, and high-contrast schemes and meet the project's floors. Quick-paste click, double-click, and Enter each cause no more than one paste. Complete keyboard-only and Orca review, plus 125%/150% scale checks on Plasma X11 and Wayland; record desktop evidence in `docs/release-checklist.md`. Run `./scripts/test.sh` and `--smoke`.
 
-Last updated: 2026-12-12 (P9-27–P9-28 audit follow-ups added; plan-only).
+Last updated: 2026-12-12 (P2-B encryption-state regression coverage added; manual desktop and SQLCipher validation remain open).

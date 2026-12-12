@@ -13,6 +13,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QElapsedTimer>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSignalSpy>
 #include <QSqlQuery>
 #include <QTemporaryDir>
@@ -30,6 +32,7 @@ private slots:
     void backupPackageRoundTripsDatabaseAndSettings();
     void backupCancelLeavesNoPartialPackage();
     void corruptPackageIsRejectedBeforeOverwrite();
+    void encryptedBackupIsRejectedBeforePlaintextOverwrite();
     void hostileNativeBackupTriggersAreRejectedBeforeOverwrite();
     void oversizedMetadataIsRejectedBeforeReadingPayloads();
     void backupFormatUsesAvailableDependencies();
@@ -295,6 +298,101 @@ void TestBackupService::corruptPackageIsRejectedBeforeOverwrite()
     QCOMPARE(unchanged.stats().entryCount, qint64(1));
     FilterSpec filter;
     filter.searchText = QStringLiteral("keep me");
+    QCOMPARE(unchanged.fetchPage(filter, {}, 10).size(), 1);
+}
+
+void TestBackupService::encryptedBackupIsRejectedBeforePlaintextOverwrite()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString targetPath = dir.filePath(QStringLiteral("history.db"));
+    {
+        StorageManager storage(targetPath);
+        ClipboardRecord survivor;
+        survivor.hash = QByteArrayLiteral("must-survive-encryption-mismatch");
+        survivor.type = ContentType::Text;
+        survivor.textData = QStringLiteral("keep this history");
+        survivor.preview = survivor.textData;
+        survivor.timestamp = 1000;
+        QVERIFY(storage.insertOrUpdate(survivor) > 0);
+    }
+
+    const QString payloadSource = dir.filePath(QStringLiteral("payload-source.db"));
+    {
+        StorageManager storage(payloadSource);
+        ClipboardRecord record;
+        record.hash = QByteArrayLiteral("encrypted-backup-payload");
+        record.type = ContentType::Text;
+        record.textData = QStringLiteral("backup payload");
+        record.preview = record.textData;
+        record.timestamp = 2000;
+        QVERIFY(storage.insertOrUpdate(record) > 0);
+    }
+
+    const QString backupPath = dir.filePath(QStringLiteral("encryption-state.backup"));
+    QVERIFY(QDir().mkpath(backupPath));
+    const QString payloadPath = QDir(backupPath).filePath(QStringLiteral("database.sqlite"));
+    QVERIFY(QFile::copy(payloadSource, payloadPath));
+
+    SettingsManager settings;
+    settings.setBackupsEnabled(false);
+    const QByteArray settingsJson = QJsonDocument(settings.exportToJson())
+                                        .toJson(QJsonDocument::Compact);
+    const QString settingsPath = QDir(backupPath).filePath(QStringLiteral("settings.json"));
+    QFile settingsFile(settingsPath);
+    QVERIFY(settingsFile.open(QIODevice::WriteOnly));
+    QCOMPARE(settingsFile.write(settingsJson), qint64(settingsJson.size()));
+    settingsFile.close();
+
+    const auto fileMetadata = [](const QString &path, QJsonObject *metadata) {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly))
+            return false;
+        const QByteArray bytes = file.readAll();
+        if (file.error() != QFile::NoError)
+            return false;
+        metadata->insert(QStringLiteral("size"), double(bytes.size()));
+        metadata->insert(
+            QStringLiteral("sha256"),
+            QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256)
+                                    .toHex()));
+        return true;
+    };
+    QJsonObject payloadMetadata;
+    QJsonObject settingsMetadata;
+    QVERIFY(fileMetadata(payloadPath, &payloadMetadata));
+    QVERIFY(fileMetadata(settingsPath, &settingsMetadata));
+
+    QJsonObject entries;
+    entries.insert(QStringLiteral("database.sqlite"), payloadMetadata);
+    entries.insert(QStringLiteral("settings.json"), settingsMetadata);
+    QJsonObject manifest;
+    manifest.insert(QStringLiteral("format"), QStringLiteral("egoboard-backup"));
+    manifest.insert(QStringLiteral("version"), 1);
+    manifest.insert(QStringLiteral("payload"), QStringLiteral("database.sqlite"));
+    manifest.insert(QStringLiteral("payloadFormat"), QStringLiteral("sqlite"));
+    manifest.insert(QStringLiteral("databaseEncrypted"), true);
+    manifest.insert(QStringLiteral("entries"), entries);
+    QFile manifestFile(QDir(backupPath).filePath(QStringLiteral("manifest.json")));
+    QVERIFY(manifestFile.open(QIODevice::WriteOnly));
+    const QByteArray manifestJson = QJsonDocument(manifest).toJson(QJsonDocument::Compact);
+    QCOMPARE(manifestFile.write(manifestJson), qint64(manifestJson.size()));
+    manifestFile.close();
+
+    BackupService service(targetPath, &settings);
+    service.start();
+    QSignalSpy restoreSpy(&service, &BackupService::restoreFinished);
+    QVERIFY(service.restoreNow(backupPath, ExportImportManager::ImportMode::Overwrite));
+    QVERIFY(restoreSpy.wait(15000));
+    QCOMPARE(restoreSpy.count(), 1);
+    QCOMPARE(restoreSpy.first().at(0).toBool(), false);
+    QVERIFY(restoreSpy.first().at(2).toString().contains(
+        QStringLiteral("SQLCipher state does not match")));
+
+    StorageManager unchanged(targetPath);
+    QCOMPARE(unchanged.stats().entryCount, qint64(1));
+    FilterSpec filter;
+    filter.searchText = QStringLiteral("keep this history");
     QCOMPARE(unchanged.fetchPage(filter, {}, 10).size(), 1);
 }
 
