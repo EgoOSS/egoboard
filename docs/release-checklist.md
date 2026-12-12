@@ -121,12 +121,21 @@ compositor, so it is checked here, not in `--bench`.
   `./scripts/validate-appimage.sh` (or `packaging/appimage/validate-appimage.sh`).
   When built with libzip, validation also checks that libzip is bundled; without
   it the AppImage uses the multi-file backup fallback.
-- AppImage provenance (security): build with `APPIMAGETOOL_SHA256` pinned (the
-  script refuses a mismatched appimagetool and warns when it is unset — publish
-  the value with the release notes), keep `trivy`/`grype` installed so the
-  bundled-library gate runs (or accept the loud warning), and ship
-  `Egoboard-<version>-<arch>.AppImage.sha256` + the GPG `.sig` produced when
-  `EGOBOARD_SIGN_KEY` is set.
+- AppImage provenance (security): build with
+  `EGOBOARD_RELEASE_BUILD=1 EGOBOARD_SIGN_KEY=YOUR_GPG_KEY_ID ./scripts/build-appimage.sh`.
+  Missing scanner/signing prerequisites, scan skips, and HIGH/CRITICAL findings
+  fail before image assembly. The script pins appimagetool 1.9.1 and Type-2 runtime
+  20251108 by architecture-specific SHA-256; do not bypass those pins. If using
+  custom offline files, provide their SHA-256 values via
+  `EGOBOARD_APPIMAGETOOL_SHA256` and `EGOBOARD_APPIMAGE_RUNTIME_SHA256`.
+  Publish the `.AppImage.sha256` and detached `.sig` with the image. On a clean
+  verification host, substitute the produced image filename in
+  `sha256sum -c Egoboard-0.2.1-x86_64.AppImage.sha256` and
+  `gpg --verify Egoboard-0.2.1-x86_64.AppImage.sig Egoboard-0.2.1-x86_64.AppImage`;
+  confirm the signing-key fingerprint via a separately trusted channel before
+  accepting it. Record the host
+  distribution/image digest and package snapshot because Qt/KF6 build packages
+  remain distribution-managed rather than locked by this repository.
 - Wayland protocol XML: `configure` verifies the pinned SHA-256 of every
   vendored `third_party/protocols/*.xml` (see its README for upstreams); a
   re-vendor updates the hash and the README together.

@@ -8,6 +8,11 @@ backports repository.
 
 ## Required build dependencies
 
+Build dependencies are resolved from the selected distribution's package
+repositories; this source tree does not claim a lockfile for host Qt/KF6 ABI
+packages. For a repeatable release build, record the distribution/image digest
+and package snapshot alongside the release.
+
 - CMake 3.24 or newer, Ninja, and a C++20 compiler.
 - Qt 6.8 or newer: Core, Gui, Widgets, Sql, DBus, Concurrent, Network,
   WaylandClient, and Qml. The Qt Test component is also needed when building
@@ -176,16 +181,34 @@ are installed. To disable ZIP backups, use `-DEGOBOARD_ENABLE_ZIP_BACKUPS=OFF`.
 ./scripts/validate-appimage.sh
 ```
 
-AppImage packaging also needs `appimagetool`, `mksquashfs` (usually from
-`squashfs-tools`), Python 3, `binutils` for `readelf` during validation, and
-`curl` if the script must download appimagetool.
+AppImage packaging also needs `mksquashfs` (usually from `squashfs-tools`),
+Python 3, `binutils` for `readelf` during validation, `curl`, and `sha256sum`.
 The packaging script installs a Release build into an AppDir, bundles Qt/KF6
-plugins and shared libraries, then creates the image under `dist/`. It removes
-and recreates its AppDir staging directory (`build-appimage/AppDir`) on each
-run. Set `EGOBOARD_APPIMAGE_BUILD_DIR`, `EGOBOARD_APPIMAGE_APPDIR`, or
-`EGOBOARD_APPIMAGE_OUTPUT_DIR` to move those generated files elsewhere.
+plugins and shared libraries, scans the complete AppDir when `trivy` or `grype`
+is installed, then creates the image under `dist/`. The default tool inputs are
+appimagetool 1.9.1 and the AppImage Type-2 runtime 20251108, pinned by
+architecture-specific SHA-256 digests from their official GitHub release asset
+metadata. Downloads are written to a temporary file and verified before they
+are made executable or used; cached files are re-verified on every run. The
+private cache directory is `packaging/appimage/tools/` (mode `0700`).
 
-The first online build may download appimagetool and an AppImage Type-2 runtime.
-For an offline build, make appimagetool available at
-`packaging/appimage/tools/appimagetool` or in `PATH`, and set
-`EGOBOARD_APPIMAGE_RUNTIME_FILE` to a local Type-2 runtime file.
+The script removes and recreates its AppDir staging directory
+(`build-appimage/AppDir`) on each run. It refuses staging paths that resolve to
+the repository root, build/output directories, home directory, or protected
+system roots; a staging path inside the source tree must be below the build
+directory. Set `EGOBOARD_APPIMAGE_BUILD_DIR`, `EGOBOARD_APPIMAGE_APPDIR`, or
+`EGOBOARD_APPIMAGE_OUTPUT_DIR` to move generated files elsewhere, choosing a
+dedicated staging directory because its contents are recreated.
+
+For offline builds, set `EGOBOARD_APPIMAGETOOL` to a local executable and
+`EGOBOARD_APPIMAGETOOL_SHA256` to its trusted 64-digit SHA-256. A custom
+`EGOBOARD_APPIMAGE_RUNTIME_FILE` likewise requires
+`EGOBOARD_APPIMAGE_RUNTIME_SHA256`. The script does not silently select an
+unverified `appimagetool` from `PATH`.
+
+A normal developer build may continue without a vulnerability scanner (with a
+warning), or explicitly skip scanning with `EGOBOARD_SKIP_VULN_SCAN=1`. A
+release build is fail-closed: run with `EGOBOARD_RELEASE_BUILD=1`, install
+`trivy` or `grype`, and configure `EGOBOARD_SIGN_KEY` for an available GPG
+secret key. Release mode refuses scan skips or missing tooling/keys; scan
+findings stop packaging before the AppImage is assembled.

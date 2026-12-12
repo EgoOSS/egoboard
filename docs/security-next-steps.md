@@ -105,10 +105,15 @@ history, not here:
 
 ## P2 — platform / supply chain (remaining process work)
 
-- [ ] **AppImage provenance (release process).** The build script now scans
-  the bundled libraries with `trivy`/`grype` (fails on HIGH/CRITICAL),
-  writes `<name>.AppImage.sha256`, and GPG-signs when `EGOBOARD_SIGN_KEY` is
-  set. Still open: publish `APPIMAGETOOL_SHA256` with every release (the
-  script verifies it when set and refuses on mismatch), build inside a pinned
-  container image, and verify the published signature in
+- ◐ **AppImage provenance (release process).** Delivered (2026-12-11):
+  appimagetool 1.9.1 and Type-2 runtime 20251108 are pinned by official
+  per-architecture SHA-256 digests; downloads use temporary files and cached
+  artifacts are re-verified before use. Custom offline tools/runtimes require
+  explicit trusted digests. The complete AppDir is scanned before assembly;
+  release mode (`EGOBOARD_RELEASE_BUILD=1`) fails closed on missing scanners,
+  skip requests, HIGH/CRITICAL findings, or missing GPG signing keys. Checksum
+  output is atomic. The validator no longer evaluates caller-controlled paths
+  as shell code and has a crafted-filename regression test. Remaining: use a
+  pinned host/container image for distro-managed Qt/KF6 and build dependencies,
+  and follow the clean-host checksum/signature verification in
   `docs/release-checklist.md` before tagging.
