@@ -177,9 +177,10 @@ Keep these rows unchecked until their stated evidence exists. Offscreen tests do
 not substitute for research sessions, screen-reader, compositor, or touch
 acceptance; record exact environment blockers rather than inferring success.
 
-- [ ] **P9-19 — Usability research:** run the consented task sessions against
-  the documented protocol; record sample limits, reproducible task evidence,
-  and de-identified findings without retaining clipboard content.
+- [ ] **P9-19 — Usability research:** follow
+  [`docs/usability-research.md`](usability-research.md) for consent, synthetic
+  fixtures, tasks and note handling; record sample limits, reproducible task
+  evidence, and de-identified findings without retaining clipboard content.
 - [ ] **P9-20 — Task flows:** walk capture/find/preview/paste, quick-paste,
   command palette, delete/undo, and backup/restore flows; verify keyboard path,
   recovery, and error states on Wayland. Complete matching X11 manual checks at
