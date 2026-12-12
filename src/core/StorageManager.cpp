@@ -302,21 +302,26 @@ qint64 StorageManager::insertOrUpdate(const ClipboardRecord &record, bool *updat
 }
 
 QVector<ClipboardRecord> StorageManager::fetchPage(const FilterSpec &filter, const PageCursor &cursor,
-                                                   int limit, bool *hasMore) const
+                                                   int limit, bool *hasMore,
+                                                   bool *regexIncomplete) const
 {
     if (hasMore)
         *hasMore = false;
+    if (regexIncomplete)
+        *regexIncomplete = false;
     if (!m_db.isOpen() || limit <= 0)
         return {};
     if (filter.regexText.isEmpty())
         return fetchPageSql(filter, cursor, limit, hasMore, false);
-    return fetchPageRegex(filter, cursor, limit, hasMore);
+    return fetchPageRegex(filter, cursor, limit, hasMore, regexIncomplete);
 }
 
 QVector<ClipboardRecord> StorageManager::fetchPageRegex(const FilterSpec &filter,
                                                         const PageCursor &cursor, int limit,
-                                                        bool *hasMore) const
+                                                        bool *hasMore, bool *regexIncomplete) const
 {
+    if (regexIncomplete)
+        *regexIncomplete = false;
     if (filter.regexText.size() > 200) {
         qWarning("egoboard: regex search rejected because the pattern exceeds 200 characters");
         return {};
@@ -336,6 +341,7 @@ QVector<ClipboardRecord> StorageManager::fetchPageRegex(const FilterSpec &filter
     int scanned = 0;
     bool sourceHasMore = false;
     bool warnedLongSubject = false;
+    bool anySubjectTruncated = false;
     while (scanned < kRegexScanCap) {
         bool batchHasMore = false;
         const int batchSize = qMin(kRegexBatch, kRegexScanCap - scanned);
@@ -352,6 +358,8 @@ QVector<ClipboardRecord> StorageManager::fetchPageRegex(const FilterSpec &filter
                          kRegexMaxSubjectChars);
                 warnedLongSubject = true;
             }
+            if (subjectTruncated)
+                anySubjectTruncated = true;
             if (!matched)
                 continue;
             if (matches.size() == limit) {
@@ -370,6 +378,10 @@ QVector<ClipboardRecord> StorageManager::fetchPageRegex(const FilterSpec &filter
     if (scanned >= kRegexScanCap && sourceHasMore) {
         qWarning("egoboard: regex search scan reached the %d-row limit; results may be incomplete",
                  kRegexScanCap);
+    }
+    if ((scanned >= kRegexScanCap && sourceHasMore) || anySubjectTruncated) {
+        if (regexIncomplete)
+            *regexIncomplete = true;
     }
     return matches;
 }

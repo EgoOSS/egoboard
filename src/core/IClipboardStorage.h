@@ -47,7 +47,8 @@ public:
     virtual qint64 insertOrUpdate(const ClipboardRecord &record, bool *updatedExisting = nullptr) = 0;
 
     virtual QVector<ClipboardRecord> fetchPage(const FilterSpec &filter, const PageCursor &cursor,
-                                               int limit, bool *hasMore = nullptr) const = 0;
+                                               int limit, bool *hasMore = nullptr,
+                                               bool *regexIncomplete = nullptr) const = 0;
 
     virtual bool fetchFull(qint64 id, ClipboardRecord *out) const = 0;
 

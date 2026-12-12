@@ -83,10 +83,13 @@ public:
     }
 
     QVector<ClipboardRecord> fetchPage(const FilterSpec &filter, const PageCursor &cursor,
-                                       int limit, bool *hasMore = nullptr) const override
+                                       int limit, bool *hasMore = nullptr,
+                                       bool *regexIncomplete = nullptr) const override
     {
         if (hasMore)
             *hasMore = false;
+        if (regexIncomplete)
+            *regexIncomplete = false;
         if (limit <= 0)
             return {};
 

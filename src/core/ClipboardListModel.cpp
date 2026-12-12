@@ -219,7 +219,12 @@ void ClipboardListModel::fetchMore(const QModelIndex &parent)
         cursor.useCount = m_rows.last().useCount; // MostUsed sort mode
     }
     bool hasMore = false;
-    const auto page = m_storage->fetchPage(m_filter, cursor, kPageSize, &hasMore);
+    bool regexIncomplete = false;
+    const auto page = m_storage->fetchPage(m_filter, cursor, kPageSize, &hasMore, &regexIncomplete);
+    if (regexIncomplete && !m_regexIncomplete) {
+        m_regexIncomplete = true;
+        emit regexIncompleteChanged(true);
+    }
     if (page.isEmpty()) {
         m_canFetchMore = false;
         emit initialPageLoaded(m_rows.isEmpty());
@@ -283,6 +288,7 @@ void ClipboardListModel::setFilter(const FilterSpec &filter)
     m_filter = filter;
     m_rows.clear();
     m_canFetchMore = true;
+    m_regexIncomplete = false;
     endResetModel();
     fetchMore({});
 }

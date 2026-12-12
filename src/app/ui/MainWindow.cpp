@@ -681,6 +681,8 @@ void MainWindow::connectSignals()
     // plain model signals cover every later change.
     connect(m_model, &ClipboardListModel::initialPageLoaded, this,
             [this](bool) { hideListSkeleton(); updateEmptyState(); });
+    connect(m_model, &ClipboardListModel::regexIncompleteChanged, this,
+            [this](bool) { updateEmptyState(); });
     connect(m_model, &QAbstractItemModel::rowsInserted, this, [this] { updateEmptyState(); });
     connect(m_model, &QAbstractItemModel::rowsRemoved, this, [this] { updateEmptyState(); });
     connect(m_model, &QAbstractItemModel::modelReset, this, [this] { updateEmptyState(); });
@@ -951,15 +953,19 @@ void MainWindow::updateEmptyState()
     if (!empty)
         return;
     const bool trivial = m_model->filter().isTrivial();
+    const bool incomplete = m_model->regexIncomplete();
     m_emptyHint = UiHelpers::makeEmptyState(
-        trivial ? QStringLiteral("edit-paste") : QStringLiteral("view-filter"),
-        trivial ? tr("No entries yet") : tr("Nothing matches this filter"),
-        trivial ? tr("Copy something and it will show up here. Shortcuts: Meta+V quick paste, "
-                     "Ctrl+K commands.")
-                : tr("Try clearing some filters."),
+        incomplete ? QStringLiteral("view-filter")
+                   : (trivial ? QStringLiteral("edit-paste") : QStringLiteral("view-filter")),
+        incomplete ? tr("Results may be incomplete")
+                   : (trivial ? tr("No entries yet") : tr("Nothing matches this filter")),
+        incomplete ? tr("The search scanned only part of the history. Refine the pattern or filters.")
+                   : (trivial ? tr("Copy something and it will show up here. Shortcuts: Meta+V quick paste, "
+                                    "Ctrl+K commands.")
+                              : tr("Try clearing some filters.")),
         m_list->viewport(),
-        trivial ? QString() : tr("Clear filters"),
-        trivial ? std::function<void()>() : [this] { clearAllFilters(); }
+        (trivial && !incomplete) ? QString() : tr("Clear filters"),
+        (trivial && !incomplete) ? std::function<void()>() : [this] { clearAllFilters(); }
     );
     m_emptyHint->setAttribute(Qt::WA_TransparentForMouseEvents, true);
     m_emptyHint->setGeometry(m_list->viewport()->rect());
