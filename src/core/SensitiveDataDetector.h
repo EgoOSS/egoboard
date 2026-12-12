@@ -21,9 +21,9 @@ public:
         QString kind; // "creditcard", "credential", "token", ...
     };
 
-    static QList<Finding> scan(const QString &text);
-    static bool isSensitive(const QString &text);
-    static QStringList kinds(const QString &text);
+    static QList<Finding> scan(const QString &text, bool *scanIncomplete = nullptr);
+    static bool isSensitive(const QString &text, bool *scanIncomplete = nullptr);
+    static QStringList kinds(const QString &text, bool *scanIncomplete = nullptr);
 
     // Every built-in kind, in rule order (for settings toggles).
     static QStringList allKinds();

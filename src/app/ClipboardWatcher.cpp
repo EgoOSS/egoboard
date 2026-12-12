@@ -82,6 +82,8 @@ bool isSensitiveWithCustom(const QString &text, SettingsManager *settings)
     // Bound the work: match at most 20k chars per pattern (same budget as
     // the StorageManager regex scan). Regexes come from the SettingsManager
     // cache (P4-11): compiling per record dominated clipboard bursts.
+    // A payload we could not fully check is never reported as clean.
+    if (text.size() > 20000) return true;
     const QString subject = text.size() > 20000 ? text.left(20000) : text;
     for (const auto &entry : settings->compiledCustomSensitivePatterns()) {
         if (entry.second.match(subject).hasMatch()) return true;

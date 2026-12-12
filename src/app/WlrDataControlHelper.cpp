@@ -194,6 +194,7 @@ QByteArray hashPayloadLocal(ContentType t, const QByteArray &p) {
 bool isSensitiveWithCustom(const QString &text, SettingsManager *settings) {
     if (SensitiveDataDetector::isSensitive(text)) return true;
     if (!settings) return false;
+    if (text.size() > 20000) return true;
     const QString subject = text.size() > 20000 ? text.left(20000) : text;
     for (const auto &entry : settings->compiledCustomSensitivePatterns()) {
         if (entry.second.match(subject).hasMatch()) return true;
