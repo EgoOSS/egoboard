@@ -668,8 +668,15 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
     if (record.hash.isEmpty() && mimeData->hasHtml()) {
         QString htmlStr = mimeData->html();
         const qint64 safeStore = qBound<qint64>(0, maxStore, kMaxOfferBytes);
-        if (safeStore > 0 && qint64(htmlStr.size()) > safeStore)
-            htmlStr.truncate(qsizetype(safeStore));
+        if (safeStore > 0) {
+            const QByteArray htmlUtf8Full = htmlStr.toUtf8();
+            if (htmlUtf8Full.size() > safeStore) {
+                int chars = htmlStr.size();
+                while (chars > 0 && htmlStr.left(chars).toUtf8().size() > safeStore)
+                    --chars;
+                htmlStr.truncate(chars);
+            }
+        }
         record.type = ContentType::RichText;
         record.textData = htmlStr;
         const QByteArray htmlUtf8 = htmlStr.toUtf8();
@@ -701,7 +708,20 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
             } else {
                 record.type = ContentType::Text;
                 const qint64 safeStore = qBound<qint64>(0, maxStore, kMaxOfferBytes);
-                if (safeStore > 0 && qint64(textLocal.size()) > safeStore) { textLocal.truncate(qsizetype(safeStore)); record.preview = singleLineLocal(textLocal)+QStringLiteral(" …"); } else record.preview = singleLineLocal(textLocal);
+                if (safeStore > 0) {
+                    const QByteArray textUtf8Full = textLocal.toUtf8();
+                    if (textUtf8Full.size() > safeStore) {
+                        int chars = textLocal.size();
+                        while (chars > 0 && textLocal.left(chars).toUtf8().size() > safeStore)
+                            --chars;
+                        textLocal.truncate(chars);
+                        record.preview = singleLineLocal(textLocal) + QStringLiteral(" …");
+                    } else {
+                        record.preview = singleLineLocal(textLocal);
+                    }
+                } else {
+                    record.preview = singleLineLocal(textLocal);
+                }
                 record.textData = textLocal;
                 const QByteArray textUtf8 = textLocal.toUtf8();
                 record.sizeBytes = textUtf8.size();
