@@ -217,8 +217,8 @@ inline QColor skeletonBase(const QPalette &palette)
 }
 
 // Group row count pill (U10): the hover wash keeps the fill quiet on every
-// scheme, and the number uses the full text role — HighlightedText when the
-// row is selected — so it never drops below the text contrast floor.
+// scheme, and the number keeps the text contrast floor on idle and selected
+// rows while preserving the scheme's colors whenever they already pass.
 inline QColor groupCountFill(const QPalette &palette)
 {
     QColor color = palette.color(QPalette::Highlight);
@@ -238,8 +238,11 @@ inline QColor groupCountSurface(const QColor &base, const QColor &fill)
 
 inline QColor groupCountTextColor(const QPalette &palette, bool selected)
 {
-    if (selected)
-        return palette.color(QPalette::HighlightedText);
+    if (selected) {
+        return TextAppearance::ensureContrast(
+            palette.color(QPalette::HighlightedText), palette.color(QPalette::Highlight),
+            TextAppearance::kTextContrastRatio);
+    }
 
     const QColor fill = groupCountFill(palette);
     QColor text = palette.color(QPalette::Text);

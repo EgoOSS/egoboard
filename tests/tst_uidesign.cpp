@@ -52,6 +52,7 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTreeView>
+#include <QTransform>
 #include <QVBoxLayout>
 #include <QVector>
 #include <QWidget>
@@ -103,6 +104,7 @@ class TestUiDesign : public QObject
 
 private slots:
     void delegateTextRolesKeepTheirContrastFloor();
+    void groupCountColorsMeetContrastFloors();
     void paletteHintStaysReadableOnEveryScheme();
     void timelineCaptionFollowsTheSameFloors();
     void codeHighlighterColorsAreReadableOnEveryScheme();
@@ -185,6 +187,39 @@ void TestUiDesign::delegateTextRolesKeepTheirContrastFloor()
         const QColor selectedMeta = DesignTokens::metaTextColor(scheme.palette, true, true);
         QCOMPARE(selectedPreview, scheme.palette.color(QPalette::HighlightedText));
         QCOMPARE(selectedMeta, scheme.palette.color(QPalette::HighlightedText));
+    }
+}
+
+void TestUiDesign::groupCountColorsMeetContrastFloors()
+{
+    const QVector<Scheme> schemes = installedSchemes();
+    QVERIFY2(!schemes.isEmpty(), "no KDE color schemes installed to discover");
+
+    for (const Scheme &scheme : schemes) {
+        const QPalette &palette = scheme.palette;
+        const QColor fill = DesignTokens::groupCountFill(palette);
+        const QColor idle = DesignTokens::groupCountTextColor(palette, false);
+        const QColor baseSurface =
+            DesignTokens::groupCountSurface(palette.color(QPalette::Base), fill);
+        const QColor alternateSurface =
+            DesignTokens::groupCountSurface(palette.color(QPalette::AlternateBase), fill);
+        const QString context = scheme.id + QStringLiteral(" idle group count");
+        QVERIFY2(TextAppearance::contrastRatio(idle, baseSurface)
+                     >= TextAppearance::kTextContrastRatio,
+                 qPrintable(context + QStringLiteral(" on Base")));
+        QVERIFY2(TextAppearance::contrastRatio(idle, alternateSurface)
+                     >= TextAppearance::kTextContrastRatio,
+                 qPrintable(context + QStringLiteral(" on AlternateBase")));
+
+        const QColor selected = DesignTokens::groupCountTextColor(palette, true);
+        QVERIFY2(TextAppearance::contrastRatio(selected, palette.color(QPalette::Highlight))
+                     >= TextAppearance::kTextContrastRatio,
+                 qPrintable(scheme.id + QStringLiteral(" selected group count")));
+        if (TextAppearance::contrastRatio(palette.color(QPalette::HighlightedText),
+                                          palette.color(QPalette::Highlight))
+            >= TextAppearance::kTextContrastRatio) {
+            QCOMPARE(selected, palette.color(QPalette::HighlightedText));
+        }
     }
 }
 
@@ -1142,6 +1177,16 @@ void TestUiDesign::groupsOverlayDrawerFloats()
     const QModelIndex childIndex = model->indexForGroup(childId);
     QVERIFY(rootIndex.isValid());
     QVERIFY(childIndex.isValid());
+
+    QVERIFY(!tree->accessibleName().isEmpty());
+    QVERIFY(!tree->accessibleDescription().isEmpty());
+    tree->collapse(rootIndex);
+    tree->setCurrentIndex(rootIndex);
+    tree->setFocus();
+    QTest::keyClick(tree, Qt::Key_Right);
+    QVERIFY(tree->isExpanded(rootIndex));
+    QTest::keyClick(tree, Qt::Key_Down);
+    QCOMPARE(tree->currentIndex(), childIndex);
     tree->setExpanded(rootIndex, true);
 
     QVERIFY(!dock.isOverlayMode());
@@ -1191,10 +1236,16 @@ void TestUiDesign::groupsOverlayDrawerFloats()
     tree->viewport()->repaint();
     const QImage twoEntryImage = tree->viewport()->grab().toImage();
     QVERIFY(!twoEntryImage.isNull());
+    QCOMPARE(oneEntryImage.devicePixelRatio(), twoEntryImage.devicePixelRatio());
     const QRect childRow = tree->visualRect(childIndex);
     QVERIFY(childRow.isValid());
-    const QRect countRegion(childRow.right() - childRow.width() / 3, childRow.top(),
-                            childRow.width() / 3, childRow.height());
+    const QRect logicalCountRegion(childRow.right() - childRow.width() / 3, childRow.top(),
+                                   childRow.width() / 3, childRow.height());
+    QTransform imageScale;
+    imageScale.scale(twoEntryImage.devicePixelRatio(), twoEntryImage.devicePixelRatio());
+    const QRect countRegion =
+        imageScale.mapRect(QRectF(logicalCountRegion)).toAlignedRect().intersected(
+            twoEntryImage.rect());
     int changedPixels = 0;
     for (int y = countRegion.top(); y <= countRegion.bottom(); ++y) {
         for (int x = countRegion.left(); x <= countRegion.right(); ++x) {
