@@ -4,6 +4,8 @@
 > Constraints (binding for all new work): Qt Widgets + KF6 only (no QML rewrite); no cloud/account/telemetry/network listeners; no bundled themes/icons (runtime-discovered, read-only); `egoboard_core` stays QtCore+Sql-only; additive data-safe migrations; parameterized SQL; Wayland-safe paste (notification/portal over injection); QPalette + contrast floors; keyboard-first AT + `Reduce motion`; every item ships with headless ctest + `--smoke` (+ `--bench` where data-scale) and a release-checklist row.
 > Full history of this file: `git log -- ROADMAP.md`.
 
+**Revision 2026-12-12 (P9 trust/accessibility audit):** Appended P9-27 and P9-28 from repository review of bounded privacy/search behavior, retention parsing, live preview blur, keyboard access and contrast. These are plan-only follow-ups; prior milestone text is preserved verbatim.
+
 **Revision 2026-12-12 (P9 UX design backlog):** Added plan-only milestones P9-19–P9-26, ordered from consented usability research through interaction design, accessibility, visual consistency, responsive layouts, onboarding, perceived performance and privacy-preserving feedback. Existing milestones remain unchanged; no product behavior, research sessions or desktop validation is claimed.
 
 **Revision 2026-12-12 (P7-17 diagnostics):** Settings ▸ Diagnostics now formats effective capture, privacy, OCR, automatic-backup and portal settings plus FTS, ZIP/database-snapshot, portal and PipeWire build-support status through a pure helper. OCR language is capped and single-line sanitized; `tst_uidesign` covers settings, availability branches, fallbacks and report-line injection. `./scripts/test.sh` passed (`100% tests passed, 0 tests failed out of 40`; smoke OK). Live desktop parity remains an explicit release-checklist action and is not claimed here.
@@ -44,7 +46,7 @@
 
 **Revision 2026-12-04 (P5-13 seam coverage):** `IClipboardStorage` fake delivered (`tests/FakeClipboardStorage.h`, in-memory mirror of the documented dedup/summary/pagination contract); `tst_listmodel` gained two fake-driven slots (`fakeSeamPaginationAndFiltering`, `fakeSeamDedupAndLiveUpdates`) so the list model runs against the interface alone, not the concrete `StorageManager`. Composition-root wiring re-measured at 366 lines — still below the 400–500 split trigger, no split. Full gate green (36/36 + `--smoke`; new slots ASan-clean).
 
-**Status:** `v0.2.1` · Last updated: 2026-12-12 (P9 UX design milestones added; plan-only).
+**Status:** `v0.2.1` · Last updated: 2026-12-12 (P9-27–P9-28 audit follow-ups added; plan-only).
 
 ## Shipped
 
@@ -66,10 +68,14 @@ Gates at last record (2026-12-01, Qt 6.8 + KF6 host): build clean (zero `-Wall -
 8. **P8-18 release gate (repeated per release)** — clean build; 100% `ctest` + offscreen `--smoke`; `--bench=100000` at/above baseline; ASan/UBSan/TSan clean; manual X11 + Plasma Wayland smoke (paste sim, shortcuts, tray, dashboard, zip, cpq); SQLCipher-on and -off compile + smoke; AppImage builds + validates with `EGOBOARD_RELEASE_BUILD=1`, pinned appimagetool/runtime, a clean AppDir scan, checksum and signature verification; desktop-entry/autostart + diagnostics sane.
 9. **AppImage host reproducibility** — Qt/KF6 and build-tool packages remain distro-managed with no repository lockfile. Record a pinned container/image digest and package snapshot for releases; do not claim the host dependencies are locked by the source tree.
 10. **P9-19–P9-26 UX/design sequence (planned)** — research-led improvements to task flows, accessibility, visual consistency, responsive layouts, onboarding, performance perception and privacy-preserving feedback; detailed objectives and acceptance criteria are appended below.
+11. **P9-27 privacy and bounded-result truth (planned)** — reconcile per-entry storage limits with sensitive-data scan coverage across X11/Wayland; make malformed retention rules fail safely; surface incomplete bounded regex searches; and apply privacy-blur changes to the active preview immediately.
+12. **P9-28 keyboard and contrast closure (planned)** — make existing shortcut-reference and transform-chain flows keyboard-operable, then verify secondary-text contrast across installed themes.
 
 Out of horizon (never-line): no semantic search, LAN-sync pairing, or browser companion without a fresh scoped proposal (privacy/compat/dep/migration/perf review each); cloud/account/telemetry/AI-exfiltration/listeners never.
 
 ## Delivery ledger (one line each; detail in `git log`)
+
+- 2026-12-12 — P9-27/P9-28 audit follow-ups appended from repository review; added matching open release-checklist rows for P9-19–P9-28. Planning only: no product fixes, research sessions, or manual acceptance are claimed.
 
 - 2026-12-12 — P9 UX/design roadmap added: repository review informed eight planned milestones covering usability research, interaction design, accessibility, visual consistency, responsive layouts, onboarding, perceived performance and privacy-preserving feedback; existing milestone text was preserved. Plan-only change; no implementation or desktop/research acceptance is claimed. First `./scripts/test.sh` had one `tst_exportimport::copyQTenThousandEntriesWithinBudget` timing overrun (5,337 ms vs 5,000 ms); the focused test passed (5.00 s), and the final `./scripts/test.sh` passed (`100% tests passed, 0 tests failed out of 40`; `egoboard smoke test: OK`).
 
@@ -225,4 +231,24 @@ This is a plan, not shipped behavior. The sequence builds on the current five-st
 
 **Acceptance criteria:** Tests prove the default feedback artifact excludes clipboard payloads and sensitive/local identifiers, is created only on explicit user action, and is not automatically transmitted or persisted by Egoboard; the release checklist records one complete pilot loop from opt-in feedback through a documented disposition. Feed de-identified outcomes back into the next research/roadmap revision and keep every communication user-controlled.
 
-Last updated: 2026-12-12 (P9 UX design milestones added; plan-only).
+### P9-27 — Privacy policy and bounded-result truth
+
+**Objective:** Make privacy, retention, search and preview behavior match the limits the application actually enforces, without hiding uncertainty or creating unbounded GUI-thread work.
+
+**Deliverables:** Trace `ClipboardWatcher`, `WlrDataControlHelper`, `SensitiveDataDetector`, and `MaxItemBytes` together. Reconcile the 20,000-character custom-pattern scan, 5 Mi-character built-in scan, configurable 32 MiB entry ceiling, UTF-8 byte accounting, and Wayland's 5 MiB offer cap; define a safe, explicit outcome when a payload cannot be fully checked. Reject malformed serialized `ExpireRule::keepPinned` values rather than silently treating them as `false`. Give regex searches a user-visible incomplete-results state when `StorageManager::fetchPageRegex` reaches its row/subject cap. Route a `PrivacyBlur` setting change through the active preview immediately and make the hover/focus reveal policy during best-effort screen-sharing detection explicit. Keep clipboard data local and out of diagnostics/logs.
+
+**Dependencies:** P9-19, P9-20, P9-25, and the existing P6-15 scale/performance gate.
+
+**Acceptance criteria:** Tests place built-in and custom sensitive matches beyond current scan boundaries and exercise multibyte text at the configured byte limit through both X11 and Wayland capture paths; incomplete scans are never presented as a clean privacy result, and all work remains explicitly bounded. Malformed retention booleans cannot cause pinned history to be expired. A synthetic history that reaches the regex row cap reports incomplete results rather than an ordinary empty/no-match state. Changing `PrivacyBlur` updates the already-selected preview without reselection; the sharing indicator remains best-effort and the reveal action is clearly signaled. Run `./scripts/test.sh` and `--smoke`; storage/query changes must stay within the existing `--bench=100000` p95 gate. Record X11 and Plasma Wayland manual checks separately from headless evidence.
+
+### P9-28 — Keyboard and contrast closure for existing surfaces
+
+**Objective:** Close verified keyboard and secondary-text gaps in shipped widgets before treating the broader accessibility and visual-consistency work as complete.
+
+**Deliverables:** Make the shortcut cheatsheet's table navigable and meaningfully exposed to assistive technology; provide keyboard activation for adding/removing transforms in `TransformChainDialog` and preserve focus through reorder/remove actions. Route hint and secondary text—including the appearance preview—through the contrast-checked `TextAppearance` path instead of using raw `QPalette::Mid` as foreground text. Add exactly-once activation coverage for quick-paste mouse and keyboard paths. Keep the existing Qt Widgets architecture, `DesignTokens`, system theme discovery, and `Reduce motion` behavior.
+
+**Dependencies:** P9-21, P9-22, and P9-23.
+
+**Acceptance criteria:** Qt tests navigate every cheatsheet row and add, remove, and reorder a transform using only the keyboard; assistive-technology roles/names and focus return are verified. Contrast tests cover the actual hint/preview foregrounds against their rendered surfaces across installed light, dark, and high-contrast schemes and meet the project's floors. Quick-paste click, double-click, and Enter each cause no more than one paste. Complete keyboard-only and Orca review, plus 125%/150% scale checks on Plasma X11 and Wayland; record desktop evidence in `docs/release-checklist.md`. Run `./scripts/test.sh` and `--smoke`.
+
+Last updated: 2026-12-12 (P9-27–P9-28 audit follow-ups added; plan-only).

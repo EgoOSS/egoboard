@@ -163,3 +163,42 @@ compositor, so it is checked here, not in `--bench`.
   re-vendor updates the hash and the README together.
 - Settings ▸ Diagnostics report on the release build shows sane versions,
   pragmas, and subsystem states.
+
+## 7. P9 UX/design milestones (planned acceptance)
+
+Keep these rows unchecked until their stated evidence exists. Offscreen tests do
+not substitute for research sessions, screen-reader, compositor, or touch
+acceptance; record exact environment blockers rather than inferring success.
+
+- [ ] **P9-19 — Usability research:** run the consented task sessions against
+  the documented protocol; record sample limits, reproducible task evidence,
+  and de-identified findings without retaining clipboard content.
+- [ ] **P9-20 — Task flows:** walk capture/find/preview/paste, quick-paste,
+  command palette, delete/undo, and backup/restore flows; verify keyboard path,
+  recovery, and error states on Plasma X11 and Wayland.
+- [ ] **P9-21 — Accessibility:** complete keyboard-only and Orca passes across
+  the inventory; check focus order/restoration, names/roles, selected/disabled
+  state, contrast, pseudo-long text, touch targets, and `Reduce motion`.
+- [ ] **P9-22 — Visual consistency:** review all inventory states with installed
+  light, dark, and high-contrast schemes; confirm contrast floors and graceful
+  fallback when an optional theme resource is missing.
+- [ ] **P9-23 — Responsive layouts:** inspect 600/800/1366 px windows and
+  125%/150% scaling on both sessions; verify no clipped/unreachable controls,
+  narrow drawers, preview, touch scrolling, and count visibility.
+- [ ] **P9-24 — Onboarding:** use an isolated fresh profile on X11 and Wayland
+  to complete first capture → find → paste; verify skip/replay, truthful
+  platform guidance, keyboard access, and no sample or personal content capture.
+- [ ] **P9-25 — Performance perception:** exercise search, preview, quick-paste,
+  and scrolling with a synthetic 50k+ history; record p50/p95 and compositor
+  scroll evidence separately, plus loading, stale-result, error, and cancel
+  states with reduced motion enabled.
+- [ ] **P9-26 — Feedback loop:** complete one explicit opt-in/export pilot;
+  inspect the artifact for clipboard payloads, source-app/window names, local
+  paths, and unreviewed diagnostics; verify no automatic transmission.
+- [ ] **P9-27 — Privacy and bounded results:** test long and multibyte clipboard
+  payloads through X11 and Wayland capture, malformed `keepPinned` rules,
+  regex scan-cap disclosure, live privacy-blur changes, and the screen-sharing
+  reveal policy using synthetic secrets only.
+- [ ] **P9-28 — Keyboard and contrast closure:** navigate the cheatsheet and
+  transform chain without a pointer; verify quick-paste single activation and
+  rendered hint/preview contrast with installed themes on X11 and Wayland.
