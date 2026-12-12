@@ -104,6 +104,7 @@ class TestUiDesign : public QObject
 
 private slots:
     void delegateTextRolesKeepTheirContrastFloor();
+    void selectedTextColorsRecoverFromLowContrastHighlights();
     void groupCountColorsMeetContrastFloors();
     void paletteHintStaysReadableOnEveryScheme();
     void timelineCaptionFollowsTheSameFloors();
@@ -180,14 +181,45 @@ void TestUiDesign::delegateTextRolesKeepTheirContrastFloor()
         QVERIFY2(TextAppearance::contrastRatio(meta, base) >= TextAppearance::kDimTextContrastRatio,
                  qPrintable(scheme.id));
 
-        // On a selected row the meta line switches to the highlighted text color
-        // (the delegate's own rule). The pair itself is the scheme's choice, so
-        // only the mapping is pinned here.
+        // Selected text keeps the scheme's color when the selection pair already
+        // clears the floor, and always remains readable against the highlight.
         const QColor selectedPreview = DesignTokens::previewTextColor(scheme.palette, true, true);
         const QColor selectedMeta = DesignTokens::metaTextColor(scheme.palette, true, true);
-        QCOMPARE(selectedPreview, scheme.palette.color(QPalette::HighlightedText));
-        QCOMPARE(selectedMeta, scheme.palette.color(QPalette::HighlightedText));
+        const QColor highlight = scheme.palette.color(QPalette::Highlight);
+        const QColor highlightedText = scheme.palette.color(QPalette::HighlightedText);
+        QVERIFY(TextAppearance::contrastRatio(selectedPreview, highlight)
+                >= TextAppearance::kTextContrastRatio);
+        QVERIFY(TextAppearance::contrastRatio(selectedMeta, highlight)
+                >= TextAppearance::kTextContrastRatio);
+        if (TextAppearance::contrastRatio(highlightedText, highlight)
+            >= TextAppearance::kTextContrastRatio) {
+            QCOMPARE(selectedPreview, highlightedText);
+            QCOMPARE(selectedMeta, highlightedText);
+        }
     }
+}
+
+void TestUiDesign::selectedTextColorsRecoverFromLowContrastHighlights()
+{
+    QPalette palette;
+    const QColor highlight = QColor(QStringLiteral("#101010"));
+    const QColor highlightedText = QColor(QStringLiteral("#111111"));
+    palette.setColor(QPalette::Highlight, highlight);
+    palette.setColor(QPalette::HighlightedText, highlightedText);
+
+    const QColor selectedPreview = DesignTokens::previewTextColor(palette, true, true);
+    const QColor selectedMeta = DesignTokens::metaTextColor(palette, true, true);
+    QVERIFY(selectedPreview != highlightedText);
+    QVERIFY(selectedMeta != highlightedText);
+    QVERIFY(TextAppearance::contrastRatio(selectedPreview, highlight)
+            >= TextAppearance::kTextContrastRatio);
+    QVERIFY(TextAppearance::contrastRatio(selectedMeta, highlight)
+            >= TextAppearance::kTextContrastRatio);
+
+    QCOMPARE(DesignTokens::previewTextColor(palette, true, false),
+             palette.color(QPalette::Disabled, QPalette::HighlightedText));
+    QCOMPARE(DesignTokens::metaTextColor(palette, true, false),
+             palette.color(QPalette::Disabled, QPalette::HighlightedText));
 }
 
 void TestUiDesign::groupCountColorsMeetContrastFloors()

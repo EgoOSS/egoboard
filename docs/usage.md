@@ -32,6 +32,7 @@ Type plain words (every word must match; prefix matching with diacritics folded)
 - **Per-app ignore** with `*`/`?` wildcards (password managers belong here) plus a live tester.
 - **Encryption at rest** (opt-in SQLCipher build, key in KWallet): tick the checkbox and Apply; the database is rekeyed in place.
 - **Previews**: sensitive entries blur until hovered/focused; everything blurs automatically while the screen is shared (status-bar indicator).
+- **Theme readability**: selected-row text and group counts keep the scheme colors when they meet a 4.5:1 contrast floor; Egoboard adjusts low-contrast colors automatically. Text size and primary/secondary text colors are available in Settings ▸ Appearance.
 
 ## Backups, import/export, profiles
 
