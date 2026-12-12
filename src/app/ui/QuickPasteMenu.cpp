@@ -306,6 +306,7 @@ void QuickPasteMenu::popupAtCursor()
 void QuickPasteMenu::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
+    m_activated = false;
     // R3: focus starts in the search field so typing filters immediately.
     if (m_search) {
         m_search->setFocus();
@@ -392,9 +393,12 @@ void QuickPasteMenu::focusOutEvent(QFocusEvent *event)
 
 void QuickPasteMenu::activateRow(int row)
 {
+    if (m_activated)
+        return;
     QListWidgetItem *item = m_list->item(row);
     if (!item)
         return;
+    m_activated = true;
     const qint64 id = item->data(Qt::UserRole).toLongLong();
     hide();
     if (id != 0)
