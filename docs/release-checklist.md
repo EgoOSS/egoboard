@@ -41,8 +41,9 @@ compositor, so it is checked here, not in `--bench`.
 - With a high-contrast scheme, navigate the tour, cheatsheet, palette, settings,
   and group drawer using only the keyboard. Check focus visibility,
   selected-row text, and pseudo-long German labels for clipping; in the group
-  drawer, confirm the tree's accessible name and keyboard guidance are exposed.
-  Confirm `Reduce motion` is respected.
+  drawer, confirm the tree's accessible name and keyboard guidance are exposed
+  and both idle and selected count text remain readable. Confirm `Reduce motion`
+  is respected.
 
 ## 2. Plasma X11 session
 

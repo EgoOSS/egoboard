@@ -1,5 +1,7 @@
 #pragma once
 
+#include "TextAppearance.h"
+
 #include <QColor>
 #include <QFontMetrics>
 #include <QPalette>
@@ -224,9 +226,34 @@ inline QColor groupCountFill(const QPalette &palette)
     return color;
 }
 
+inline QColor groupCountSurface(const QColor &base, const QColor &fill)
+{
+    const qreal alpha = fill.alphaF();
+    QColor surface;
+    surface.setRgbF(fill.redF() * alpha + base.redF() * (1.0 - alpha),
+                    fill.greenF() * alpha + base.greenF() * (1.0 - alpha),
+                    fill.blueF() * alpha + base.blueF() * (1.0 - alpha));
+    return surface;
+}
+
 inline QColor groupCountTextColor(const QPalette &palette, bool selected)
 {
-    return palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
+    if (selected)
+        return palette.color(QPalette::HighlightedText);
+
+    const QColor fill = groupCountFill(palette);
+    QColor text = palette.color(QPalette::Text);
+    // The pill overlays Base/AlternateBase with a translucent highlight; hold
+    // the text floor against the colors the painter actually composites.
+    for (int pass = 0; pass < 2; ++pass) {
+        text = TextAppearance::ensureContrast(
+            text, groupCountSurface(palette.color(QPalette::Base), fill),
+            TextAppearance::kTextContrastRatio);
+        text = TextAppearance::ensureContrast(
+            text, groupCountSurface(palette.color(QPalette::AlternateBase), fill),
+            TextAppearance::kTextContrastRatio);
+    }
+    return text;
 }
 
 // Toast surface: Window color with the card elevation; text uses normal roles.
