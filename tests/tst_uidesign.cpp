@@ -1121,9 +1121,13 @@ void TestUiDesign::groupsOverlayDrawerFloats()
     QVERIFY(dir.isValid());
     StorageManager storage(dir.filePath(QStringLiteral("groups-overlay.db")));
     BookmarkManager bookmarks(storage.database());
+    const qint64 rootId = bookmarks.createGroup(QStringLiteral("Projects"), 0);
+    const qint64 childId = bookmarks.createGroup(QStringLiteral("Nested work"), rootId);
+    QVERIFY(rootId > 0);
+    QVERIFY(childId > 0);
     QWidget window;
     window.resize(800, 600);
-    GroupsDock dock(&bookmarks, &window);
+    GroupsDock dock(&bookmarks, &window, &storage);
     window.show();
     QTest::qWait(50);
 
@@ -1132,6 +1136,13 @@ void TestUiDesign::groupsOverlayDrawerFloats()
     QVERIFY(QScroller::hasScroller(tree->viewport()));
     QCOMPARE(tree->dragDropMode(), QAbstractItemView::DragDrop);
     QVERIFY(tree->dragEnabled());
+    auto *model = qobject_cast<GroupTreeModel *>(tree->model());
+    QVERIFY(model);
+    const QModelIndex rootIndex = model->indexForGroup(rootId);
+    const QModelIndex childIndex = model->indexForGroup(childId);
+    QVERIFY(rootIndex.isValid());
+    QVERIFY(childIndex.isValid());
+    tree->setExpanded(rootIndex, true);
 
     QVERIFY(!dock.isOverlayMode());
     QVERIFY(!dock.isFloating());
@@ -1150,6 +1161,29 @@ void TestUiDesign::groupsOverlayDrawerFloats()
     QTest::qWait(50);
     QCOMPARE(dock.width(), DesignTokens::GroupDrawerMinWidth);
     QVERIFY(dock.width() <= window.width() - DesignTokens::GroupDrawerGutter);
+
+    // A live count change in the narrow drawer updates only the affected row.
+    // The view keeps its expanded hierarchy instead of collapsing on a reset.
+    QSignalSpy resetSpy(model, &QAbstractItemModel::modelReset);
+    QSignalSpy changedSpy(model, &QAbstractItemModel::dataChanged);
+    const qint64 entryId =
+        storage.insertOrUpdate(makeSettingsProbeRecord(QByteArrayLiteral("groups-drawer-entry"),
+                                                       QStringLiteral("Nested entry"),
+                                                       QStringLiteral("egoboard"), 1000));
+    QVERIFY(entryId > 0);
+    QVERIFY(bookmarks.assignEntry(entryId, childId));
+    QCOMPARE(model->data(childIndex, GroupTreeModel::EntryCountRole).toInt(), 1);
+    QCOMPARE(changedSpy.count(), 1);
+    QCOMPARE(resetSpy.count(), 0);
+    QVERIFY(tree->isExpanded(rootIndex));
+    QCOMPARE(changedSpy.constFirst().at(0).value<QModelIndex>(), childIndex);
+
+    QVERIFY(bookmarks.removeFromGroup(entryId, childId));
+    QCOMPARE(model->data(childIndex, GroupTreeModel::EntryCountRole).toInt(), 0);
+    QCOMPARE(changedSpy.count(), 2);
+    QCOMPARE(resetSpy.count(), 0);
+    QVERIFY(tree->isExpanded(rootIndex));
+
     // Widening the window moves the drawer with it even if the mode did not change.
     window.resize(900, 600);
     QTest::qWait(50);
