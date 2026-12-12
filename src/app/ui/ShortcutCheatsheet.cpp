@@ -39,6 +39,9 @@ QList<ShortcutCheatsheet::Section> ShortcutCheatsheet::defaultSections()
         {tr("Command palette"),
          {
              {QStringLiteral(">"), tr("Command mode (>tag, >export, >pause…)")},
+             {QStringLiteral(">export"), tr("Export history by format")},
+             {QStringLiteral("Settings ▸ Storage"),
+              tr("ZIP/multi-file backup and restore; unencrypted CopyQ .cpq import")},
              {QStringLiteral(">dashboard"), tr("Usage dashboard (local aggregates)")},
              {QStringLiteral("Tab"), tr("Complete the suggestion")},
              {QStringLiteral("Enter"), tr("Run / paste")},

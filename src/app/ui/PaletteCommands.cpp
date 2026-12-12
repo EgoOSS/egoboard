@@ -1,8 +1,18 @@
 #include "PaletteCommands.h"
 
+#include <QCoreApplication>
 #include <QSet>
 
 namespace PaletteCommands {
+
+namespace {
+
+QString tr(const char *text)
+{
+    return QCoreApplication::translate("PaletteCommands", text);
+}
+
+} // namespace
 
 const QVector<Command> &table()
 {
@@ -34,7 +44,8 @@ const QVector<Command> &table()
          Argument::Group},
         {QStringLiteral("export"), {QStringLiteral("export"), QStringLiteral("ex")},
          QStringLiteral(">export [json|markdown|csv|html|images]"),
-         QStringLiteral("Export the history; without a format the export dialog opens"),
+         tr("Export history; without a format opens the export dialog. ZIP/multi-file "
+            "backups and unencrypted CopyQ .cpq imports are in Settings ▸ Storage."),
          Argument::Format},
         {QStringLiteral("pause"), {QStringLiteral("pause"), QStringLiteral("resume")},
          QStringLiteral(">pause"), QStringLiteral("Pause or resume clipboard capture")},

@@ -20,6 +20,24 @@ Manual row the bench cannot cover: scroll FPS. With 50k+ entries loaded, hold
 (no visible stutter) and the timeline strip keeps up. Frame rate needs a real
 compositor, so it is checked here, not in `--bench`.
 
+### UI scale, touch & accessibility (P7-16; both sessions)
+
+- Run `QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1.25 ctest --test-dir build -R '^tst_uidesign$'`
+  and repeat with `QT_SCALE_FACTOR=1.5`. These exercise Qt's scaled logical
+  geometry; they do not replace the compositor checks below.
+- On Plasma X11 and Wayland at 125% and 150% fractional scale, open the history
+  window, preview, group drawer, settings, tour, and shortcut cheatsheet. Check
+  that controls remain reachable, text/icons do not clip, and the group-count
+  pill remains visible in a narrow drawer.
+- On touch hardware, swipe-scroll the history list and group drawer; verify taps
+  still activate rows and mouse drag-and-drop still assigns entries to groups.
+- At the narrowest supported window width, assign/remove entries in nested
+  groups and confirm counts update promptly without collapsing the tree.
+- With a high-contrast scheme, navigate the tour, cheatsheet, palette, and
+  settings using only the keyboard. Check focus visibility, selected-row text,
+  and pseudo-long German labels for clipping; confirm `Reduce motion` is
+  respected.
+
 ## 2. Plasma X11 session
 
 - Log in, copy text/HTML/image/files — all four land in history with the

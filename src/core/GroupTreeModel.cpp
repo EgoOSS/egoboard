@@ -76,8 +76,10 @@ void GroupTreeModel::rebuild()
 {
     beginResetModel();
     m_entryCounts = m_bookmarks->entryCounts();
+    m_nodesById.clear();
     m_root = std::make_unique<Node>();
     const QVector<BookmarkGroup> groups = m_bookmarks->groups();
+    m_nodesById.reserve(groups.size());
     // Groups() is name-ordered, not hierarchy-ordered. Build parent-to-child
     // adjacency first, then walk out from roots so even reverse-sorted deep
     // trees are assembled in linear time. Unreachable or cyclic groups are
@@ -93,6 +95,7 @@ void GroupTreeModel::rebuild()
         auto node = std::make_unique<Node>();
         node->group = group;
         byIndex.push_back(node.get());
+        m_nodesById.insert(group.id, node.get());
         owned.push_back(std::move(node));
         if (group.parentId != 0)
             childrenByParent[group.parentId].append(i);
@@ -338,16 +341,6 @@ std::optional<BookmarkGroup> GroupTreeModel::groupForIndex(const QModelIndex &in
 
 QModelIndex GroupTreeModel::indexForGroup(qint64 groupId) const
 {
-    std::function<QModelIndex(const Node *)> walk = [&](const Node *node) -> QModelIndex {
-        for (size_t i = 0; i < node->children.size(); ++i) {
-            const Node *child = node->children.at(i).get();
-            if (child->group.id == groupId)
-                return createIndex(int(i), 0, const_cast<Node *>(child));
-            const QModelIndex deeper = walk(child);
-            if (deeper.isValid())
-                return deeper;
-        }
-        return {};
-    };
-    return walk(m_root.get());
+    const Node *node = m_nodesById.value(groupId, nullptr);
+    return node ? createIndex(node->row, 0, const_cast<Node *>(node)) : QModelIndex();
 }
