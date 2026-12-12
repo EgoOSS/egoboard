@@ -1158,8 +1158,11 @@ void TestUiDesign::groupsOverlayDrawerFloats()
     BookmarkManager bookmarks(storage.database());
     const qint64 rootId = bookmarks.createGroup(QStringLiteral("Projects"), 0);
     const qint64 childId = bookmarks.createGroup(QStringLiteral("Nested work"), rootId);
+    const qint64 grandchildId =
+        bookmarks.createGroup(QStringLiteral("A deeply nested group with a long name"), childId);
     QVERIFY(rootId > 0);
     QVERIFY(childId > 0);
+    QVERIFY(grandchildId > 0);
     QWidget window;
     window.resize(800, 600);
     GroupsDock dock(&bookmarks, &window, &storage);
@@ -1175,8 +1178,10 @@ void TestUiDesign::groupsOverlayDrawerFloats()
     QVERIFY(model);
     const QModelIndex rootIndex = model->indexForGroup(rootId);
     const QModelIndex childIndex = model->indexForGroup(childId);
+    const QModelIndex grandchildIndex = model->indexForGroup(grandchildId);
     QVERIFY(rootIndex.isValid());
     QVERIFY(childIndex.isValid());
+    QVERIFY(grandchildIndex.isValid());
 
     QVERIFY(!tree->accessibleName().isEmpty());
     QVERIFY(!tree->accessibleDescription().isEmpty());
@@ -1185,9 +1190,20 @@ void TestUiDesign::groupsOverlayDrawerFloats()
     tree->setFocus();
     QTest::keyClick(tree, Qt::Key_Right);
     QVERIFY(tree->isExpanded(rootIndex));
+
+    QSignalSpy keyboardSelectionSpy(&dock, &GroupsDock::groupSelected);
     QTest::keyClick(tree, Qt::Key_Down);
     QCOMPARE(tree->currentIndex(), childIndex);
+    QCOMPARE(keyboardSelectionSpy.count(), 1);
+    QCOMPARE(keyboardSelectionSpy.constLast().constFirst().toLongLong(), childId);
+    QTest::keyClick(tree, Qt::Key_Right);
+    QVERIFY(tree->isExpanded(childIndex));
+    QTest::keyClick(tree, Qt::Key_Down);
+    QCOMPARE(tree->currentIndex(), grandchildIndex);
+    QCOMPARE(keyboardSelectionSpy.count(), 2);
+    QCOMPARE(keyboardSelectionSpy.constLast().constFirst().toLongLong(), grandchildId);
     tree->setExpanded(rootIndex, true);
+    tree->setExpanded(childIndex, true);
 
     QVERIFY(!dock.isOverlayMode());
     QVERIFY(!dock.isFloating());
@@ -1216,31 +1232,33 @@ void TestUiDesign::groupsOverlayDrawerFloats()
                                                        QStringLiteral("Nested entry"),
                                                        QStringLiteral("egoboard"), 1000));
     QVERIFY(entryId > 0);
-    QVERIFY(bookmarks.assignEntry(entryId, childId));
-    QCOMPARE(model->data(childIndex, GroupTreeModel::EntryCountRole).toInt(), 1);
+    QVERIFY(bookmarks.assignEntry(entryId, grandchildId));
+    QCOMPARE(model->data(grandchildIndex, GroupTreeModel::EntryCountRole).toInt(), 1);
     tree->viewport()->repaint();
     const QImage oneEntryImage = tree->viewport()->grab().toImage();
     QVERIFY(!oneEntryImage.isNull());
     QCOMPARE(changedSpy.count(), 1);
     QCOMPARE(resetSpy.count(), 0);
     QVERIFY(tree->isExpanded(rootIndex));
-    QCOMPARE(changedSpy.constFirst().at(0).value<QModelIndex>(), childIndex);
+    QVERIFY(tree->isExpanded(childIndex));
+    QCOMPARE(changedSpy.constFirst().at(0).value<QModelIndex>(), grandchildIndex);
 
     const qint64 secondEntryId =
         storage.insertOrUpdate(makeSettingsProbeRecord(QByteArrayLiteral("groups-drawer-entry-2"),
                                                        QStringLiteral("Another nested entry"),
                                                        QStringLiteral("egoboard"), 1001));
     QVERIFY(secondEntryId > 0);
-    QVERIFY(bookmarks.assignEntry(secondEntryId, childId));
-    QCOMPARE(model->data(childIndex, GroupTreeModel::EntryCountRole).toInt(), 2);
+    QVERIFY(bookmarks.assignEntry(secondEntryId, grandchildId));
+    QCOMPARE(model->data(grandchildIndex, GroupTreeModel::EntryCountRole).toInt(), 2);
     tree->viewport()->repaint();
     const QImage twoEntryImage = tree->viewport()->grab().toImage();
     QVERIFY(!twoEntryImage.isNull());
     QCOMPARE(oneEntryImage.devicePixelRatio(), twoEntryImage.devicePixelRatio());
-    const QRect childRow = tree->visualRect(childIndex);
-    QVERIFY(childRow.isValid());
-    const QRect logicalCountRegion(childRow.right() - childRow.width() / 3, childRow.top(),
-                                   childRow.width() / 3, childRow.height());
+    const QRect grandchildRow = tree->visualRect(grandchildIndex);
+    QVERIFY(grandchildRow.isValid());
+    const QRect logicalCountRegion(grandchildRow.right() - grandchildRow.width() / 3,
+                                   grandchildRow.top(), grandchildRow.width() / 3,
+                                   grandchildRow.height());
     QTransform imageScale;
     imageScale.scale(twoEntryImage.devicePixelRatio(), twoEntryImage.devicePixelRatio());
     const QRect countRegion =
@@ -1258,9 +1276,9 @@ void TestUiDesign::groupsOverlayDrawerFloats()
     QCOMPARE(resetSpy.count(), 0);
     QVERIFY(tree->isExpanded(rootIndex));
 
-    QVERIFY(bookmarks.removeFromGroup(entryId, childId));
-    QVERIFY(bookmarks.removeFromGroup(secondEntryId, childId));
-    QCOMPARE(model->data(childIndex, GroupTreeModel::EntryCountRole).toInt(), 0);
+    QVERIFY(bookmarks.removeFromGroup(entryId, grandchildId));
+    QVERIFY(bookmarks.removeFromGroup(secondEntryId, grandchildId));
+    QCOMPARE(model->data(grandchildIndex, GroupTreeModel::EntryCountRole).toInt(), 0);
     QCOMPARE(changedSpy.count(), 4);
     QCOMPARE(resetSpy.count(), 0);
     QVERIFY(tree->isExpanded(rootIndex));
