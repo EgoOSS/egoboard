@@ -282,12 +282,17 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
     m_tree = new DropTargetTreeView(container);
     m_tree->setModel(m_model);
     m_tree->setItemDelegate(new GroupCountDelegate(m_tree));
+    m_tree->setAccessibleName(tr("Favorite groups"));
+    m_tree->setAccessibleDescription(
+        tr("Select a group to filter history. Use the arrow keys to navigate and expand groups."));
+    m_defaultTreeIndentation = m_tree->indentation();
     m_tree->setHeaderHidden(true);
     m_tree->setDragDropMode(QAbstractItemView::DragDrop);
     m_tree->setDragEnabled(true);
     m_tree->setAcceptDrops(true);
     m_tree->setDropIndicatorShown(true);
     m_tree->setSelectionMode(QAbstractItemView::SingleSelection);
+    UiHelpers::enableTouchScroll(m_tree);
     connect(m_tree->selectionModel(), &QItemSelectionModel::selectionChanged, this,
             &GroupsDock::onSelectionChanged);
     connect(m_model, &QAbstractItemModel::rowsInserted, this, [this] { updateEmptyState(); });
@@ -410,6 +415,11 @@ void GroupsDock::setOverlayMode(bool overlay)
     // The host is captured before setFloating: a floating dock is reparented
     // to its own window, so parentWidget() no longer names the main window.
     QWidget *host = m_host.data();
+    if (m_tree) {
+        // Save horizontal room for the count pill and elided group name while
+        // the tree is in its narrow overlay drawer.
+        m_tree->setIndentation(overlay ? DesignTokens::SpaceL : m_defaultTreeIndentation);
+    }
     setFloating(overlay);
     if (host) {
         overlay ? host->installEventFilter(this) : host->removeEventFilter(this);

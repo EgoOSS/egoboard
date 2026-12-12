@@ -62,4 +62,4 @@ The `eb ` KRunner trigger searches history with per-match actions (paste/copy/pi
 
 ## Diagnostics
 
-Settings ▸ Diagnostics shows platform state (layer-shell, data-control, portal availability), database pragmas/size, backup format availability (zip / SQLite snapshot / JSON fallback), and a copy-pasteable report (config + counts, never clipboard contents). `--crash-report` / `--read-crash-report` collect and render structured, redacted crash bundles; Settings ▸ Storage ▸ Check integrity runs `PRAGMA quick_check` with a persistent, actionable error state.
+Settings ▸ Diagnostics shows effective capture/privacy/OCR/backup/portal settings and availability for FTS, OCR, SQLCipher, ZIP/snapshot backups, layer-shell, data-control, the desktop portal, and the PipeWire screencast probe. The PipeWire line reports build support only; detection is best-effort. The page also shows database pragmas/size and a copy-pasteable report (config + counts, never clipboard contents). `--crash-report` / `--read-crash-report` collect and render structured, redacted crash bundles; Settings ▸ Storage ▸ Check integrity runs `PRAGMA quick_check` with a persistent, actionable error state.

@@ -87,6 +87,7 @@ private slots:
     void copyQMergeDedupsByContentHash();
     void copyQCancelRollsBack();
     void copyQRefusesEncryptedAndCorrupt();
+    void copyQRefusesDecompressionBomb();
     void copyQTenThousandEntriesWithinBudget();
     void cleanupTestCase();
 
@@ -2286,6 +2287,51 @@ void TestExportImport::copyQRefusesEncryptedAndCorrupt()
     const auto cut = m_io->importCopyQFile(truncated, ExportImportManager::ImportMode::Merge);
     QVERIFY(!cut.ok);
     QVERIFY(!cut.error.isEmpty());
+}
+
+void TestExportImport::copyQRefusesDecompressionBomb()
+{
+    // A compressed CopyQ payload is untrusted: its qCompress header can
+    // announce a huge expansion (decompression bomb). The importer must
+    // refuse it before any memory is allocated for the expansion.
+    const QString path = m_dir.filePath(QStringLiteral("copyq-bomb.cpq"));
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QDataStream out(&file);
+        out.setVersion(QDataStream::Qt_4_7);
+        out << QByteArray("CopyQ v4");
+        QVariantMap settings;
+        settings.insert(QStringLiteral("tabs"), QStringList{QStringLiteral("Main")});
+        out << settings;
+        QVariantMap tabMap;
+        tabMap.insert(QStringLiteral("name"), QStringLiteral("Main"));
+        QByteArray tabBytes;
+        QDataStream tab(&tabBytes, QIODevice::WriteOnly);
+        tab.setVersion(QDataStream::Qt_4_7);
+        tab << qint32(1); // one item
+        tab << qint32(-2); // v2 item body
+        tab << qint32(1); // one format
+        tab << copyQCompressMime(QStringLiteral("text/plain"));
+        tab << true; // compressData
+        // qCompress-format payload whose 4-byte big-endian header announces
+        // ~4 GiB of expansion, followed by a genuinely valid zlib body: the
+        // header alone must decide the rejection.
+        QByteArray bomb;
+        bomb.append(char(0xFF));
+        bomb.append(char(0xFF));
+        bomb.append(char(0xFF));
+        bomb.append(char(0xFF));
+        bomb += qCompress(QByteArray(64, 'x')).mid(4);
+        tab << bomb;
+        tabMap.insert(QStringLiteral("data"), tabBytes);
+        out << tabMap;
+        file.close();
+    }
+    const auto result = m_io->importCopyQFile(path, ExportImportManager::ImportMode::Merge);
+    QVERIFY(!result.ok);
+    QVERIFY(result.error.contains(QStringLiteral("oversized"), Qt::CaseInsensitive));
+    QCOMPARE(m_storage->stats().entryCount, qint64(0));
 }
 
 void TestExportImport::copyQTenThousandEntriesWithinBudget()

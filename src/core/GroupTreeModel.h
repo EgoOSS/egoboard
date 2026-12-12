@@ -62,5 +62,6 @@ private:
     BookmarkManager *m_bookmarks = nullptr;
     IClipboardStorage *m_storage = nullptr;
     QHash<qint64, int> m_entryCounts;
+    QHash<qint64, Node *> m_nodesById; // non-owning; pointers are replaced on each rebuild
     std::unique_ptr<Node> m_root;
 };

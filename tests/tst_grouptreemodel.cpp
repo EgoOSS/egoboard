@@ -27,6 +27,7 @@ private slots:
     void modelRoles();
     void dynamicEntryCountUpdates();
     void indexAndGroupLookups();
+    void indexCacheResolvesWideAndDeepTree();
     void dropEntriesOntoGroup();
     void dragAndDropGroupReparenting();
     void cyclePreventionInDragAndDrop();
@@ -210,6 +211,52 @@ void TestGroupTreeModel::indexAndGroupLookups()
     QVERIFY(!model.indexForGroup(9999).isValid());
 }
 
+void TestGroupTreeModel::indexCacheResolvesWideAndDeepTree()
+{
+    constexpr int kSiblingCount = 256;
+    QVector<qint64> groupIds;
+    groupIds.reserve(kSiblingCount);
+    for (int i = 0; i < kSiblingCount; ++i) {
+        const qint64 groupId = m_bookmarks->createGroup(
+            QStringLiteral("Wide %1").arg(i, 3, 10, QLatin1Char('0')));
+        QVERIFY(groupId > 0);
+        groupIds.append(groupId);
+    }
+    const qint64 childId = m_bookmarks->createGroup(QStringLiteral("Deep child"), groupIds.first());
+    QVERIFY(childId > 0);
+
+    GroupTreeModel model(m_bookmarks);
+    QCOMPARE(model.rowCount(), kSiblingCount);
+    for (const qint64 groupId : groupIds) {
+        const QModelIndex index = model.indexForGroup(groupId);
+        QVERIFY(index.isValid());
+        QCOMPARE(model.data(index, GroupTreeModel::GroupIdRole).toLongLong(), groupId);
+        QCOMPARE(model.data(model.index(index.row(), 0), GroupTreeModel::GroupIdRole).toLongLong(),
+                 groupId);
+    }
+
+    const QModelIndex parentIndex = model.indexForGroup(groupIds.first());
+    const QModelIndex childIndex = model.indexForGroup(childId);
+    QVERIFY(childIndex.isValid());
+    QCOMPARE(model.parent(childIndex), parentIndex);
+    QCOMPARE(model.rowCount(parentIndex), 1);
+
+    ClipboardRecord record;
+    record.hash = QByteArrayLiteral("wide-tree-count");
+    record.type = ContentType::Text;
+    record.textData = QStringLiteral("Entry for a deep group");
+    record.preview = record.textData;
+    record.timestamp = 1000;
+    const qint64 entryId = m_storage->insertOrUpdate(record);
+    QVERIFY(entryId > 0);
+
+    QSignalSpy changedSpy(&model, &QAbstractItemModel::dataChanged);
+    QVERIFY(m_bookmarks->assignEntry(entryId, childId));
+    QCOMPARE(changedSpy.count(), 1);
+    QCOMPARE(changedSpy.first().at(0).value<QModelIndex>(), childIndex);
+    QCOMPARE(model.data(childIndex, GroupTreeModel::EntryCountRole).toInt(), 1);
+}
+
 void TestGroupTreeModel::dropEntriesOntoGroup()
 {
     const qint64 gid = m_bookmarks->createGroup(QStringLiteral("TargetGroup"), 0);
@@ -316,10 +363,13 @@ void TestGroupTreeModel::rebuildsOnGroupChanges()
     m_bookmarks->createGroup(QStringLiteral("AutoRebuild"), 0);
     QCOMPARE(resetSpy.count(), 1);
     QCOMPARE(model.rowCount(), 1);
+    const qint64 groupId = model.data(model.index(0, 0), GroupTreeModel::GroupIdRole).toLongLong();
+    QVERIFY(model.indexForGroup(groupId).isValid());
 
-    m_bookmarks->deleteGroup(model.index(0, 0).data(GroupTreeModel::GroupIdRole).toLongLong());
+    m_bookmarks->deleteGroup(groupId);
     QCOMPARE(resetSpy.count(), 2);
     QCOMPARE(model.rowCount(), 0);
+    QVERIFY(!model.indexForGroup(groupId).isValid());
 }
 
 void TestGroupTreeModel::rejectsInvalidDropPayloads()

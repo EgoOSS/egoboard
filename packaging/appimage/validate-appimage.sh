@@ -11,7 +11,18 @@ ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
 DIST_DIR="${ROOT_DIR}/dist"
 ARCH="$(uname -m)"
-APPIMAGE_PATH="${1:-${DIST_DIR}/Egoboard-${ARCH}.AppImage}"
+if [ "$#" -gt 1 ]; then
+    echo "Usage: $0 [AppImage-path]" >&2
+    exit 2
+elif [ "$#" -eq 1 ]; then
+    if [ -z "$1" ]; then
+        echo "AppImage path must not be empty." >&2
+        exit 2
+    fi
+    APPIMAGE_PATH="$1"
+else
+    APPIMAGE_PATH="${DIST_DIR}/Egoboard-${ARCH}.AppImage"
+fi
 
 # ANSI colors
 BOLD="\033[1m"
@@ -41,13 +52,31 @@ FAILURES=0
 
 assert_true() {
     local desc="$1"
-    local condition="$2"
-    if eval "${condition}"; then
+    shift
+    if "$@"; then
         log_pass "${desc}"
     else
         log_fail "${desc}"
         FAILURES=$((FAILURES + 1))
     fi
+}
+
+has_zip_library() {
+    local lib_dir="$1"
+    [[ -n "$(find "${lib_dir}" -maxdepth 1 -name 'libzip.so*' -print -quit)" ]]
+}
+
+has_wayland_platform_plugin() {
+    local plugin_dir="$1"
+    [[ -f "${plugin_dir}/libqwayland.so" \
+        || -f "${plugin_dir}/libqwayland-generic.so" \
+        || -f "${plugin_dir}/libqwayland-egl.so" ]]
+}
+
+has_svg_plugin() {
+    local extracted_dir="$1"
+    [[ -f "${extracted_dir}/usr/plugins/imageformats/libqsvg.so" \
+        || -f "${extracted_dir}/usr/plugins/iconengines/libqsvgicon.so" ]]
 }
 
 echo -e "\n${BOLD}======================================================${RESET}"
@@ -64,12 +93,13 @@ if [ ! -f "${APPIMAGE_PATH}" ]; then
     log_info "Please run packaging/appimage/build-appimage.sh first."
     exit 1
 fi
+APPIMAGE_PATH="$(readlink -f -- "${APPIMAGE_PATH}")"
 
-assert_true "AppImage file exists and is non-empty" "[ -s '${APPIMAGE_PATH}' ]"
-assert_true "AppImage file is marked executable" "[ -x '${APPIMAGE_PATH}' ]"
+assert_true "AppImage file exists and is non-empty" test -s "${APPIMAGE_PATH}"
+assert_true "AppImage file is marked executable" test -x "${APPIMAGE_PATH}"
 
-APPIMAGE_SIZE="$(du -h -L "${APPIMAGE_PATH}" | awk '{print $1}')"
-APPIMAGE_SHA256="$(sha256sum "$(readlink -f "${APPIMAGE_PATH}")" | awk '{print $1}')"
+APPIMAGE_SIZE="$(du -h -L -- "${APPIMAGE_PATH}" | awk '{print $1}')"
+APPIMAGE_SHA256="$(sha256sum -- "${APPIMAGE_PATH}" | awk '{print $1}')"
 log_info "File Size: ${APPIMAGE_SIZE}"
 log_info "SHA-256:   ${APPIMAGE_SHA256}"
 
@@ -91,17 +121,17 @@ log_info "Extracting AppImage contents for inspection..."
 
 EXTRACTED_DIR="${TEMP_EXTRACT_DIR}/squashfs-root"
 
-assert_true "Extracted squashfs-root exists" "[ -d '${EXTRACTED_DIR}' ]"
-assert_true "AppRun entrypoint exists and is executable" "[ -x '${EXTRACTED_DIR}/AppRun' ]"
-assert_true "Desktop file exists at root" "[ -f '${EXTRACTED_DIR}/org.egoboard.Egoboard.desktop' ]"
-assert_true "Application icon exists at root" "[ -f '${EXTRACTED_DIR}/egoboard.svg' ]"
-assert_true ".DirIcon link/file exists" "[ -e '${EXTRACTED_DIR}/.DirIcon' ]"
-assert_true "Main binary exists and is executable" "[ -x '${EXTRACTED_DIR}/usr/bin/egoboard' ]"
+assert_true "Extracted squashfs-root exists" test -d "${EXTRACTED_DIR}"
+assert_true "AppRun entrypoint exists and is executable" test -x "${EXTRACTED_DIR}/AppRun"
+assert_true "Desktop file exists at root" test -f "${EXTRACTED_DIR}/org.egoboard.Egoboard.desktop"
+assert_true "Application icon exists at root" test -f "${EXTRACTED_DIR}/egoboard.svg"
+assert_true ".DirIcon link/file exists" test -e "${EXTRACTED_DIR}/.DirIcon"
+assert_true "Main binary exists and is executable" test -x "${EXTRACTED_DIR}/usr/bin/egoboard"
 
 ZIP_NEEDED="$(readelf -d "${EXTRACTED_DIR}/usr/bin/egoboard" 2>/dev/null | grep -oE 'libzip[^]]+' | head -n 1 || true)"
 if [ -n "${ZIP_NEEDED}" ]; then
     assert_true "libzip dependency is bundled for ZIP backups" \
-        "[ -n \"\$(find '${EXTRACTED_DIR}/usr/lib' -maxdepth 1 -name 'libzip.so*' -print -quit)\" ]"
+        has_zip_library "${EXTRACTED_DIR}/usr/lib"
 else
     log_pass "ZIP backup fallback build has no libzip runtime dependency"
 fi
@@ -112,16 +142,15 @@ fi
 log_info "Inspecting essential Qt 6 plugins inside AppDir..."
 
 assert_true "SQLite driver plugin present (libqsqlite.so)" \
-    "[ -f '${EXTRACTED_DIR}/usr/plugins/sqldrivers/libqsqlite.so' ]"
+    test -f "${EXTRACTED_DIR}/usr/plugins/sqldrivers/libqsqlite.so"
 
 assert_true "XCB platform plugin present (libqxcb.so)" \
-    "[ -f '${EXTRACTED_DIR}/usr/plugins/platforms/libqxcb.so' ]"
+    test -f "${EXTRACTED_DIR}/usr/plugins/platforms/libqxcb.so"
 
 assert_true "Wayland platform plugin present (libqwayland.so / libqwayland-generic.so / libqwayland-egl.so)" \
-    "[ -f '${EXTRACTED_DIR}/usr/plugins/platforms/libqwayland.so' ] || [ -f '${EXTRACTED_DIR}/usr/plugins/platforms/libqwayland-generic.so' ] || [ -f '${EXTRACTED_DIR}/usr/plugins/platforms/libqwayland-egl.so' ]"
+    has_wayland_platform_plugin "${EXTRACTED_DIR}/usr/plugins/platforms"
 
-assert_true "SVG image format plugin present" \
-    "[ -f '${EXTRACTED_DIR}/usr/plugins/imageformats/libqsvg.so' ] || [ -f '${EXTRACTED_DIR}/usr/plugins/iconengines/libqsvgicon.so' ]"
+assert_true "SVG image format plugin present" has_svg_plugin "${EXTRACTED_DIR}"
 
 # ------------------------------------------------------------------------------
 # 4. Smoke Test Execution
@@ -140,7 +169,7 @@ fi
 
 echo "${SMOKE_OUTPUT}"
 
-assert_true "AppImage --smoke returns exit code 0" "[ ${SMOKE_EXIT_CODE} -eq 0 ]"
+assert_true "AppImage --smoke returns exit code 0" test "${SMOKE_EXIT_CODE}" -eq 0
 if [ ${SMOKE_EXIT_CODE} -eq 0 ]; then
     if echo "${SMOKE_OUTPUT}" | grep -q 'egoboard smoke test: OK'; then
         log_pass "Smoke test output confirms success"

@@ -1,0 +1,93 @@
+{
+    "entries": 500000,
+    "recorded": "2026-12-11",
+    "regressionFactor": 1.25,
+    "regressionSlackMs": 50,
+    "schema": 1,
+    "stages": {
+        "FTS query": {
+            "budgetMs": 2500,
+            "p50": 1358,
+            "p95": 1433,
+            "samples": 9
+        },
+        "export (JSON)": {
+            "budgetMs": 100000,
+            "p50": 16206,
+            "p95": 16739,
+            "samples": 3
+        },
+        "group drag MIME (1k)": {
+            "budgetMs": 100,
+            "p50": 0,
+            "p95": 0,
+            "samples": 9
+        },
+        "group import path match (10k, child-first)": {
+            "budgetMs": 10000,
+            "p50": 347,
+            "p95": 347,
+            "samples": 1
+        },
+        "group subtree export (10k)": {
+            "budgetMs": 2000,
+            "p50": 129,
+            "p95": 153,
+            "samples": 3
+        },
+        "group tree rebuild (10k)": {
+            "budgetMs": 1000,
+            "p50": 27,
+            "p95": 40,
+            "samples": 9
+        },
+        "insert 500000 (bulk, 5 chunks)": {
+            "budgetMs": 100000,
+            "p50": 12435,
+            "p95": 12692,
+            "samples": 5
+        },
+        "keyset page @ row 200": {
+            "budgetMs": 50,
+            "p50": 1,
+            "p95": 1,
+            "samples": 9
+        },
+        "keyset page @ row 250000": {
+            "budgetMs": 50,
+            "p50": 1,
+            "p95": 1,
+            "samples": 9
+        },
+        "keyset page @ row 499800": {
+            "budgetMs": 50,
+            "p50": 1,
+            "p95": 2,
+            "samples": 9
+        },
+        "most-used page": {
+            "budgetMs": 100,
+            "p50": 0,
+            "p95": 1,
+            "samples": 9
+        },
+        "page 1 (200 rows)": {
+            "budgetMs": 100,
+            "p50": 0,
+            "p95": 0,
+            "samples": 9
+        },
+        "page during VACUUM (worst)": {
+            "budgetMs": 1000,
+            "p50": 3,
+            "p95": 3,
+            "samples": 1
+        },
+        "paging 10000 rows": {
+            "budgetMs": 500,
+            "p50": 36,
+            "p95": 41,
+            "samples": 9
+        }
+    }
+}

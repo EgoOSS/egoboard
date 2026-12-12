@@ -39,6 +39,13 @@ QList<FirstRunTour::Step> FirstRunTour::defaultSteps()
             "up. Every page can be reset to defaults, and named "
             "<b>profiles</b> (Work, Personal) switch whole setups."),
          tr("Settings search  •  per-page reset  •  >profile")},
+        {QStringLiteral("document-save"),
+         tr("Move history in and out"),
+         tr("Settings ▸ Storage can create ZIP backups when available (or atomic "
+            "multi-file backups), restore them, and import unencrypted CopyQ .cpq "
+            "exports after a tab preview. Backups include sensitive entries, so "
+            "keep them private."),
+         tr("Settings ▸ Storage  •  ZIP backup  •  CopyQ .cpq")},
     };
 }
 

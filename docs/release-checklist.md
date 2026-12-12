@@ -12,7 +12,38 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 QT_QPA_PLATFORM=offscreen ./build/egoboard --smoke
 QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=100000  # budgets + baseline p95 must hold
+QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=500000  # keyset + VACUUM scale proof (long run)
 ```
+
+Manual row the bench cannot cover: scroll FPS. With 50k+ entries loaded, hold
+`Down`/`Page Down` and flick the wheel through the list; scrolling stays smooth
+(no visible stutter) and the timeline strip keeps up. Frame rate needs a real
+compositor, so it is checked here, not in `--bench`.
+
+### UI scale, touch & accessibility (P7-16; both sessions)
+
+- Run `QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1.25 ctest --test-dir build -R '^tst_uidesign$'`
+  and repeat with `QT_SCALE_FACTOR=1.5`. These exercise Qt's scaled logical
+  geometry; they do not replace the compositor checks below.
+- On Plasma X11 and Wayland at 125% and 150% fractional scale, open the history
+  window, preview, group drawer, settings, tour, and shortcut cheatsheet. Check
+  that controls remain reachable, text/icons do not clip, and the group-count
+  pill remains visible in a narrow drawer.
+- On touch hardware, swipe-scroll the history list and group drawer; verify taps
+  still activate rows and mouse drag-and-drop still assigns entries to groups.
+- At the narrowest supported window width, assign/remove entries in nested
+  groups and confirm the full count pill remains visible at each depth, updates
+  promptly, and does not collapse the tree.
+- Settings ▸ Diagnostics (P7-17): refresh the report and confirm capture,
+  privacy, OCR, automatic-backup and portal values match Settings; optional
+  subsystem availability agrees with the fallback shown by its UI. PipeWire
+  reports build support only, not proof that a session is or is not being shared.
+- With a high-contrast scheme, navigate the tour, cheatsheet, palette, settings,
+  and group drawer using only the keyboard. Check focus visibility,
+  selected-row text, and pseudo-long German labels for clipping; in the group
+  drawer, confirm the tree's accessible name and keyboard guidance are exposed
+  and both idle and selected count text remain readable. Confirm `Reduce motion`
+  is respected.
 
 ## 2. Plasma X11 session
 
@@ -115,14 +146,62 @@ QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=100000  # budgets + baseline 
   `./scripts/validate-appimage.sh` (or `packaging/appimage/validate-appimage.sh`).
   When built with libzip, validation also checks that libzip is bundled; without
   it the AppImage uses the multi-file backup fallback.
-- AppImage provenance (security): build with `APPIMAGETOOL_SHA256` pinned (the
-  script refuses a mismatched appimagetool and warns when it is unset — publish
-  the value with the release notes), keep `trivy`/`grype` installed so the
-  bundled-library gate runs (or accept the loud warning), and ship
-  `Egoboard-<version>-<arch>.AppImage.sha256` + the GPG `.sig` produced when
-  `EGOBOARD_SIGN_KEY` is set.
+- AppImage provenance (security): build with
+  `EGOBOARD_RELEASE_BUILD=1 EGOBOARD_SIGN_KEY=YOUR_GPG_KEY_ID ./scripts/build-appimage.sh`.
+  Missing scanner/signing prerequisites, scan skips, and HIGH/CRITICAL findings
+  fail before image assembly. The script pins appimagetool 1.9.1 and Type-2 runtime
+  20251108 by architecture-specific SHA-256; do not bypass those pins. If using
+  custom offline files, provide their SHA-256 values via
+  `EGOBOARD_APPIMAGETOOL_SHA256` and `EGOBOARD_APPIMAGE_RUNTIME_SHA256`.
+  Publish the `.AppImage.sha256` and detached `.sig` with the image. On a clean
+  verification host, substitute the produced image filename in
+  `sha256sum -c Egoboard-0.2.1-x86_64.AppImage.sha256` and
+  `gpg --verify Egoboard-0.2.1-x86_64.AppImage.sig Egoboard-0.2.1-x86_64.AppImage`;
+  confirm the signing-key fingerprint via a separately trusted channel before
+  accepting it. Record the host
+  distribution/image digest and package snapshot because Qt/KF6 build packages
+  remain distribution-managed rather than locked by this repository.
 - Wayland protocol XML: `configure` verifies the pinned SHA-256 of every
   vendored `third_party/protocols/*.xml` (see its README for upstreams); a
   re-vendor updates the hash and the README together.
 - Settings ▸ Diagnostics report on the release build shows sane versions,
   pragmas, and subsystem states.
+
+## 7. P9 UX/design milestones (planned acceptance)
+
+Keep these rows unchecked until their stated evidence exists. Offscreen tests do
+not substitute for research sessions, screen-reader, compositor, or touch
+acceptance; record exact environment blockers rather than inferring success.
+
+- [ ] **P9-19 — Usability research:** run the consented task sessions against
+  the documented protocol; record sample limits, reproducible task evidence,
+  and de-identified findings without retaining clipboard content.
+- [ ] **P9-20 — Task flows:** walk capture/find/preview/paste, quick-paste,
+  command palette, delete/undo, and backup/restore flows; verify keyboard path,
+  recovery, and error states on Plasma X11 and Wayland.
+- [ ] **P9-21 — Accessibility:** complete keyboard-only and Orca passes across
+  the inventory; check focus order/restoration, names/roles, selected/disabled
+  state, contrast, pseudo-long text, touch targets, and `Reduce motion`.
+- [ ] **P9-22 — Visual consistency:** review all inventory states with installed
+  light, dark, and high-contrast schemes; confirm contrast floors and graceful
+  fallback when an optional theme resource is missing.
+- [ ] **P9-23 — Responsive layouts:** inspect 600/800/1366 px windows and
+  125%/150% scaling on both sessions; verify no clipped/unreachable controls,
+  narrow drawers, preview, touch scrolling, and count visibility.
+- [ ] **P9-24 — Onboarding:** use an isolated fresh profile on X11 and Wayland
+  to complete first capture → find → paste; verify skip/replay, truthful
+  platform guidance, keyboard access, and no sample or personal content capture.
+- [ ] **P9-25 — Performance perception:** exercise search, preview, quick-paste,
+  and scrolling with a synthetic 50k+ history; record p50/p95 and compositor
+  scroll evidence separately, plus loading, stale-result, error, and cancel
+  states with reduced motion enabled.
+- [ ] **P9-26 — Feedback loop:** complete one explicit opt-in/export pilot;
+  inspect the artifact for clipboard payloads, source-app/window names, local
+  paths, and unreviewed diagnostics; verify no automatic transmission.
+- [ ] **P9-27 — Privacy and bounded results:** test long and multibyte clipboard
+  payloads through X11 and Wayland capture, malformed `keepPinned` rules,
+  regex scan-cap disclosure, live privacy-blur changes, and the screen-sharing
+  reveal policy using synthetic secrets only.
+- [ ] **P9-28 — Keyboard and contrast closure:** navigate the cheatsheet and
+  transform chain without a pointer; verify quick-paste single activation and
+  rendered hint/preview contrast with installed themes on X11 and Wayland.

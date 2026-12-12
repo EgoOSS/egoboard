@@ -52,6 +52,7 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTreeView>
+#include <QTransform>
 #include <QVBoxLayout>
 #include <QVector>
 #include <QWidget>
@@ -103,6 +104,7 @@ class TestUiDesign : public QObject
 
 private slots:
     void delegateTextRolesKeepTheirContrastFloor();
+    void groupCountColorsMeetContrastFloors();
     void paletteHintStaysReadableOnEveryScheme();
     void timelineCaptionFollowsTheSameFloors();
     void codeHighlighterColorsAreReadableOnEveryScheme();
@@ -147,6 +149,7 @@ private slots:
     void settingsDeferredSnapshotsNeverTouchStorageOffThread();
     void settingsDeferredDeliverySurvivesEarlyClose();
     void settingsRepeatedOpenCloseStressesTheHandoff();
+    void settingsDiagnosticsShowEffectiveFlagsAndAvailability();
     void imageJpegEncoderRoundTripsPixels();
     void imageJpegEncoderRejectsUndecodableBlobs();
     void imageExportDialogDefaultsToSelection();
@@ -184,6 +187,39 @@ void TestUiDesign::delegateTextRolesKeepTheirContrastFloor()
         const QColor selectedMeta = DesignTokens::metaTextColor(scheme.palette, true, true);
         QCOMPARE(selectedPreview, scheme.palette.color(QPalette::HighlightedText));
         QCOMPARE(selectedMeta, scheme.palette.color(QPalette::HighlightedText));
+    }
+}
+
+void TestUiDesign::groupCountColorsMeetContrastFloors()
+{
+    const QVector<Scheme> schemes = installedSchemes();
+    QVERIFY2(!schemes.isEmpty(), "no KDE color schemes installed to discover");
+
+    for (const Scheme &scheme : schemes) {
+        const QPalette &palette = scheme.palette;
+        const QColor fill = DesignTokens::groupCountFill(palette);
+        const QColor idle = DesignTokens::groupCountTextColor(palette, false);
+        const QColor baseSurface =
+            DesignTokens::groupCountSurface(palette.color(QPalette::Base), fill);
+        const QColor alternateSurface =
+            DesignTokens::groupCountSurface(palette.color(QPalette::AlternateBase), fill);
+        const QString context = scheme.id + QStringLiteral(" idle group count");
+        QVERIFY2(TextAppearance::contrastRatio(idle, baseSurface)
+                     >= TextAppearance::kTextContrastRatio,
+                 qPrintable(context + QStringLiteral(" on Base")));
+        QVERIFY2(TextAppearance::contrastRatio(idle, alternateSurface)
+                     >= TextAppearance::kTextContrastRatio,
+                 qPrintable(context + QStringLiteral(" on AlternateBase")));
+
+        const QColor selected = DesignTokens::groupCountTextColor(palette, true);
+        QVERIFY2(TextAppearance::contrastRatio(selected, palette.color(QPalette::Highlight))
+                     >= TextAppearance::kTextContrastRatio,
+                 qPrintable(scheme.id + QStringLiteral(" selected group count")));
+        if (TextAppearance::contrastRatio(palette.color(QPalette::HighlightedText),
+                                          palette.color(QPalette::Highlight))
+            >= TextAppearance::kTextContrastRatio) {
+            QCOMPARE(selected, palette.color(QPalette::HighlightedText));
+        }
     }
 }
 
@@ -1070,7 +1106,6 @@ void TestUiDesign::timelineDayOptionsFeedNarrowCombo()
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     StorageManager storage(dir.filePath(QStringLiteral("timeline-options.db")));
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
     QVERIFY(storage.insertOrUpdate(makeTimelineRecord(QByteArrayLiteral("do-today"),
                                                       dayRecordMs(0)))
             != 0);
@@ -1121,11 +1156,38 @@ void TestUiDesign::groupsOverlayDrawerFloats()
     QVERIFY(dir.isValid());
     StorageManager storage(dir.filePath(QStringLiteral("groups-overlay.db")));
     BookmarkManager bookmarks(storage.database());
+    const qint64 rootId = bookmarks.createGroup(QStringLiteral("Projects"), 0);
+    const qint64 childId = bookmarks.createGroup(QStringLiteral("Nested work"), rootId);
+    QVERIFY(rootId > 0);
+    QVERIFY(childId > 0);
     QWidget window;
     window.resize(800, 600);
-    GroupsDock dock(&bookmarks, &window);
+    GroupsDock dock(&bookmarks, &window, &storage);
     window.show();
     QTest::qWait(50);
+
+    auto *tree = dock.findChild<QTreeView *>();
+    QVERIFY(tree);
+    QVERIFY(QScroller::hasScroller(tree->viewport()));
+    QCOMPARE(tree->dragDropMode(), QAbstractItemView::DragDrop);
+    QVERIFY(tree->dragEnabled());
+    auto *model = qobject_cast<GroupTreeModel *>(tree->model());
+    QVERIFY(model);
+    const QModelIndex rootIndex = model->indexForGroup(rootId);
+    const QModelIndex childIndex = model->indexForGroup(childId);
+    QVERIFY(rootIndex.isValid());
+    QVERIFY(childIndex.isValid());
+
+    QVERIFY(!tree->accessibleName().isEmpty());
+    QVERIFY(!tree->accessibleDescription().isEmpty());
+    tree->collapse(rootIndex);
+    tree->setCurrentIndex(rootIndex);
+    tree->setFocus();
+    QTest::keyClick(tree, Qt::Key_Right);
+    QVERIFY(tree->isExpanded(rootIndex));
+    QTest::keyClick(tree, Qt::Key_Down);
+    QCOMPARE(tree->currentIndex(), childIndex);
+    tree->setExpanded(rootIndex, true);
 
     QVERIFY(!dock.isOverlayMode());
     QVERIFY(!dock.isFloating());
@@ -1144,6 +1206,65 @@ void TestUiDesign::groupsOverlayDrawerFloats()
     QTest::qWait(50);
     QCOMPARE(dock.width(), DesignTokens::GroupDrawerMinWidth);
     QVERIFY(dock.width() <= window.width() - DesignTokens::GroupDrawerGutter);
+
+    // A live count change in the narrow drawer updates only the affected row.
+    // The view keeps its expanded hierarchy instead of collapsing on a reset.
+    QSignalSpy resetSpy(model, &QAbstractItemModel::modelReset);
+    QSignalSpy changedSpy(model, &QAbstractItemModel::dataChanged);
+    const qint64 entryId =
+        storage.insertOrUpdate(makeSettingsProbeRecord(QByteArrayLiteral("groups-drawer-entry"),
+                                                       QStringLiteral("Nested entry"),
+                                                       QStringLiteral("egoboard"), 1000));
+    QVERIFY(entryId > 0);
+    QVERIFY(bookmarks.assignEntry(entryId, childId));
+    QCOMPARE(model->data(childIndex, GroupTreeModel::EntryCountRole).toInt(), 1);
+    tree->viewport()->repaint();
+    const QImage oneEntryImage = tree->viewport()->grab().toImage();
+    QVERIFY(!oneEntryImage.isNull());
+    QCOMPARE(changedSpy.count(), 1);
+    QCOMPARE(resetSpy.count(), 0);
+    QVERIFY(tree->isExpanded(rootIndex));
+    QCOMPARE(changedSpy.constFirst().at(0).value<QModelIndex>(), childIndex);
+
+    const qint64 secondEntryId =
+        storage.insertOrUpdate(makeSettingsProbeRecord(QByteArrayLiteral("groups-drawer-entry-2"),
+                                                       QStringLiteral("Another nested entry"),
+                                                       QStringLiteral("egoboard"), 1001));
+    QVERIFY(secondEntryId > 0);
+    QVERIFY(bookmarks.assignEntry(secondEntryId, childId));
+    QCOMPARE(model->data(childIndex, GroupTreeModel::EntryCountRole).toInt(), 2);
+    tree->viewport()->repaint();
+    const QImage twoEntryImage = tree->viewport()->grab().toImage();
+    QVERIFY(!twoEntryImage.isNull());
+    QCOMPARE(oneEntryImage.devicePixelRatio(), twoEntryImage.devicePixelRatio());
+    const QRect childRow = tree->visualRect(childIndex);
+    QVERIFY(childRow.isValid());
+    const QRect logicalCountRegion(childRow.right() - childRow.width() / 3, childRow.top(),
+                                   childRow.width() / 3, childRow.height());
+    QTransform imageScale;
+    imageScale.scale(twoEntryImage.devicePixelRatio(), twoEntryImage.devicePixelRatio());
+    const QRect countRegion =
+        imageScale.mapRect(QRectF(logicalCountRegion)).toAlignedRect().intersected(
+            twoEntryImage.rect());
+    int changedPixels = 0;
+    for (int y = countRegion.top(); y <= countRegion.bottom(); ++y) {
+        for (int x = countRegion.left(); x <= countRegion.right(); ++x) {
+            if (oneEntryImage.pixel(x, y) != twoEntryImage.pixel(x, y))
+                ++changedPixels;
+        }
+    }
+    QVERIFY2(changedPixels > 0, "the right-aligned count pill did not repaint at drawer width");
+    QCOMPARE(changedSpy.count(), 2);
+    QCOMPARE(resetSpy.count(), 0);
+    QVERIFY(tree->isExpanded(rootIndex));
+
+    QVERIFY(bookmarks.removeFromGroup(entryId, childId));
+    QVERIFY(bookmarks.removeFromGroup(secondEntryId, childId));
+    QCOMPARE(model->data(childIndex, GroupTreeModel::EntryCountRole).toInt(), 0);
+    QCOMPARE(changedSpy.count(), 4);
+    QCOMPARE(resetSpy.count(), 0);
+    QVERIFY(tree->isExpanded(rootIndex));
+
     // Widening the window moves the drawer with it even if the mode did not change.
     window.resize(900, 600);
     QTest::qWait(50);
@@ -1563,6 +1684,60 @@ void TestUiDesign::settingsSidebarPlanGroupsNormalAndAdvanced()
     QVERIFY(!rows.last().header);
     QCOMPARE(rows.last().label, QStringLiteral("About"));
     QCOMPARE(rows.last().page, 10);
+}
+
+void TestUiDesign::settingsDiagnosticsShowEffectiveFlagsAndAvailability()
+{
+    SettingsStructure::DiagnosticsSnapshot snapshot;
+    snapshot.ftsAvailable = false;
+    snapshot.captureText = true;
+    snapshot.captureRichText = false;
+    snapshot.captureImages = true;
+    snapshot.captureFiles = false;
+    snapshot.monitorPrimarySelection = true;
+    snapshot.pauseOnLock = false;
+    snapshot.sensitiveMode = QStringLiteral("redact");
+    snapshot.privacyBlur = true;
+    snapshot.expireRuleCount = 2;
+    snapshot.ocrEnabled = false;
+    snapshot.ocrAvailable = true;
+    snapshot.ocrLanguage = QStringLiteral("eng");
+    snapshot.ocrMaxChars = 4096;
+    snapshot.automaticBackupsEnabled = true;
+    snapshot.backupKeep = 3;
+    snapshot.zipBackupsAvailable = false;
+    snapshot.databaseSnapshotAvailable = true;
+    snapshot.portalPasteEnabled = true;
+    snapshot.portalAvailable = false;
+    snapshot.pipeWireProbeBuilt = true;
+
+    const QStringList lines = SettingsStructure::diagnosticsLines(snapshot);
+    QCOMPARE(lines.size(), 7);
+    QCOMPARE(lines.at(0), QStringLiteral("FTS: unavailable; searchFallback=LIKE"));
+    QCOMPARE(lines.at(1), QStringLiteral("Capture: text=on rich=off image=on files=off "
+                                         "primarySelection=on pauseOnLock=off"));
+    QCOMPARE(lines.at(2), QStringLiteral("Privacy: sensitiveMode=redact blur=on expireRules=2"));
+    QCOMPARE(lines.at(3), QStringLiteral("OCR: enabled=off availability=available language=eng "
+                                         "maxChars=4096"));
+    QCOMPARE(lines.at(4), QStringLiteral("Backups: automatic=on keep=3 zip=unavailable "
+                                         "databaseSnapshot=available fallback=SQLite bundle"));
+    QCOMPARE(lines.at(5), QStringLiteral("PortalPaste: requested=on service=unavailable "
+                                         "fallback=notification"));
+    QCOMPARE(lines.at(6), QStringLiteral("Screencast: PipeWire probe=compiled; detection is "
+                                         "best-effort"));
+
+    snapshot.ftsAvailable = true;
+    snapshot.ftsRows = 42;
+    snapshot.pipeWireProbeBuilt = false;
+    const QStringList availableLines = SettingsStructure::diagnosticsLines(snapshot);
+    QCOMPARE(availableLines.at(0), QStringLiteral("FTS: available rows=42"));
+    QCOMPARE(availableLines.at(6), QStringLiteral("Screencast: PipeWire probe=not built; "
+                                                  "detection is best-effort"));
+
+    snapshot.ocrLanguage = QStringLiteral("eng\ninjected");
+    QCOMPARE(SettingsStructure::diagnosticsLines(snapshot).at(3),
+             QStringLiteral("OCR: enabled=off availability=available language=eng_injected "
+                            "maxChars=4096"));
 }
 
 void TestUiDesign::settingsSidebarLabelsStayFullyReadable()

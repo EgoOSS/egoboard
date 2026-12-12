@@ -52,5 +52,6 @@ private:
     QAction *m_editAction = nullptr;
     QAction *m_deleteAction = nullptr;
     QPointer<QWidget> m_host; // the window the drawer sizes itself against
+    int m_defaultTreeIndentation = 0; // Restore the style's spacing outside overlay mode.
     bool m_overlayMode = false; // U10: floating drawer under Medium/Narrow
 };

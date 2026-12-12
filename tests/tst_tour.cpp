@@ -12,19 +12,20 @@ class TestTour : public QObject
     Q_OBJECT
 
 private slots:
-    void defaultStepsAreFourCompleteAreas();
+    void defaultStepsCoverFiveAreas();
     void dialogNavigatesAndFinishes();
     void shouldShowHonorsSeenFlag();
 };
 
-void TestTour::defaultStepsAreFourCompleteAreas()
+void TestTour::defaultStepsCoverFiveAreas()
 {
     const QList<FirstRunTour::Step> steps = FirstRunTour::defaultSteps();
-    QCOMPARE(steps.size(), 4);
+    QCOMPARE(steps.size(), 5);
     bool hasHotkeys = false;
     bool hasPalette = false;
     bool hasPrivacy = false;
     bool hasSearch = false;
+    bool hasStoragePortability = false;
     for (const auto &step : steps) {
         QVERIFY(!step.iconName.isEmpty());
         QVERIFY(!step.title.isEmpty());
@@ -34,17 +35,22 @@ void TestTour::defaultStepsAreFourCompleteAreas()
         hasPalette = hasPalette || step.body.contains(QStringLiteral("Ctrl+K"));
         hasPrivacy = hasPrivacy || step.title.contains(tr("Private"));
         hasSearch = hasSearch || step.body.contains(tr("search box"));
+        hasStoragePortability = hasStoragePortability
+            || (step.body.contains(QStringLiteral("ZIP backups"))
+                && step.body.contains(QStringLiteral(".cpq"))
+                && step.body.contains(QStringLiteral("sensitive entries")));
     }
     QVERIFY(hasHotkeys);
     QVERIFY(hasPalette);
     QVERIFY(hasPrivacy);
     QVERIFY(hasSearch);
+    QVERIFY(hasStoragePortability);
 }
 
 void TestTour::dialogNavigatesAndFinishes()
 {
     FirstRunTour dialog(FirstRunTour::defaultSteps());
-    QCOMPARE(dialog.stepCount(), 4);
+    QCOMPARE(dialog.stepCount(), 5);
     QCOMPARE(dialog.stepIndex(), 0);
     dialog.show();
     QTest::qWait(20);
@@ -54,7 +60,7 @@ void TestTour::dialogNavigatesAndFinishes()
     const QList<QLabel *> labels = dialog.findChildren<QLabel *>();
     bool hasCounter = false;
     for (const QLabel *label : labels) {
-        if (label->text() == tr("Step 1 of 4"))
+        if (label->text() == tr("Step 1 of 5"))
             hasCounter = true;
     }
     QVERIFY(hasCounter);
@@ -77,20 +83,19 @@ void TestTour::dialogNavigatesAndFinishes()
     QVERIFY(!back->isEnabled());
 
     // Forward to the last step: Back enables, Next becomes Finish.
-    dialog.goToNext();
-    QCOMPARE(dialog.stepIndex(), 1);
-    dialog.goToNext();
-    dialog.goToNext();
-    QCOMPARE(dialog.stepIndex(), 3);
+    for (int step = 1; step < dialog.stepCount(); ++step)
+        dialog.goToNext();
+    const int lastStep = dialog.stepCount() - 1;
+    QCOMPARE(dialog.stepIndex(), lastStep);
     QVERIFY(back->isEnabled());
     QCOMPARE(next->text(), tr("Finish"));
     QCOMPARE(next->accessibleName(), tr("Finish tour"));
 
     // Steps clamp into range instead of leaving the content behind.
     dialog.goToNext();
-    QCOMPARE(dialog.stepIndex(), 3);
+    QCOMPARE(dialog.stepIndex(), lastStep);
     dialog.goToStep(99);
-    QCOMPARE(dialog.stepIndex(), 3);
+    QCOMPARE(dialog.stepIndex(), lastStep);
     dialog.goToStep(-4);
     QCOMPARE(dialog.stepIndex(), 0);
     dialog.goToPrevious();

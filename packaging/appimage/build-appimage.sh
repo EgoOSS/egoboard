@@ -15,6 +15,9 @@ OUTPUT_DIR="${EGOBOARD_APPIMAGE_OUTPUT_DIR:-${ROOT_DIR}/dist}"
 TOOLS_DIR="${ROOT_DIR}/packaging/appimage/tools"
 
 VERSION="0.2.1"
+APPIMAGETOOL_VERSION="1.9.1"
+APPIMAGE_RUNTIME_VERSION="20251108"
+RELEASE_BUILD="${EGOBOARD_RELEASE_BUILD:-0}"
 ARCH="$(uname -m)"
 OUTPUT_APPIMAGE="${OUTPUT_DIR}/Egoboard-${VERSION}-${ARCH}.AppImage"
 
@@ -47,38 +50,185 @@ log_error() {
 # ------------------------------------------------------------------------------
 log_info "Starting Egoboard AppImage packaging for architecture ${BOLD}${ARCH}${RESET}..."
 
-mkdir -p "${TOOLS_DIR}" "${OUTPUT_DIR}"
+case "${ARCH}" in
+    x86_64)
+        APPIMAGETOOL_PIN="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
+        RUNTIME_PIN="2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
+        ;;
+    aarch64)
+        APPIMAGETOOL_PIN="f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158"
+        RUNTIME_PIN="00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444"
+        ;;
+    armhf)
+        APPIMAGETOOL_PIN="42b61cba5495d8aaf418a5c9a015a49b85ad92efabcbd3c341f1540440e4e23d"
+        RUNTIME_PIN="e9060d37577b8a29914ec12d8740add24e19ff29012fb1fa0f60daf62db0688e"
+        ;;
+    i686)
+        APPIMAGETOOL_PIN="7ad9ff47c203aae0149b18f6df9e3018b2e2f470ea644a0413e3ded39e9e3bdb"
+        RUNTIME_PIN="e72ea0b140a0a16e680713238a6f30aad278b62c4ca17919c554864124515498"
+        ;;
+    *)
+        log_error "Unsupported AppImage architecture: ${ARCH}"
+        exit 1
+        ;;
+esac
 
-APPIMAGETOOL="${TOOLS_DIR}/appimagetool"
-# Pinned (immutable) release — never `continuous` (mutable tag = build-host RCE
-# on tag/account compromise). Bump both vars together on upgrade; publish the
-# hash alongside the release notes.
-APPIMAGETOOL_VERSION="${APPIMAGETOOL_VERSION:-1.9.0}"
-APPIMAGETOOL_SHA256="${APPIMAGETOOL_SHA256:-}"
-if command -v appimagetool >/dev/null 2>&1; then
-    APPIMAGETOOL="$(command -v appimagetool)"
-elif [ ! -f "${APPIMAGETOOL}" ]; then
-    log_info "Downloading appimagetool v${APPIMAGETOOL_VERSION} to ${TOOLS_DIR}..."
-    curl -fsSL -o "${APPIMAGETOOL}" \
-        "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-${ARCH}.AppImage"
-    chmod +x "${APPIMAGETOOL}"
+verify_sha256() {
+    local expected="$1"
+    local file="$2"
+    local actual
+    [[ "${expected}" =~ ^[[:xdigit:]]{64}$ ]] || return 1
+    [[ -f "${file}" && ! -L "${file}" ]] || return 1
+    actual="$(sha256sum -- "${file}")" || return 1
+    actual="${actual%% *}"
+    [[ "${actual}" == "${expected}" ]]
+}
+
+download_pinned_asset() {
+    local url="$1"
+    local destination="$2"
+    local expected="$3"
+    local temporary="${destination}.download.$$"
+
+    rm -f -- "${temporary}"
+    if ! curl --fail --location --silent --show-error --retry 3 --max-time 180 \
+        --proto '=https' --proto-redir '=https' --output "${temporary}" "${url}"; then
+        rm -f -- "${temporary}"
+        log_error "Download failed: ${url}"
+        return 1
+    fi
+    if ! verify_sha256 "${expected}" "${temporary}"; then
+        rm -f -- "${temporary}"
+        log_error "SHA-256 mismatch for downloaded artifact: ${url}"
+        return 1
+    fi
+    chmod 0755 "${temporary}"
+    mv -f -- "${temporary}" "${destination}"
+}
+
+resolve_and_verify_artifact() {
+    local destination="$1"
+    local url="$2"
+    local expected="$3"
+    local executable="$4"
+
+    if ! verify_sha256 "${expected}" "${destination}"; then
+        if [ "${executable}" = "1" ] && [ -n "${EGOBOARD_APPIMAGETOOL:-}" ]; then
+            log_error "Custom appimagetool is missing or has an invalid SHA-256; set EGOBOARD_APPIMAGETOOL_SHA256 to its trusted digest."
+            return 1
+        fi
+        log_info "Fetching pinned artifact into ${destination}..."
+        download_pinned_asset "${url}" "${destination}" "${expected}" || return 1
+    fi
+    if [ "${executable}" = "1" ]; then
+        chmod 0755 "${destination}"
+        [[ -x "${destination}" ]] || { log_error "appimagetool is not executable."; return 1; }
+    fi
+}
+
+case "${RELEASE_BUILD}" in
+    0|1) ;;
+    *) log_error "EGOBOARD_RELEASE_BUILD must be 0 or 1."; exit 1 ;;
+esac
+case "${EGOBOARD_SKIP_VULN_SCAN:-0}" in
+    0|1) ;;
+    *) log_error "EGOBOARD_SKIP_VULN_SCAN must be 0 or 1."; exit 1 ;;
+esac
+
+if [ "${RELEASE_BUILD}" = "1" ]; then
+    if [ "${EGOBOARD_SKIP_VULN_SCAN:-0}" = "1" ]; then
+        log_error "Release builds cannot skip vulnerability scanning."
+        exit 1
+    fi
+    if ! command -v trivy >/dev/null 2>&1 && ! command -v grype >/dev/null 2>&1; then
+        log_error "Release builds require trivy or grype; install a scanner before packaging."
+        exit 1
+    fi
+    if [ -z "${EGOBOARD_SIGN_KEY:-}" ] || ! command -v gpg >/dev/null 2>&1; then
+        log_error "Release builds require gpg and EGOBOARD_SIGN_KEY."
+        exit 1
+    fi
+    if ! gpg --batch --list-secret-keys "${EGOBOARD_SIGN_KEY}" >/dev/null 2>&1; then
+        log_error "No secret GPG key is available for EGOBOARD_SIGN_KEY."
+        exit 1
+    fi
 fi
-if [ -n "${APPIMAGETOOL_SHA256}" ] && [ -f "${APPIMAGETOOL}" ]; then
-    echo "${APPIMAGETOOL_SHA256}  ${APPIMAGETOOL}" | sha256sum -c - \
-        || { log_error "appimagetool checksum mismatch — refusing to run it."; exit 1; }
-elif [ ! -x "${APPIMAGETOOL}" ]; then
-    log_error "appimagetool not found."
+
+ROOT_CANON="$(realpath -e -- "${ROOT_DIR}")"
+BUILD_CANON="$(realpath -m -- "${BUILD_DIR}")"
+APPDIR="$(realpath -m -s -- "${APPDIR}")"
+APPDIR_TARGET_CANON="$(realpath -m -- "${APPDIR}")"
+OUTPUT_DIR="$(realpath -m -- "${OUTPUT_DIR}")"
+OUTPUT_CANON="${OUTPUT_DIR}"
+HOME_CANON="$(realpath -e -- "${HOME}")"
+BUILD_DIR="${BUILD_CANON}"
+OUTPUT_APPIMAGE="${OUTPUT_DIR}/Egoboard-${VERSION}-${ARCH}.AppImage"
+path_is_same_or_parent() {
+    [[ "$1" == "$2" || "$2" == "$1/"* ]]
+}
+for protected_path in / /tmp /var /usr /opt /etc /run /home /root /mnt /media /srv \
+    /boot /dev /proc /sys "${ROOT_CANON}" "${BUILD_CANON}" "${OUTPUT_CANON}" "${HOME_CANON}"; do
+    if path_is_same_or_parent "${APPDIR_TARGET_CANON}" "${protected_path}"; then
+        log_error "Refusing to clear unsafe AppDir staging path: ${APPDIR}"
+        exit 1
+    fi
+done
+if [[ "${APPDIR_TARGET_CANON}" == "${ROOT_CANON}/"* \
+    && "${APPDIR_TARGET_CANON}" != "${BUILD_CANON}/"* ]]; then
+    log_error "An AppDir inside the source tree must be below the build directory."
     exit 1
-elif [ -z "${APPIMAGETOOL_SHA256}" ]; then
-    log_warn "APPIMAGETOOL_SHA256 unset — skipping checksum verification (pin it for release builds)."
+fi
+
+if [ -L "${TOOLS_DIR}" ]; then
+    log_error "Refusing symlinked AppImage tool cache: ${TOOLS_DIR}"
+    exit 1
+fi
+mkdir -p -m 0700 "${TOOLS_DIR}"
+TOOLS_CANON="$(realpath -e -- "${TOOLS_DIR}")"
+if [ "${TOOLS_CANON}" != "${ROOT_CANON}/packaging/appimage/tools" ]; then
+    log_error "AppImage tool cache resolves outside the repository packaging directory."
+    exit 1
+fi
+chmod 0700 "${TOOLS_DIR}"
+mkdir -p "${OUTPUT_DIR}"
+
+if [ -n "${EGOBOARD_APPIMAGETOOL:-}" ]; then
+    APPIMAGETOOL="${EGOBOARD_APPIMAGETOOL}"
+    APPIMAGETOOL_SHA256="${EGOBOARD_APPIMAGETOOL_SHA256:-}"
+    if [ -z "${APPIMAGETOOL_SHA256}" ]; then
+        log_error "EGOBOARD_APPIMAGETOOL requires EGOBOARD_APPIMAGETOOL_SHA256."
+        exit 1
+    fi
+    if ! verify_sha256 "${APPIMAGETOOL_SHA256}" "${APPIMAGETOOL}" || [ ! -x "${APPIMAGETOOL}" ]; then
+        log_error "Custom appimagetool failed SHA-256 or executable validation."
+        exit 1
+    fi
+else
+    APPIMAGETOOL="${TOOLS_DIR}/appimagetool-${APPIMAGETOOL_VERSION}-${ARCH}.AppImage"
+    APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-${ARCH}.AppImage"
+    resolve_and_verify_artifact "${APPIMAGETOOL}" "${APPIMAGETOOL_URL}" \
+        "${APPIMAGETOOL_PIN}" 1
+fi
+
+if [ -n "${EGOBOARD_APPIMAGE_RUNTIME_FILE:-}" ]; then
+    RUNTIME_FILE="${EGOBOARD_APPIMAGE_RUNTIME_FILE}"
+    RUNTIME_SHA256="${EGOBOARD_APPIMAGE_RUNTIME_SHA256:-}"
+    if [ -z "${RUNTIME_SHA256}" ] || ! verify_sha256 "${RUNTIME_SHA256}" "${RUNTIME_FILE}"; then
+        log_error "A custom runtime requires a valid EGOBOARD_APPIMAGE_RUNTIME_SHA256."
+        exit 1
+    fi
+else
+    RUNTIME_FILE="${TOOLS_DIR}/runtime-${APPIMAGE_RUNTIME_VERSION}-${ARCH}.bin"
+    RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/${APPIMAGE_RUNTIME_VERSION}/runtime-${ARCH}"
+    resolve_and_verify_artifact "${RUNTIME_FILE}" "${RUNTIME_URL}" "${RUNTIME_PIN}" 0
 fi
 
 # ------------------------------------------------------------------------------
 # 2. Build & Install into AppDir
 # ------------------------------------------------------------------------------
 log_info "Configuring and compiling Egoboard with CMake..."
-rm -rf "${APPDIR}"
-mkdir -p "${APPDIR}"
+rm -rf -- "${APPDIR}"
+mkdir -p -- "${APPDIR}"
 
 cmake -B "${BUILD_DIR}" -S "${ROOT_DIR}" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
@@ -92,10 +242,10 @@ DESTDIR="${APPDIR}" cmake --install "${BUILD_DIR}"
 
 # KRunner plugin targets the host KDE install, not the AppImage. Strip it
 # from the staging area so it doesn't ship inside the AppImage.
-rm -f "${APPDIR}/usr/lib/qt6/plugins/kf6/krunner/libkrunner_egoboard.so"
-rm -rf "${APPDIR}/usr/lib/qt6/plugins/kf6/krunner"
-rm -f "${APPDIR}/usr/plugins/kf6/krunner/libkrunner_egoboard.so"
-rm -rf "${APPDIR}/usr/plugins/kf6/krunner"
+rm -f -- "${APPDIR}/usr/lib/qt6/plugins/kf6/krunner/libkrunner_egoboard.so"
+rm -rf -- "${APPDIR}/usr/lib/qt6/plugins/kf6/krunner"
+rm -f -- "${APPDIR}/usr/plugins/kf6/krunner/libkrunner_egoboard.so"
+rm -rf -- "${APPDIR}/usr/plugins/kf6/krunner"
 
 # ------------------------------------------------------------------------------
 # 3. Deploy Desktop File, Icons, and AppRun
@@ -190,13 +340,13 @@ log_info "Collecting shared library dependencies..."
 
 mkdir -p "${APPDIR}/usr/lib"
 
-python3 - <<PYEOF
+EGOBOARD_APPIMAGE_APPDIR="${APPDIR}" python3 - <<'PYEOF'
 import os
 import re
 import subprocess
 import shutil
 
-appdir = "${APPDIR}"
+appdir = os.environ["EGOBOARD_APPIMAGE_APPDIR"]
 lib_dir = os.path.join(appdir, "usr", "lib")
 os.makedirs(lib_dir, exist_ok=True)
 
@@ -219,11 +369,13 @@ def is_excluded(name):
 def get_dependencies(filepath):
     try:
         res = subprocess.run(["ldd", filepath], capture_output=True, text=True, check=True)
-    except Exception:
-        return []
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise RuntimeError(f"ldd failed for {filepath}: {error}") from error
     deps = []
     for line in res.stdout.splitlines():
         line = line.strip()
+        if "not found" in line:
+            raise RuntimeError(f"unresolved library for {filepath}: {line}")
         if "=>" in line:
             parts = line.split("=>")
             if len(parts) > 1:
@@ -260,8 +412,8 @@ while queue:
                 shutil.copy2(dep, dest)
                 visited_libs.add(libname)
                 queue.append(dest)
-            except Exception as e:
-                print(f"Warning: Failed to copy {dep}: {e}")
+            except OSError as error:
+                raise RuntimeError(f"failed to bundle {dep}: {error}") from error
 
 print(f"Successfully bundled {len(visited_libs)} shared libraries into AppDir.")
 PYEOF
@@ -277,55 +429,45 @@ if [ -d "/usr/share/knotifications6" ]; then
 fi
 
 # ------------------------------------------------------------------------------
-# 7. Assemble AppImage
+# 7. Vulnerability gate before artifact assembly
+# ------------------------------------------------------------------------------
+if [ "${EGOBOARD_SKIP_VULN_SCAN:-0}" = "1" ]; then
+    log_warn "vulnerability scan skipped (EGOBOARD_SKIP_VULN_SCAN=1)."
+elif command -v trivy >/dev/null 2>&1; then
+    log_info "Scanning the complete AppDir with trivy..."
+    trivy filesystem --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --quiet \
+        "${APPDIR}" \
+        || { log_error "trivy reported HIGH/CRITICAL findings in the AppDir."; exit 1; }
+elif command -v grype >/dev/null 2>&1; then
+    log_info "Scanning the complete AppDir with grype..."
+    grype "dir:${APPDIR}" --fail-on high --quiet \
+        || { log_error "grype reported HIGH/CRITICAL findings in the AppDir."; exit 1; }
+else
+    log_warn "neither trivy nor grype installed — AppDir not scanned (required for release builds)."
+fi
+
+# ------------------------------------------------------------------------------
+# 8. Assemble AppImage with the digest-verified runtime
 # ------------------------------------------------------------------------------
 log_info "Assembling AppImage with appimagetool..."
 
 export ARCH
 export APPIMAGE_EXTRACT_AND_RUN=1
-
-if [ -n "${EGOBOARD_APPIMAGE_RUNTIME_FILE:-}" ]; then
-    if [ ! -f "${EGOBOARD_APPIMAGE_RUNTIME_FILE}" ]; then
-        log_error "AppImage runtime file not found: ${EGOBOARD_APPIMAGE_RUNTIME_FILE}"
-        exit 1
-    fi
-    "${APPIMAGETOOL}" --no-appstream --runtime-file "${EGOBOARD_APPIMAGE_RUNTIME_FILE}" \
-        "${APPDIR}" "${OUTPUT_APPIMAGE}"
-else
-    "${APPIMAGETOOL}" --no-appstream "${APPDIR}" "${OUTPUT_APPIMAGE}"
-fi
-
+"${APPIMAGETOOL}" --no-appstream --runtime-file "${RUNTIME_FILE}" \
+    "${APPDIR}" "${OUTPUT_APPIMAGE}"
 chmod +x "${OUTPUT_APPIMAGE}"
 
 # ------------------------------------------------------------------------------
-# 8. Provenance: vulnerability gate + checksum + signature (security, P2)
+# 9. Provenance: checksum + signature
 # ------------------------------------------------------------------------------
-
-# Gate the bundled shared libraries (supply chain): when a scanner is
-# installed, fail on HIGH/CRITICAL findings. EGOBOARD_SKIP_VULN_SCAN=1 skips
-# it for local iteration; release builds must not skip it.
-if [ "${EGOBOARD_SKIP_VULN_SCAN:-0}" = "1" ]; then
-    log_warn "vulnerability scan skipped (EGOBOARD_SKIP_VULN_SCAN=1)."
-elif command -v trivy >/dev/null 2>&1; then
-    log_info "Scanning bundled libraries with trivy..."
-    trivy filesystem --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --quiet \
-        "${APPDIR}/usr/lib" \
-        || { log_error "trivy reported HIGH/CRITICAL findings in the bundled libraries."; exit 1; }
-elif command -v grype >/dev/null 2>&1; then
-    log_info "Scanning bundled libraries with grype..."
-    grype "dir:${APPDIR}/usr/lib" --fail-on high --quiet \
-        || { log_error "grype reported HIGH/CRITICAL findings in the bundled libraries."; exit 1; }
-else
-    log_warn "neither trivy nor grype installed — bundled libraries not scanned (required for release builds)."
-fi
-
-# Checksum file published alongside the AppImage; GPG signature when a key is
-# configured (EGOBOARD_SIGN_KEY=<key-id>).
+CHECKSUM_FILE="${OUTPUT_APPIMAGE}.sha256"
+CHECKSUM_TEMP="${CHECKSUM_FILE}.tmp.$$"
 (
     cd "${OUTPUT_DIR}"
-    sha256sum "$(basename "${OUTPUT_APPIMAGE}")" > "$(basename "${OUTPUT_APPIMAGE}").sha256"
+    sha256sum "$(basename "${OUTPUT_APPIMAGE}")" > "${CHECKSUM_TEMP}"
 )
-log_success "Checksum written to ${OUTPUT_APPIMAGE}.sha256"
+mv -f -- "${CHECKSUM_TEMP}" "${CHECKSUM_FILE}"
+log_success "Checksum written to ${CHECKSUM_FILE}"
 if [ -n "${EGOBOARD_SIGN_KEY:-}" ]; then
     gpg --batch --yes --detach-sign -u "${EGOBOARD_SIGN_KEY}" "${OUTPUT_APPIMAGE}" \
         || { log_error "GPG signing failed."; exit 1; }

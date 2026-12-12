@@ -24,6 +24,7 @@ void TestCheatsheet::defaultSectionsCoverEveryArea()
     bool hasCtrlK = false;
     bool hasQuestion = false;
     bool hasDelete = false;
+    bool hasStoragePortability = false;
     for (const auto &section : sections) {
         QVERIFY(!section.title.isEmpty());
         QVERIFY(!section.rows.isEmpty());
@@ -34,6 +35,10 @@ void TestCheatsheet::defaultSectionsCoverEveryArea()
             hasCtrlK = hasCtrlK || keys == QStringLiteral("Ctrl+K");
             hasQuestion = hasQuestion || keys == QStringLiteral("?");
             hasDelete = hasDelete || keys == QStringLiteral("Delete");
+            hasStoragePortability = hasStoragePortability
+                || (keys == QStringLiteral("Settings ▸ Storage")
+                    && action.contains(QStringLiteral("ZIP/multi-file backup"))
+                    && action.contains(QStringLiteral(".cpq")));
             ++totalRows;
         }
     }
@@ -41,6 +46,7 @@ void TestCheatsheet::defaultSectionsCoverEveryArea()
     QVERIFY(hasCtrlK);
     QVERIFY(hasQuestion);
     QVERIFY(hasDelete);
+    QVERIFY(hasStoragePortability);
     QVERIFY(totalRows >= 20);
 }
 

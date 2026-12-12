@@ -103,7 +103,10 @@ QString tesseractVersion()
 {
     QProcess p;
     p.start(QStringLiteral("tesseract"), {QStringLiteral("--version")});
-    if (!p.waitForFinished(1200)) return {};
+    if (!p.waitForFinished(1200)) {
+        p.kill(); // a timed-out probe must not leave the child running
+        return {};
+    }
     QString out = QString::fromUtf8(p.readAllStandardOutput() + p.readAllStandardError());
     const QString first = out.split(QLatin1Char('\n')).value(0).trimmed();
     return first.isEmpty() ? QStringLiteral("tesseract") : first;
@@ -114,8 +117,12 @@ QString kwinVersion()
     QProcess p;
     p.start(QStringLiteral("kwin_wayland"), {QStringLiteral("--version")});
     if (!p.waitForFinished(800)) {
+        p.kill(); // a timed-out probe must not leave the child running
         p.start(QStringLiteral("kwin_x11"), {QStringLiteral("--version")});
-        if (!p.waitForFinished(800)) return {};
+        if (!p.waitForFinished(800)) {
+            p.kill();
+            return {};
+        }
     }
     QString out = QString::fromUtf8(p.readAllStandardOutput() + p.readAllStandardError());
     return out.split(QLatin1Char('\n')).value(0).trimmed();
@@ -2562,18 +2569,48 @@ void SettingsDialog::refreshDiagnostics()
         diag += QStringLiteral("DB: %1\n").arg(m_ctx.storage()->databasePath());
         const auto stats = m_ctx.storage()->stats();
         diag += QStringLiteral("Entries: %1 pinned:%2 images:%3 ocr:%4\n").arg(stats.entryCount).arg(stats.pinnedCount).arg(stats.imageCount).arg(stats.ocrCount);
-        QSqlQuery q(db);
-        if (q.exec(QStringLiteral("SELECT COUNT(*) FROM entries_fts")) && q.next())
-            diag += QStringLiteral("FTS rows: %1\n").arg(q.value(0).toLongLong());
-        diag += QStringLiteral("OCR: %1 lang=%2 maxChars=%3\n").arg(OcrWorker::isAvailable()?QStringLiteral("available"):QStringLiteral("missing"), m_ctx.settings()->ocrLanguage()).arg(m_ctx.settings()->ocrMaxChars());
+        SettingsStructure::DiagnosticsSnapshot diagnostics;
+        const SettingsManager *settings = m_ctx.settings();
+        diagnostics.ftsAvailable = ftsCount >= 0;
+        diagnostics.ftsRows = ftsCount;
+        diagnostics.captureText = settings->captureText();
+        diagnostics.captureRichText = settings->captureRichText();
+        diagnostics.captureImages = settings->captureImages();
+        diagnostics.captureFiles = settings->captureFiles();
+        diagnostics.monitorPrimarySelection = settings->monitorPrimarySelection();
+        diagnostics.pauseOnLock = settings->pauseOnLock();
+        switch (settings->sensitiveMode()) {
+        case SettingsManager::SensitiveMode::Off:
+            diagnostics.sensitiveMode = QStringLiteral("off");
+            break;
+        case SettingsManager::SensitiveMode::Mark:
+            diagnostics.sensitiveMode = QStringLiteral("mark");
+            break;
+        case SettingsManager::SensitiveMode::Exclude:
+            diagnostics.sensitiveMode = QStringLiteral("exclude");
+            break;
+        case SettingsManager::SensitiveMode::Redact:
+            diagnostics.sensitiveMode = QStringLiteral("redact");
+            break;
+        }
+        diagnostics.privacyBlur = settings->privacyBlur();
+        diagnostics.expireRuleCount = settings->expireRules().size();
+        diagnostics.ocrEnabled = settings->ocrEnabled();
+        diagnostics.ocrAvailable = OcrWorker::isAvailable();
+        diagnostics.ocrLanguage = settings->ocrLanguage();
+        diagnostics.ocrMaxChars = settings->ocrMaxChars();
+        diagnostics.automaticBackupsEnabled = settings->backupsEnabled();
+        diagnostics.backupKeep = settings->backupKeep();
+        diagnostics.zipBackupsAvailable = BackupService::zipBackupsAvailable();
+        diagnostics.databaseSnapshotAvailable = BackupService::databaseSnapshotAvailable();
+        diagnostics.portalPasteEnabled = settings->portalPasteEnabled();
+        diagnostics.portalAvailable = PortalPaster::isAvailable();
+#ifdef EGOBOARD_HAVE_PIPEWIRE
+        diagnostics.pipeWireProbeBuilt = true;
+#endif
+        diag += SettingsStructure::diagnosticsLines(diagnostics).join(QLatin1Char('\n'))
+            + QLatin1Char('\n');
         diag += QStringLiteral("Encryption: %1 enabled=%2 sqlcipher=%3 cipher=%4\n").arg(EncryptionManager{}.walletStatusText(), m_ctx.settings()->encryptionEnabled() ? QStringLiteral("yes") : QStringLiteral("no"), m_ctx.storage()->isSqlCipherAvailable() ? QStringLiteral("yes") : QStringLiteral("no"), m_ctx.storage()->cipherVersion());
-        diag += QStringLiteral("Backups: zip=%1 databaseSnapshot=%2 fallback=%3\n")
-                    .arg(BackupService::zipBackupsAvailable() ? QStringLiteral("available")
-                                                              : QStringLiteral("unavailable"),
-                         BackupService::databaseSnapshotAvailable() ? QStringLiteral("available")
-                                                                     : QStringLiteral("unavailable"),
-                         BackupService::databaseSnapshotAvailable() ? QStringLiteral("SQLite bundle")
-                                                                     : QStringLiteral("history JSON"));
         diag += QStringLiteral("Preview: codeHighlight=%1 linkify=%2 colorSwatches=%3\n").arg(m_ctx.settings()->previewCodeHighlight() ? QStringLiteral("on") : QStringLiteral("off")).arg(m_ctx.settings()->previewLinkify() ? QStringLiteral("on") : QStringLiteral("off")).arg(m_ctx.settings()->previewColorSwatches() ? QStringLiteral("on") : QStringLiteral("off"));
         // Which theme is stored, which file it comes from, and which icon theme
         // Qt actually has active (the fallback covers icons a theme lacks).
@@ -2601,11 +2638,6 @@ void SettingsDialog::refreshDiagnostics()
                          m_ctx.settings()->autostartCommand().isEmpty()
                              ? QStringLiteral("running-binary")
                              : m_ctx.settings()->autostartCommand());
-        diag += QStringLiteral("Capture: text=%1 rich=%2 image=%3 files=%4\n")
-                    .arg(m_ctx.settings()->captureText() ? QStringLiteral("on") : QStringLiteral("off"),
-                         m_ctx.settings()->captureRichText() ? QStringLiteral("on") : QStringLiteral("off"),
-                         m_ctx.settings()->captureImages() ? QStringLiteral("on") : QStringLiteral("off"),
-                         m_ctx.settings()->captureFiles() ? QStringLiteral("on") : QStringLiteral("off"));
         diag += QStringLiteral("(versions: fetching tesseract/KWin async…)\n");
         m_diagBrowser->setPlainText(diag);
         // async patch versions. U19: snapshot availability on the GUI thread —

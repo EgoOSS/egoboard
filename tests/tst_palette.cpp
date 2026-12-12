@@ -16,6 +16,7 @@ private slots:
     void suggestsCommandsForPartialWords();
     void completesPrefixBeforeSubstring();
     void offersStaticFormatCandidates();
+    void exportCommandDescribesStorageTools();
     void profileCommandParsesResolvesSuggestsCompletes();
     void tourCommandParsesAndResolves();
 
@@ -157,6 +158,16 @@ void TestPalette::offersStaticFormatCandidates()
                                               PaletteCommands::Argument::Format),
                                           QStringLiteral("mar")),
              QStringList{QStringLiteral("markdown")});
+}
+
+void TestPalette::exportCommandDescribesStorageTools()
+{
+    const PaletteCommands::Command *command = PaletteCommands::find(QStringLiteral("export"));
+    QVERIFY(command != nullptr);
+    QCOMPARE(command->id, QStringLiteral("export"));
+    QVERIFY(command->description.contains(QStringLiteral("ZIP/multi-file backups")));
+    QVERIFY(command->description.contains(QStringLiteral("unencrypted CopyQ .cpq imports")));
+    QVERIFY(command->description.contains(QStringLiteral("Settings ▸ Storage")));
 }
 
 void TestPalette::profileCommandParsesResolvesSuggestsCompletes()

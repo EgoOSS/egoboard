@@ -18,6 +18,17 @@ history, not here:
   source app/window are HTML-escaped; `Files` paste entries must be absolute
 - Encrypted history never falls back to plaintext backup JSON
 - Suppress windows use `QDeadlineTimer` (monotonic)
+- **CopyQ decompression-bomb guard** (2026-12-11): both `qUncompress` sites in the `.cpq`
+  importer validate the qCompress 4-byte expected-size header against a 32 MiB cap before
+  expanding; a crafted small payload can no longer announce gigabytes. Negative-tested
+  (`tst_exportimport::copyQRefusesDecompressionBomb`).
+- **Hardened-by-default build** (2026-12-11): `CMAKE_BUILD_TYPE` defaults to Release when
+  unset, so a bare configure no longer produces an `-O0` build where `_FORTIFY_SOURCE=3`
+  is silently inert.
+- **Scratch-dir TOCTOU** (2026-12-11): `--smoke`/`--bench` scratch-dir preparation re-verifies
+  symlink/ownership after creation, closing the check-vs-create race.
+- Probe hygiene (2026-12-11): timed-out `tesseract`/`kwin` version probes are killed instead
+  of left running.
 - **D-Bus read/control interface split** (2026-11-29): `data/org.egoboard.Egoboard.xml`
   is the checked-in contract (`org.egoboard.Egoboard` read vs.
   `org.egoboard.Egoboard.Control` write/automation, pinned against the
@@ -94,10 +105,15 @@ history, not here:
 
 ## P2 — platform / supply chain (remaining process work)
 
-- [ ] **AppImage provenance (release process).** The build script now scans
-  the bundled libraries with `trivy`/`grype` (fails on HIGH/CRITICAL),
-  writes `<name>.AppImage.sha256`, and GPG-signs when `EGOBOARD_SIGN_KEY` is
-  set. Still open: publish `APPIMAGETOOL_SHA256` with every release (the
-  script verifies it when set and refuses on mismatch), build inside a pinned
-  container image, and verify the published signature in
+- ◐ **AppImage provenance (release process).** Delivered (2026-12-11):
+  appimagetool 1.9.1 and Type-2 runtime 20251108 are pinned by official
+  per-architecture SHA-256 digests; downloads use temporary files and cached
+  artifacts are re-verified before use. Custom offline tools/runtimes require
+  explicit trusted digests. The complete AppDir is scanned before assembly;
+  release mode (`EGOBOARD_RELEASE_BUILD=1`) fails closed on missing scanners,
+  skip requests, HIGH/CRITICAL findings, or missing GPG signing keys. Checksum
+  output is atomic. The validator no longer evaluates caller-controlled paths
+  as shell code and has a crafted-filename regression test. Remaining: use a
+  pinned host/container image for distro-managed Qt/KF6 and build dependencies,
+  and follow the clean-host checksum/signature verification in
   `docs/release-checklist.md` before tagging.
