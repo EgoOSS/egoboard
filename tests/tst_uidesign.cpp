@@ -1071,7 +1071,6 @@ void TestUiDesign::timelineDayOptionsFeedNarrowCombo()
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     StorageManager storage(dir.filePath(QStringLiteral("timeline-options.db")));
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
     QVERIFY(storage.insertOrUpdate(makeTimelineRecord(QByteArrayLiteral("do-today"),
                                                       dayRecordMs(0)))
             != 0);
@@ -1127,6 +1126,12 @@ void TestUiDesign::groupsOverlayDrawerFloats()
     GroupsDock dock(&bookmarks, &window);
     window.show();
     QTest::qWait(50);
+
+    auto *tree = dock.findChild<QTreeView *>();
+    QVERIFY(tree);
+    QVERIFY(QScroller::hasScroller(tree->viewport()));
+    QCOMPARE(tree->dragDropMode(), QAbstractItemView::DragDrop);
+    QVERIFY(tree->dragEnabled());
 
     QVERIFY(!dock.isOverlayMode());
     QVERIFY(!dock.isFloating());

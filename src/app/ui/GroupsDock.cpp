@@ -288,6 +288,7 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
     m_tree->setAcceptDrops(true);
     m_tree->setDropIndicatorShown(true);
     m_tree->setSelectionMode(QAbstractItemView::SingleSelection);
+    UiHelpers::enableTouchScroll(m_tree);
     connect(m_tree->selectionModel(), &QItemSelectionModel::selectionChanged, this,
             &GroupsDock::onSelectionChanged);
     connect(m_model, &QAbstractItemModel::rowsInserted, this, [this] { updateEmptyState(); });
