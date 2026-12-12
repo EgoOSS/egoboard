@@ -181,10 +181,12 @@ acceptance; record exact environment blockers rather than inferring success.
   [`docs/usability-research.md`](usability-research.md) for consent, synthetic
   fixtures, tasks and note handling; record sample limits, reproducible task
   evidence, and de-identified findings without retaining clipboard content.
-- [ ] **P9-20 — Task flows:** walk capture/find/preview/paste, quick-paste,
-  command palette, delete/undo, and backup/restore flows; verify keyboard path,
-  recovery, and error states on Wayland. Complete matching X11 manual checks at
-  P9-31.
+- [ ] **P9-20 — Task flows:** use
+  [`docs/task-flows.md`](task-flows.md) as the source-grounded baseline, then
+  validate capture/find/preview/paste, quick-paste, command palette,
+  pin/group/delete/undo, settings search, and backup/import/restore on Wayland.
+  Verify keyboard path, focus recovery, empty/error states, and destructive
+  recovery. Complete matching X11 manual checks at P9-31.
 - [ ] **P9-21 — Accessibility:** complete keyboard-only and Orca passes across
   the inventory; check focus order/restoration, names/roles, selected/disabled
   state, contrast, pseudo-long text, touch targets, and `Reduce motion`.
