@@ -223,8 +223,8 @@ SettingsDialog::SettingsDialog(ApplicationContext &context, QWidget *parent)
     // no longer share indices — m_sidebarToStack maps them (headers map to
     // -1 and are never selectable, so they can never become current).
     QVector<QWidget *> pages;
-    pages.reserve(11);
-    pages << buildGeneralPage() << buildCapturePage() << buildHistoryPage() << buildUsagePage()
+    pages.reserve(12);
+    pages << buildGeneralPage() << buildAppearancePage() << buildCapturePage() << buildHistoryPage() << buildUsagePage()
           << buildHotkeysPage() << buildStoragePage() << buildPrivacyPage()
           << buildSearchPreviewPage() << buildAutomationPage() << buildPlatformDiagnosticsPage()
           << buildAboutPage();
@@ -421,32 +421,69 @@ QWidget *SettingsDialog::buildGeneralPage()
     trayLayout->addRow(QString(), makeHint(tr("Tray uses <code>KStatusNotifierItem</code> (Plasma). Hidden still keeps the app running — show via hotkey."), trayBox));
     layout->addWidget(trayBox);
 
+    auto *pastingBox = new QGroupBox(tr("Pasting"), page);
+    auto *pastingLayout = new QVBoxLayout(pastingBox);
+    m_closeAfterPaste = new QCheckBox(tr("Close the Egoboard window after pasting"), pastingBox);
+    m_closeAfterPaste->setToolTip(tr("When on, the window hides as soon as you activate an entry so focus returns to the app you paste into."));
+    pastingLayout->addWidget(m_closeAfterPaste);
+    m_bumpOnPaste = new QCheckBox(tr("Move the pasted entry to the top of history"), pastingBox);
+    m_bumpOnPaste->setToolTip(tr("Pasting an older entry bumps its timestamp and use count, so it shows up first."));
+    pastingLayout->addWidget(m_bumpOnPaste);
+    m_pasteAsPlainText = new QCheckBox(tr("Always paste as plain text (strip formatting)"), pastingBox);
+    pastingLayout->addWidget(m_pasteAsPlainText);
+    pastingLayout->addWidget(makeHint(tr("Plain-text paste affects rich text (HTML) entries — images and file copies are unchanged. The stored entry keeps its original formatting either way."), pastingBox));
+    // R6 portal paste (Wayland only, opt-in): the compositor presses Ctrl+V
+    // through the desktop portal after its own permission prompt.
+    m_portalPaste = new QCheckBox(tr("Paste via the Wayland portal (asks permission first)"), pastingBox);
+    m_portalPaste->setToolTip(tr("On Wayland, asks the compositor to press Ctrl+V through the desktop portal instead of showing the manual-paste notification. Off everywhere else."));
+    pastingLayout->addWidget(m_portalPaste);
+    m_portalStatus = makeStatusPanel(QString(), pastingBox);
+    pastingLayout->addWidget(m_portalStatus);
+    pastingLayout->addWidget(makeHint(tr("How it works: on the first paste of each session Plasma shows a permission prompt from the compositor — nothing is pasted without that approval, and clipboard contents never leave the machine. Turn this off anytime to go back to the manual Ctrl+V notification; the fallback always stays. Needs a portal-providing compositor (Plasma Wayland); without one the notification path is used automatically."), pastingBox));
+    layout->addWidget(pastingBox);
+
+    auto *generalResetRow = new QHBoxLayout();
+    auto *generalResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
+                                            tr("Reset this page to defaults"), page);
+    generalResetBtn->setToolTip(tr("Restores startup, tray, appearance and pasting options to their defaults. History data is kept."));
+    generalResetBtn->setAccessibleName(tr("Reset General page to defaults"));
+    generalResetBtn->setAccessibleDescription(
+        tr("Restores startup, tray, appearance and pasting options to their defaults."));
+    connect(generalResetBtn, &QPushButton::clicked, this, [this] {
+        resetPageToDefaults(SettingsManager::SettingsPage::General);
+    });
+    generalResetRow->addWidget(generalResetBtn);
+    generalResetRow->addStretch(1);
+    layout->addLayout(generalResetRow);
+
+    layout->addStretch(1);
+    return makeScrollable(page);
+}
+
+// --- Capture (what gets recorded, limits, per-app rules) ---------------------
+QWidget *SettingsDialog::buildAppearancePage()
+{
+    auto *page = new QWidget(this);
+    auto *layout = new QVBoxLayout(page);
+
     auto *appearanceBox = new QGroupBox(tr("Appearance"), page);
     auto *appearanceLayout = new QVBoxLayout(appearanceBox);
     auto *appearanceForm = new QFormLayout();
     appearanceForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     m_themeCombo = new QComboBox(appearanceBox);
     m_themeCombo->addItem(tr("System (follow desktop)"), QStringLiteral("system"));
-    // One entry per installed KDE color scheme, discovered from the same XDG
-    // directories Plasma reads — schemes the user installs later show up here
-    // without any change to this dialog.
     const QVector<ColorSchemeIndex::Entry> schemes = ColorSchemeIndex::scan();
     for (const ColorSchemeIndex::Entry &scheme : schemes)
         m_themeCombo->addItem(scheme.name, scheme.id);
     appearanceForm->addRow(tr("Color theme:"), m_themeCombo);
     m_iconThemeCombo = new QComboBox(appearanceBox);
     m_iconThemeCombo->addItem(tr("System (follow desktop)"), QStringLiteral("system"));
-    // Same discovery as the color themes: every icon theme installed on the
-    // machine (system-wide or per-user) can be picked, no code change needed.
     const QVector<IconThemeIndex::Entry> iconThemes = IconThemeIndex::scan();
     for (const IconThemeIndex::Entry &iconTheme : iconThemes)
         m_iconThemeCombo->addItem(iconTheme.name, iconTheme.id);
     m_iconThemeCombo->setToolTip(tr("Icons are drawn from this KDE icon theme — toolbar, menus, list entries and dialogs all follow it."));
     appearanceForm->addRow(tr("Icon theme:"), m_iconThemeCombo);
 
-    // Text readability: size and color knobs for schemes whose text is hard to
-    // read. These three save as you change them (the preview below updates with
-    // the palette), unlike the theme combos, which preview until OK/Apply.
     m_fontSize = new QSpinBox(appearanceBox);
     m_fontSize->setRange(-2, 6);
     m_fontSize->setSuffix(tr(" pt"));
@@ -456,20 +493,20 @@ QWidget *SettingsDialog::buildGeneralPage()
 
     const auto makeColorRow = [&](QComboBox **combo, KColorButton **button, const QString &tooltip) {
         auto *row = new QWidget(appearanceBox);
-        auto *layout = new QHBoxLayout(row);
-        layout->setContentsMargins(0, 0, 0, 0);
+        auto *l = new QHBoxLayout(row);
+        l->setContentsMargins(0, 0, 0, 0);
         *combo = new QComboBox(row);
         (*combo)->addItem(tr("Theme (contrast-checked)"), QStringLiteral("theme"));
         (*combo)->addItem(tr("Custom…"), QStringLiteral("custom"));
         (*combo)->setToolTip(tooltip);
         *button = new KColorButton(row);
         (*button)->setToolTip(tooltip);
-        layout->addWidget(*combo, 1);
-        layout->addWidget(*button);
+        l->addWidget(*combo, 1);
+        l->addWidget(*button);
         return row;
     };
     appearanceForm->addRow(tr("Text color:"), makeColorRow(&m_textColorCombo, &m_textColorButton,
-        tr("Main text in lists, labels and buttons. \"Theme\" keeps the scheme's color but raises it until it is readable.")));
+        tr("Main text in lists, labels and buttons. \\\"Theme\\\" keeps the scheme's color but raises it until it is readable.")));
     appearanceForm->addRow(tr("Secondary text:"), makeColorRow(&m_dimTextColorCombo, &m_dimTextColorButton,
         tr("Timestamps, source apps, hints and placeholders — the small print.")));
 
@@ -527,49 +564,27 @@ QWidget *SettingsDialog::buildGeneralPage()
     m_privacyBlur = new QCheckBox(tr("Blur sensitive previews until hovered"), appearanceBox);
     m_privacyBlur->setToolTip(tr("Sensitive entries stay blurred in the preview until hovered or focused."));
     appearanceLayout->addWidget(m_privacyBlur);
+    m_previewPlainTextOnly = new QCheckBox(tr("Preview rich entries as plain text by default"), appearanceBox);
+    m_previewPlainTextOnly->setToolTip(tr("Shows HTML entries as plain text in the preview; use the toolbar affordance to reveal the formatted content."));
+    appearanceLayout->addWidget(m_previewPlainTextOnly);
     appearanceLayout->addWidget(makeHint(tr("Color themes are the KDE color schemes (<code>color-schemes</code> dirs) and icon themes installed on this system; System follows whichever Plasma has active. Themes preview live and apply on OK/Apply; text size and colors take effect as you change them. Text colors marked \"contrast-checked\" keep the scheme's color but raise it until it is readable."), appearanceBox));
     layout->addWidget(appearanceBox);
 
-    auto *pastingBox = new QGroupBox(tr("Pasting"), page);
-    auto *pastingLayout = new QVBoxLayout(pastingBox);
-    m_closeAfterPaste = new QCheckBox(tr("Close the Egoboard window after pasting"), pastingBox);
-    m_closeAfterPaste->setToolTip(tr("When on, the window hides as soon as you activate an entry so focus returns to the app you paste into."));
-    pastingLayout->addWidget(m_closeAfterPaste);
-    m_bumpOnPaste = new QCheckBox(tr("Move the pasted entry to the top of history"), pastingBox);
-    m_bumpOnPaste->setToolTip(tr("Pasting an older entry bumps its timestamp and use count, so it shows up first."));
-    pastingLayout->addWidget(m_bumpOnPaste);
-    m_pasteAsPlainText = new QCheckBox(tr("Always paste as plain text (strip formatting)"), pastingBox);
-    pastingLayout->addWidget(m_pasteAsPlainText);
-    pastingLayout->addWidget(makeHint(tr("Plain-text paste affects rich text (HTML) entries — images and file copies are unchanged. The stored entry keeps its original formatting either way."), pastingBox));
-    // R6 portal paste (Wayland only, opt-in): the compositor presses Ctrl+V
-    // through the desktop portal after its own permission prompt.
-    m_portalPaste = new QCheckBox(tr("Paste via the Wayland portal (asks permission first)"), pastingBox);
-    m_portalPaste->setToolTip(tr("On Wayland, asks the compositor to press Ctrl+V through the desktop portal instead of showing the manual-paste notification. Off everywhere else."));
-    pastingLayout->addWidget(m_portalPaste);
-    m_portalStatus = makeStatusPanel(QString(), pastingBox);
-    pastingLayout->addWidget(m_portalStatus);
-    pastingLayout->addWidget(makeHint(tr("How it works: on the first paste of each session Plasma shows a permission prompt from the compositor — nothing is pasted without that approval, and clipboard contents never leave the machine. Turn this off anytime to go back to the manual Ctrl+V notification; the fallback always stays. Needs a portal-providing compositor (Plasma Wayland); without one the notification path is used automatically."), pastingBox));
-    layout->addWidget(pastingBox);
-
-    auto *generalResetRow = new QHBoxLayout();
-    auto *generalResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
+    auto *appearanceResetRow = new QHBoxLayout();
+    auto *appearanceResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
                                             tr("Reset this page to defaults"), page);
-    generalResetBtn->setToolTip(tr("Restores startup, tray, appearance and pasting options to their defaults. History data is kept."));
-    generalResetBtn->setAccessibleName(tr("Reset General page to defaults"));
-    generalResetBtn->setAccessibleDescription(
-        tr("Restores startup, tray, appearance and pasting options to their defaults."));
-    connect(generalResetBtn, &QPushButton::clicked, this, [this] {
+    appearanceResetBtn->setAccessibleName(tr("Reset Appearance page to defaults"));
+    connect(appearanceResetBtn, &QPushButton::clicked, this, [this] {
         resetPageToDefaults(SettingsManager::SettingsPage::General);
     });
-    generalResetRow->addWidget(generalResetBtn);
-    generalResetRow->addStretch(1);
-    layout->addLayout(generalResetRow);
+    appearanceResetRow->addWidget(appearanceResetBtn);
+    appearanceResetRow->addStretch(1);
+    layout->addLayout(appearanceResetRow);
 
     layout->addStretch(1);
     return makeScrollable(page);
 }
 
-// --- Capture (what gets recorded, limits, per-app rules) ---------------------
 QWidget *SettingsDialog::buildCapturePage()
 {
     auto *page = new QWidget(this);
@@ -2945,6 +2960,8 @@ void SettingsDialog::load()
         m_showUseCountBadge->setChecked(m_ctx.settings()->showUseCountBadge());
     if (m_privacyBlur)
         m_privacyBlur->setChecked(m_ctx.settings()->privacyBlur());
+    if (m_previewPlainTextOnly)
+        m_previewPlainTextOnly->setChecked(m_ctx.settings()->previewPlainTextOnly());
 }
 
 void SettingsDialog::save()
@@ -3044,6 +3061,8 @@ void SettingsDialog::save()
         m_ctx.settings()->setShowUseCountBadge(m_showUseCountBadge->isChecked());
     if (m_privacyBlur)
         m_ctx.settings()->setPrivacyBlur(m_privacyBlur->isChecked());
+    if (m_previewPlainTextOnly)
+        m_ctx.settings()->setPreviewPlainTextOnly(m_previewPlainTextOnly->isChecked());
     // transform/script hidden/disabled are saved immediately on toggle, but also save here
     refreshDiagnostics();
 }

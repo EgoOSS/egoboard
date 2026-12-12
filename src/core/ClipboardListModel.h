@@ -45,6 +45,8 @@ public:
     FilterSpec filter() const { return m_filter; }
     void refresh(); // reload from page 1 (keeps nothing; selection restored by view)
 
+    bool regexIncomplete() const { return m_regexIncomplete; }
+
     qint64 idAt(int row) const;
     int rowForId(qint64 id) const;
     ClipboardRecord recordAt(int row) const;
@@ -52,6 +54,7 @@ public:
 
 signals:
     void initialPageLoaded(bool empty);
+    void regexIncompleteChanged(bool incomplete);
 
 private:
     void connectStorage();
@@ -68,4 +71,5 @@ private:
     FilterSpec m_filter;
     QVector<ClipboardRecord> m_rows;
     bool m_canFetchMore = true;
+    bool m_regexIncomplete = false;
 };

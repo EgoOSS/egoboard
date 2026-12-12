@@ -45,6 +45,7 @@ protected:
 
 private:
     QWidget *buildGeneralPage();
+    QWidget *buildAppearancePage();
     QWidget *buildCapturePage();
     QWidget *buildPrivacyPage();
     QWidget *buildHistoryPage();
@@ -151,6 +152,7 @@ private:
     QCheckBox *m_showEntryIndex = nullptr;
     QCheckBox *m_showUseCountBadge = nullptr;
     QCheckBox *m_privacyBlur = nullptr;
+    QCheckBox *m_previewPlainTextOnly = nullptr;
     QCheckBox *m_closeAfterPaste = nullptr;
     QCheckBox *m_bumpOnPaste = nullptr;
     QCheckBox *m_pasteAsPlainText = nullptr;

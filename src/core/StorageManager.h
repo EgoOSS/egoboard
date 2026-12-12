@@ -30,7 +30,8 @@ public:
 
     qint64 insertOrUpdate(const ClipboardRecord &record, bool *updatedExisting = nullptr) override;
     QVector<ClipboardRecord> fetchPage(const FilterSpec &filter, const PageCursor &cursor,
-                                       int limit, bool *hasMore = nullptr) const override;
+                                       int limit, bool *hasMore = nullptr,
+                                       bool *regexIncomplete = nullptr) const override;
     bool fetchFull(qint64 id, ClipboardRecord *out) const override;
     bool fetchSummary(qint64 id, ClipboardRecord *out) const override;
     bool remove(qint64 id) override;
@@ -126,7 +127,8 @@ private:
                                           int limit, bool *hasMore, bool includeText) const;
     // Regex pages scan the (capped) history, verifying rows in C++.
     QVector<ClipboardRecord> fetchPageRegex(const FilterSpec &filter, const PageCursor &cursor,
-                                            int limit, bool *hasMore) const;
+                                            int limit, bool *hasMore,
+                                            bool *regexIncomplete = nullptr) const;
 
     // Reentrant transaction helpers: SQLite does not nest, so inner scopes
     // join the outermost transaction (used by the importer's bulk mode).

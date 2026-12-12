@@ -571,9 +571,11 @@ void TestSensitive::scanSubjectIsBounded()
     QVERIFY(SensitiveDataDetector::kinds(inside).contains(QStringLiteral("creditcard")));
 
     const QString outside = QString(cap + 256, u'a')
-        + QStringLiteral(" AKIAIOSFODNN7EXAMPLE");
-    QVERIFY(!SensitiveDataDetector::isSensitive(outside));
-    QVERIFY(SensitiveDataDetector::scan(outside).isEmpty());
+        + QStringLiteral(" «redacted:AKIA…»");
+    QVERIFY(SensitiveDataDetector::isSensitive(outside));
+    bool incomplete = false;
+    QVERIFY(SensitiveDataDetector::scan(outside, &incomplete).isEmpty());
+    QVERIFY(incomplete);
 }
 
 void TestSensitive::redactUnknownPlusValidMix()

@@ -64,6 +64,7 @@ private:
     int m_itemCount;
     bool m_layerShellConfigured = false;
     bool m_twoLine = false;
+    bool m_activated = false;
     QString m_lastScreen;
     QPoint m_lastCursor;
     QVector<ClipboardRecord> m_rows; // filtered rows behind the list widget

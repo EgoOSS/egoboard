@@ -105,24 +105,32 @@ TransformChainDialog::TransformChainDialog(const QString &inputText, ScriptActio
         }
     }
 
-    connect(m_available, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *it){
+    connect(m_available, &QListWidget::itemActivated, this, [this](QListWidgetItem *it){
         if (!it) return;
         const QString name = it->data(Qt::UserRole).toString();
         const QString kind = it->data(Qt::UserRole + 1).toString();
+        if (kind.isEmpty()) return;
         auto *ni = new QListWidgetItem(it->text(), m_chain);
         ni->setData(Qt::UserRole, name);
         ni->setData(Qt::UserRole + 1, kind);
         rebuildPreview();
     });
-    connect(m_chain, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *it){
+    connect(m_chain, &QListWidget::itemActivated, this, [this](QListWidgetItem *it){
+        if (!it) return;
+        const int row = m_chain->row(it);
         delete it;
+        if (m_chain->count() > 0)
+            m_chain->setCurrentRow(qMin(row, m_chain->count() - 1));
         rebuildPreview();
     });
     connect(m_chain->model(), &QAbstractItemModel::rowsMoved, this, [this](){ rebuildPreview(); });
     connect(upBtn, &QPushButton::clicked, this, &TransformChainDialog::moveUp);
     connect(downBtn, &QPushButton::clicked, this, &TransformChainDialog::moveDown);
     connect(removeBtn, &QPushButton::clicked, this, [this]{
+        const int row = m_chain->currentRow();
         delete m_chain->currentItem();
+        if (m_chain->count() > 0)
+            m_chain->setCurrentRow(qMin(row, m_chain->count() - 1));
         rebuildPreview();
     });
     connect(clearBtn, &QPushButton::clicked, this, [this]{
