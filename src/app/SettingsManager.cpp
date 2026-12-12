@@ -977,6 +977,17 @@ void SettingsManager::setPrivacyBlur(bool blur)
     save();
 }
 
+bool SettingsManager::previewPlainTextOnly() const
+{
+    return m_config->group(kGroupUi).readEntry("PreviewPlainTextOnly", true);
+}
+
+void SettingsManager::setPreviewPlainTextOnly(bool on)
+{
+    m_config->group(kGroupUi).writeEntry("PreviewPlainTextOnly", on);
+    save();
+}
+
 bool SettingsManager::closeAfterPaste() const
 {
     return m_config->group(kGroupUi).readEntry("CloseAfterPaste", true);
@@ -1829,6 +1840,8 @@ bool SettingsManager::importFromJson(const QJsonObject &root, QString *error)
         setShowUseCountBadge(getBool("showUseCountBadge"));
     if (has("privacyBlur"))
         setPrivacyBlur(getBool("privacyBlur"));
+    if (has("previewPlainTextOnly"))
+        setPreviewPlainTextOnly(getBool("previewPlainTextOnly"));
     if (has("closeAfterPaste"))
         setCloseAfterPaste(getBool("closeAfterPaste"));
     if (has("bumpOnPaste"))

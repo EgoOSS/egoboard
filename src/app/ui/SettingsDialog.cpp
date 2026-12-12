@@ -564,6 +564,9 @@ QWidget *SettingsDialog::buildAppearancePage()
     m_privacyBlur = new QCheckBox(tr("Blur sensitive previews until hovered"), appearanceBox);
     m_privacyBlur->setToolTip(tr("Sensitive entries stay blurred in the preview until hovered or focused."));
     appearanceLayout->addWidget(m_privacyBlur);
+    m_previewPlainTextOnly = new QCheckBox(tr("Preview rich entries as plain text by default"), appearanceBox);
+    m_previewPlainTextOnly->setToolTip(tr("Shows HTML entries as plain text in the preview; use the toolbar affordance to reveal the formatted content."));
+    appearanceLayout->addWidget(m_previewPlainTextOnly);
     appearanceLayout->addWidget(makeHint(tr("Color themes are the KDE color schemes (<code>color-schemes</code> dirs) and icon themes installed on this system; System follows whichever Plasma has active. Themes preview live and apply on OK/Apply; text size and colors take effect as you change them. Text colors marked \"contrast-checked\" keep the scheme's color but raise it until it is readable."), appearanceBox));
     layout->addWidget(appearanceBox);
 
@@ -2957,6 +2960,8 @@ void SettingsDialog::load()
         m_showUseCountBadge->setChecked(m_ctx.settings()->showUseCountBadge());
     if (m_privacyBlur)
         m_privacyBlur->setChecked(m_ctx.settings()->privacyBlur());
+    if (m_previewPlainTextOnly)
+        m_previewPlainTextOnly->setChecked(m_ctx.settings()->previewPlainTextOnly());
 }
 
 void SettingsDialog::save()
@@ -3056,6 +3061,8 @@ void SettingsDialog::save()
         m_ctx.settings()->setShowUseCountBadge(m_showUseCountBadge->isChecked());
     if (m_privacyBlur)
         m_ctx.settings()->setPrivacyBlur(m_privacyBlur->isChecked());
+    if (m_previewPlainTextOnly)
+        m_ctx.settings()->setPreviewPlainTextOnly(m_previewPlainTextOnly->isChecked());
     // transform/script hidden/disabled are saved immediately on toggle, but also save here
     refreshDiagnostics();
 }

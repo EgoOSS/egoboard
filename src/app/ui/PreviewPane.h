@@ -80,6 +80,7 @@ private:
     QToolButton *m_editBtn = nullptr;
     QToolButton *m_saveEditBtn = nullptr;
     QToolButton *m_cancelEditBtn = nullptr;
+    QToolButton *m_revealRichBtn = nullptr;
     bool m_editing = false;
     // R2 image tools: zoom slider + fit/100% toggle.
     QWidget *m_imageBar = nullptr;

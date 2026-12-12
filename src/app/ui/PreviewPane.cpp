@@ -34,6 +34,7 @@
 #include <QStackedWidget>
 #include <QTextBrowser>
 #include <QTextEdit>
+#include <QTextDocument>
 #include <QTimer>
 #include <QToolButton>
 #include <QUrl>
@@ -205,6 +206,25 @@ void PreviewPane::buildHeaderBar()
             m_textEdit->setWordWrapMode(on ? QTextOption::WrapAnywhere : QTextOption::NoWrap);
     });
     bar->addWidget(m_wrapBtn);
+    m_revealRichBtn = new QToolButton(m_headerBar);
+    m_revealRichBtn->setText(tr("Show formatted"));
+    m_revealRichBtn->setCheckable(true);
+    m_revealRichBtn->setChecked(false);
+    m_revealRichBtn->setToolTip(tr("Reveal the formatted (HTML) content of this entry"));
+    connect(m_revealRichBtn, &QToolButton::toggled, this, [this](bool on) {
+        if (!m_current.isValid() || m_current.type != ContentType::RichText)
+            return;
+        if (on) {
+            m_htmlView->setHtml(m_current.textData);
+            m_stack->setCurrentWidget(m_htmlView);
+        } else {
+            QTextDocument doc;
+            doc.setHtml(m_current.textData);
+            m_textEdit->setPlainText(doc.toPlainText());
+            m_stack->setCurrentWidget(m_textEdit->parentWidget());
+        }
+    });
+    bar->addWidget(m_revealRichBtn);
 
     m_editBtn = new QToolButton(m_headerBar);
     m_editBtn->setText(tr("Edit"));
@@ -854,10 +874,27 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
         }
         break;
     }
-    case ContentType::RichText:
-        m_htmlView->setHtml(record.textData);
-        m_stack->setCurrentWidget(m_htmlView);
+    case ContentType::RichText: {
+        const bool plainOnly = !m_settings || m_settings->previewPlainTextOnly();
+        if (plainOnly) {
+            QTextDocument doc;
+            doc.setHtml(record.textData);
+            m_textEdit->setPlainText(doc.toPlainText());
+            m_stack->setCurrentWidget(m_textEdit->parentWidget());
+            if (m_revealRichBtn) {
+                m_revealRichBtn->setVisible(true);
+                QSignalBlocker blocker(m_revealRichBtn);
+                m_revealRichBtn->setChecked(false);
+            }
+        } else {
+            m_htmlView->setHtml(record.textData);
+            m_stack->setCurrentWidget(m_htmlView);
+            if (m_revealRichBtn) {
+                m_revealRichBtn->setVisible(false);
+            }
+        }
         break;
+    }
     case ContentType::Image: {
         QImage image;
         if (record.hasBlob)
