@@ -316,19 +316,28 @@ void TestExpire::parseBoolVariants()
     for (const QString &flag : truthy) {
         const ExpireRule rule =
             ExpireRule::fromString(QStringLiteral("any||60|%1").arg(flag));
+        QVERIFY2(rule.isValid(), qPrintable(flag));
         QVERIFY2(rule.keepPinned, qPrintable(flag));
     }
-    // Everything else — including "false", "0" and typos — is false. A
-    // misspelled flag therefore deletes pinned entries (see
-    // keepPinnedFalseOverridesProtection).
+    // Recognized false spellings stay valid rules with keepPinned cleared.
     const QStringList falsy{QStringLiteral("0"), QStringLiteral("false"),
                             QStringLiteral("no"), QStringLiteral("off"),
-                            QStringLiteral(""), QStringLiteral("flase"),
-                            QStringLiteral("2")};
+                            QStringLiteral("FALSE"), QStringLiteral("NO"),
+                            QStringLiteral("OFF"), QStringLiteral(" 0 ")};
     for (const QString &flag : falsy) {
         const ExpireRule rule =
             ExpireRule::fromString(QStringLiteral("any||60|%1").arg(flag));
+        QVERIFY2(rule.isValid(), qPrintable(flag));
         QVERIFY2(!rule.keepPinned, qPrintable(flag));
+    }
+    // Malformed spellings are rejected outright instead of silently
+    // clearing keepPinned (which would let a typo sweep pinned entries).
+    const QStringList malformed{QStringLiteral(""), QStringLiteral("flase"),
+                                QStringLiteral("2"), QStringLiteral("maybe")};
+    for (const QString &flag : malformed) {
+        const ExpireRule rule =
+            ExpireRule::fromString(QStringLiteral("any||60|%1").arg(flag));
+        QVERIFY2(!rule.isValid(), qPrintable(flag));
     }
 }
 

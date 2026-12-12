@@ -78,13 +78,18 @@ bool SensitiveDataDetector::luhnValid(const QString &digits)
     return digitCount >= 13 && digitCount <= 19 && (sum % 10) == 0;
 }
 
-QList<SensitiveDataDetector::Finding> SensitiveDataDetector::scan(const QString &text)
+QList<SensitiveDataDetector::Finding> SensitiveDataDetector::scan(const QString &text, bool *scanIncomplete)
 {
     QList<Finding> findings;
+    if (scanIncomplete)
+        *scanIncomplete = false;
     if (text.isEmpty())
         return findings;
     // Bounded subject (see the header): clipboard text is unbounded input.
-    const QString subject = text.size() > kMaxScanChars
+    const bool truncated = text.size() > kMaxScanChars;
+    if (scanIncomplete)
+        *scanIncomplete = truncated;
+    const QString subject = truncated
         ? text.left(kMaxScanChars)
         : text;
 
@@ -106,17 +111,21 @@ QList<SensitiveDataDetector::Finding> SensitiveDataDetector::scan(const QString 
     return findings;
 }
 
-bool SensitiveDataDetector::isSensitive(const QString &text)
+bool SensitiveDataDetector::isSensitive(const QString &text, bool *scanIncomplete)
 {
-    // Short-circuits at the first match instead of collecting every finding:
-    // clean text still pays one pass, but sensitive text stops early and no
-    // findings list is built per capture.
+    if (scanIncomplete)
+        *scanIncomplete = false;
     if (text.isEmpty())
         return false;
     // Bounded subject (see the header): clipboard text is unbounded input.
-    const QString subject = text.size() > kMaxScanChars
-        ? text.left(kMaxScanChars)
-        : text;
+    const bool truncated = text.size() > kMaxScanChars;
+    if (scanIncomplete)
+        *scanIncomplete = truncated;
+    // A payload we could not fully check is never reported as clean: treat
+    // the truncated tail as potentially sensitive.
+    if (truncated)
+        return true;
+    const QString subject = text;
     const auto &rules = compiledRules();
     for (int r = 0; r < int(sizeof(kRules) / sizeof(kRules[0])); ++r) {
         QRegularExpressionMatch match = rules.at(r).match(subject);
@@ -129,14 +138,23 @@ bool SensitiveDataDetector::isSensitive(const QString &text)
     return false;
 }
 
-QStringList SensitiveDataDetector::kinds(const QString &text)
+QStringList SensitiveDataDetector::kinds(const QString &text, bool *scanIncomplete)
 {
+    if (scanIncomplete)
+        *scanIncomplete = false;
     QStringList result;
-    const auto findings = scan(text);
+    bool incomplete = false;
+    const auto findings = scan(text, &incomplete);
+    if (scanIncomplete)
+        *scanIncomplete = incomplete;
     for (const Finding &finding : findings) {
         if (!result.contains(finding.kind))
             result.append(finding.kind);
     }
+    // If the scan was truncated, record that the result is incomplete so
+    // callers cannot treat it as a clean/complete kind list.
+    if (incomplete && !result.contains(QStringLiteral("incomplete")))
+        result.append(QStringLiteral("incomplete"));
     return result;
 }
 

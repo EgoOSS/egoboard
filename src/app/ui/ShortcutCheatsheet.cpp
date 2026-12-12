@@ -71,8 +71,10 @@ ShortcutCheatsheet::ShortcutCheatsheet(const QList<Section> &sections, QWidget *
     m_table = new QTableWidget(totalRows, 2, this);
     m_table->setAccessibleName(tr("Keyboard shortcuts"));
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    m_table->setSelectionMode(QAbstractItemView::NoSelection);
-    m_table->setFocusPolicy(Qt::NoFocus);
+    m_table->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_table->setFocusPolicy(Qt::StrongFocus);
+    m_table->setAccessibleDescription(tr("Keyboard shortcuts reference table"));
     m_table->verticalHeader()->setVisible(false);
     m_table->horizontalHeader()->setVisible(false);
     m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);

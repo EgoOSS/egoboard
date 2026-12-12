@@ -20,15 +20,19 @@ Manual row the bench cannot cover: scroll FPS. With 50k+ entries loaded, hold
 (no visible stutter) and the timeline strip keeps up. Frame rate needs a real
 compositor, so it is checked here, not in `--bench`.
 
-### UI scale, touch & accessibility (P7-16; both sessions)
+### UI scale, touch & accessibility (P7-16; Wayland-first)
+
+For P9-19–P9-30, prioritize Wayland UX acceptance. Matching X11-specific
+manual checks are deferred to P9-31; the general X11 release gate below remains
+in force.
 
 - Run `QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1.25 ctest --test-dir build -R '^tst_uidesign$'`
   and repeat with `QT_SCALE_FACTOR=1.5`. These exercise Qt's scaled logical
   geometry; they do not replace the compositor checks below.
-- On Plasma X11 and Wayland at 125% and 150% fractional scale, open the history
-  window, preview, group drawer, settings, tour, and shortcut cheatsheet. Check
-  that controls remain reachable, text/icons do not clip, and the group-count
-  pill remains visible in a narrow drawer.
+- On Plasma Wayland at 125% and 150% fractional scale, open the history window,
+  preview, group drawer, settings, tour, and shortcut cheatsheet. Check that
+  controls remain reachable, text/icons do not clip, and the group-count pill
+  remains visible in a narrow drawer. Defer the matching X11 checks to P9-31.
 - On touch hardware, swipe-scroll the history list and group drawer; verify taps
   still activate rows and mouse drag-and-drop still assigns entries to groups.
 - At the narrowest supported window width, assign/remove entries in nested
@@ -173,12 +177,16 @@ Keep these rows unchecked until their stated evidence exists. Offscreen tests do
 not substitute for research sessions, screen-reader, compositor, or touch
 acceptance; record exact environment blockers rather than inferring success.
 
-- [ ] **P9-19 — Usability research:** run the consented task sessions against
-  the documented protocol; record sample limits, reproducible task evidence,
-  and de-identified findings without retaining clipboard content.
-- [ ] **P9-20 — Task flows:** walk capture/find/preview/paste, quick-paste,
-  command palette, delete/undo, and backup/restore flows; verify keyboard path,
-  recovery, and error states on Plasma X11 and Wayland.
+- [ ] **P9-19 — Usability research:** follow
+  [`docs/usability-research.md`](usability-research.md) for consent, synthetic
+  fixtures, tasks and note handling; record sample limits, reproducible task
+  evidence, and de-identified findings without retaining clipboard content.
+- [ ] **P9-20 — Task flows:** use
+  [`docs/task-flows.md`](task-flows.md) as the source-grounded baseline, then
+  validate capture/find/preview/paste, quick-paste, command palette,
+  pin/group/delete/undo, settings search, and backup/import/restore on Wayland.
+  Verify keyboard path, focus recovery, empty/error states, and destructive
+  recovery. Complete matching X11 manual checks at P9-31.
 - [ ] **P9-21 — Accessibility:** complete keyboard-only and Orca passes across
   the inventory; check focus order/restoration, names/roles, selected/disabled
   state, contrast, pseudo-long text, touch targets, and `Reduce motion`.
@@ -186,11 +194,13 @@ acceptance; record exact environment blockers rather than inferring success.
   light, dark, and high-contrast schemes; confirm contrast floors and graceful
   fallback when an optional theme resource is missing.
 - [ ] **P9-23 — Responsive layouts:** inspect 600/800/1366 px windows and
-  125%/150% scaling on both sessions; verify no clipped/unreachable controls,
-  narrow drawers, preview, touch scrolling, and count visibility.
-- [ ] **P9-24 — Onboarding:** use an isolated fresh profile on X11 and Wayland
-  to complete first capture → find → paste; verify skip/replay, truthful
-  platform guidance, keyboard access, and no sample or personal content capture.
+  125%/150% scaling on Wayland; verify no clipped/unreachable controls, narrow
+  drawers, preview, touch scrolling, and count visibility. Complete matching
+  X11 manual checks at P9-31.
+- [ ] **P9-24 — Onboarding:** use an isolated fresh Wayland profile to complete
+  first capture → find → paste; verify skip/replay, truthful platform guidance,
+  keyboard access, and no sample or personal content capture. Complete the X11
+  session at P9-31.
 - [ ] **P9-25 — Performance perception:** exercise search, preview, quick-paste,
   and scrolling with a synthetic 50k+ history; record p50/p95 and compositor
   scroll evidence separately, plus loading, stale-result, error, and cancel
@@ -199,9 +209,22 @@ acceptance; record exact environment blockers rather than inferring success.
   inspect the artifact for clipboard payloads, source-app/window names, local
   paths, and unreviewed diagnostics; verify no automatic transmission.
 - [ ] **P9-27 — Privacy and bounded results:** test long and multibyte clipboard
-  payloads through X11 and Wayland capture, malformed `keepPinned` rules,
+  payloads through both capture paths, malformed `keepPinned` rules,
   regex scan-cap disclosure, live privacy-blur changes, and the screen-sharing
-  reveal policy using synthetic secrets only.
+  reveal policy using synthetic secrets only. Record Wayland manual evidence
+  here and the X11 manual result at P9-31.
 - [ ] **P9-28 — Keyboard and contrast closure:** navigate the cheatsheet and
   transform chain without a pointer; verify quick-paste single activation and
-  rendered hint/preview contrast with installed themes on X11 and Wayland.
+  rendered hint/preview contrast with installed themes on Wayland. Complete
+  matching X11 manual checks at P9-31.
+- [ ] **P9-29 — Responsive settings and Appearance:** check every settings page
+  at the minimum, 600/800/1366 px widths and 125%/150% scale; no page may show a
+  horizontal scrollbar. Confirm Appearance is a separate sidebar section and
+  moved settings still search, save, reset and apply.
+- [ ] **P9-30 — Plain-text-only previews:** on a fresh profile, confirm the
+  default-on mode shows text/HTML as plain text, images as OCR or a text
+  summary, and files as a text list. Toggle it off and confirm existing
+  previews return; verify sensitive blur and stored/pasted content are intact.
+- [ ] **P9-31 — Deferred X11 review:** on Plasma X11, complete the deferred
+  P2-B, P4-12, P7-16 and P9-19–P9-30 manual rows. Record the session and each
+  result; retain current X11 behavior and do not infer parity from shared tests.

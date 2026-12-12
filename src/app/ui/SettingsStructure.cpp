@@ -21,22 +21,23 @@ QString tr(const char *text)
 
 QVector<SidebarRow> sidebarRows()
 {
-    // Builder order (the dialog's page vector): General, Capture, History,
-    // Usage, Shortcuts, Storage, Privacy, Search & Preview, Automation,
-    // Diagnostics, About.
+    // Builder order (the dialog's page vector): General, Appearance, Capture,
+    // History, Usage, Shortcuts, Storage, Privacy, Search & Preview,
+    // Automation, Diagnostics, About.
     return {
         {false, QStringLiteral("configure"), tr("General"), 0},
-        {false, QStringLiteral("edit-copy"), tr("Capture"), 1},
-        {false, QStringLiteral("document-open-recent"), tr("History"), 2},
-        {false, QStringLiteral("view-statistics"), tr("Usage"), 3},
-        {false, QStringLiteral("preferences-desktop-keyboard"), tr("Shortcuts"), 4},
-        {false, QStringLiteral("drive-harddisk"), tr("Storage"), 5},
+        {false, QStringLiteral("preferences-desktop-theme"), tr("Appearance"), 1},
+        {false, QStringLiteral("edit-copy"), tr("Capture"), 2},
+        {false, QStringLiteral("document-open-recent"), tr("History"), 3},
+        {false, QStringLiteral("view-statistics"), tr("Usage"), 4},
+        {false, QStringLiteral("preferences-desktop-keyboard"), tr("Shortcuts"), 5},
+        {false, QStringLiteral("drive-harddisk"), tr("Storage"), 6},
         {true, {}, tr("Advanced"), -1},
-        {false, QStringLiteral("security-medium"), tr("Privacy"), 6},
-        {false, QStringLiteral("system-search"), tr("Search & Preview"), 7},
-        {false, QStringLiteral("applications-engineering"), tr("Automation"), 8},
-        {false, QStringLiteral("utilities-system-monitor"), tr("Diagnostics"), 9},
-        {false, QStringLiteral("help-about"), tr("About"), 10},
+        {false, QStringLiteral("security-medium"), tr("Privacy"), 7},
+        {false, QStringLiteral("system-search"), tr("Search & Preview"), 8},
+        {false, QStringLiteral("applications-engineering"), tr("Automation"), 9},
+        {false, QStringLiteral("utilities-system-monitor"), tr("Diagnostics"), 10},
+        {false, QStringLiteral("help-about"), tr("About"), 11},
     };
 }
 

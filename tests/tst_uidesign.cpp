@@ -104,6 +104,7 @@ class TestUiDesign : public QObject
 
 private slots:
     void delegateTextRolesKeepTheirContrastFloor();
+    void selectedTextColorsRecoverFromLowContrastHighlights();
     void groupCountColorsMeetContrastFloors();
     void paletteHintStaysReadableOnEveryScheme();
     void timelineCaptionFollowsTheSameFloors();
@@ -180,14 +181,45 @@ void TestUiDesign::delegateTextRolesKeepTheirContrastFloor()
         QVERIFY2(TextAppearance::contrastRatio(meta, base) >= TextAppearance::kDimTextContrastRatio,
                  qPrintable(scheme.id));
 
-        // On a selected row the meta line switches to the highlighted text color
-        // (the delegate's own rule). The pair itself is the scheme's choice, so
-        // only the mapping is pinned here.
+        // Selected text keeps the scheme's color when the selection pair already
+        // clears the floor, and always remains readable against the highlight.
         const QColor selectedPreview = DesignTokens::previewTextColor(scheme.palette, true, true);
         const QColor selectedMeta = DesignTokens::metaTextColor(scheme.palette, true, true);
-        QCOMPARE(selectedPreview, scheme.palette.color(QPalette::HighlightedText));
-        QCOMPARE(selectedMeta, scheme.palette.color(QPalette::HighlightedText));
+        const QColor highlight = scheme.palette.color(QPalette::Highlight);
+        const QColor highlightedText = scheme.palette.color(QPalette::HighlightedText);
+        QVERIFY(TextAppearance::contrastRatio(selectedPreview, highlight)
+                >= TextAppearance::kTextContrastRatio);
+        QVERIFY(TextAppearance::contrastRatio(selectedMeta, highlight)
+                >= TextAppearance::kTextContrastRatio);
+        if (TextAppearance::contrastRatio(highlightedText, highlight)
+            >= TextAppearance::kTextContrastRatio) {
+            QCOMPARE(selectedPreview, highlightedText);
+            QCOMPARE(selectedMeta, highlightedText);
+        }
     }
+}
+
+void TestUiDesign::selectedTextColorsRecoverFromLowContrastHighlights()
+{
+    QPalette palette;
+    const QColor highlight = QColor(QStringLiteral("#101010"));
+    const QColor highlightedText = QColor(QStringLiteral("#111111"));
+    palette.setColor(QPalette::Highlight, highlight);
+    palette.setColor(QPalette::HighlightedText, highlightedText);
+
+    const QColor selectedPreview = DesignTokens::previewTextColor(palette, true, true);
+    const QColor selectedMeta = DesignTokens::metaTextColor(palette, true, true);
+    QVERIFY(selectedPreview != highlightedText);
+    QVERIFY(selectedMeta != highlightedText);
+    QVERIFY(TextAppearance::contrastRatio(selectedPreview, highlight)
+            >= TextAppearance::kTextContrastRatio);
+    QVERIFY(TextAppearance::contrastRatio(selectedMeta, highlight)
+            >= TextAppearance::kTextContrastRatio);
+
+    QCOMPARE(DesignTokens::previewTextColor(palette, true, false),
+             palette.color(QPalette::Disabled, QPalette::HighlightedText));
+    QCOMPARE(DesignTokens::metaTextColor(palette, true, false),
+             palette.color(QPalette::Disabled, QPalette::HighlightedText));
 }
 
 void TestUiDesign::groupCountColorsMeetContrastFloors()
@@ -1158,8 +1190,11 @@ void TestUiDesign::groupsOverlayDrawerFloats()
     BookmarkManager bookmarks(storage.database());
     const qint64 rootId = bookmarks.createGroup(QStringLiteral("Projects"), 0);
     const qint64 childId = bookmarks.createGroup(QStringLiteral("Nested work"), rootId);
+    const qint64 grandchildId =
+        bookmarks.createGroup(QStringLiteral("A deeply nested group with a long name"), childId);
     QVERIFY(rootId > 0);
     QVERIFY(childId > 0);
+    QVERIFY(grandchildId > 0);
     QWidget window;
     window.resize(800, 600);
     GroupsDock dock(&bookmarks, &window, &storage);
@@ -1175,8 +1210,10 @@ void TestUiDesign::groupsOverlayDrawerFloats()
     QVERIFY(model);
     const QModelIndex rootIndex = model->indexForGroup(rootId);
     const QModelIndex childIndex = model->indexForGroup(childId);
+    const QModelIndex grandchildIndex = model->indexForGroup(grandchildId);
     QVERIFY(rootIndex.isValid());
     QVERIFY(childIndex.isValid());
+    QVERIFY(grandchildIndex.isValid());
 
     QVERIFY(!tree->accessibleName().isEmpty());
     QVERIFY(!tree->accessibleDescription().isEmpty());
@@ -1185,9 +1222,20 @@ void TestUiDesign::groupsOverlayDrawerFloats()
     tree->setFocus();
     QTest::keyClick(tree, Qt::Key_Right);
     QVERIFY(tree->isExpanded(rootIndex));
+
+    QSignalSpy keyboardSelectionSpy(&dock, &GroupsDock::groupSelected);
     QTest::keyClick(tree, Qt::Key_Down);
     QCOMPARE(tree->currentIndex(), childIndex);
+    QCOMPARE(keyboardSelectionSpy.count(), 1);
+    QCOMPARE(keyboardSelectionSpy.constLast().constFirst().toLongLong(), childId);
+    QTest::keyClick(tree, Qt::Key_Right);
+    QVERIFY(tree->isExpanded(childIndex));
+    QTest::keyClick(tree, Qt::Key_Down);
+    QCOMPARE(tree->currentIndex(), grandchildIndex);
+    QCOMPARE(keyboardSelectionSpy.count(), 2);
+    QCOMPARE(keyboardSelectionSpy.constLast().constFirst().toLongLong(), grandchildId);
     tree->setExpanded(rootIndex, true);
+    tree->setExpanded(childIndex, true);
 
     QVERIFY(!dock.isOverlayMode());
     QVERIFY(!dock.isFloating());
@@ -1216,31 +1264,33 @@ void TestUiDesign::groupsOverlayDrawerFloats()
                                                        QStringLiteral("Nested entry"),
                                                        QStringLiteral("egoboard"), 1000));
     QVERIFY(entryId > 0);
-    QVERIFY(bookmarks.assignEntry(entryId, childId));
-    QCOMPARE(model->data(childIndex, GroupTreeModel::EntryCountRole).toInt(), 1);
+    QVERIFY(bookmarks.assignEntry(entryId, grandchildId));
+    QCOMPARE(model->data(grandchildIndex, GroupTreeModel::EntryCountRole).toInt(), 1);
     tree->viewport()->repaint();
     const QImage oneEntryImage = tree->viewport()->grab().toImage();
     QVERIFY(!oneEntryImage.isNull());
     QCOMPARE(changedSpy.count(), 1);
     QCOMPARE(resetSpy.count(), 0);
     QVERIFY(tree->isExpanded(rootIndex));
-    QCOMPARE(changedSpy.constFirst().at(0).value<QModelIndex>(), childIndex);
+    QVERIFY(tree->isExpanded(childIndex));
+    QCOMPARE(changedSpy.constFirst().at(0).value<QModelIndex>(), grandchildIndex);
 
     const qint64 secondEntryId =
         storage.insertOrUpdate(makeSettingsProbeRecord(QByteArrayLiteral("groups-drawer-entry-2"),
                                                        QStringLiteral("Another nested entry"),
                                                        QStringLiteral("egoboard"), 1001));
     QVERIFY(secondEntryId > 0);
-    QVERIFY(bookmarks.assignEntry(secondEntryId, childId));
-    QCOMPARE(model->data(childIndex, GroupTreeModel::EntryCountRole).toInt(), 2);
+    QVERIFY(bookmarks.assignEntry(secondEntryId, grandchildId));
+    QCOMPARE(model->data(grandchildIndex, GroupTreeModel::EntryCountRole).toInt(), 2);
     tree->viewport()->repaint();
     const QImage twoEntryImage = tree->viewport()->grab().toImage();
     QVERIFY(!twoEntryImage.isNull());
     QCOMPARE(oneEntryImage.devicePixelRatio(), twoEntryImage.devicePixelRatio());
-    const QRect childRow = tree->visualRect(childIndex);
-    QVERIFY(childRow.isValid());
-    const QRect logicalCountRegion(childRow.right() - childRow.width() / 3, childRow.top(),
-                                   childRow.width() / 3, childRow.height());
+    const QRect grandchildRow = tree->visualRect(grandchildIndex);
+    QVERIFY(grandchildRow.isValid());
+    const QRect logicalCountRegion(grandchildRow.right() - grandchildRow.width() / 3,
+                                   grandchildRow.top(), grandchildRow.width() / 3,
+                                   grandchildRow.height());
     QTransform imageScale;
     imageScale.scale(twoEntryImage.devicePixelRatio(), twoEntryImage.devicePixelRatio());
     const QRect countRegion =
@@ -1258,9 +1308,9 @@ void TestUiDesign::groupsOverlayDrawerFloats()
     QCOMPARE(resetSpy.count(), 0);
     QVERIFY(tree->isExpanded(rootIndex));
 
-    QVERIFY(bookmarks.removeFromGroup(entryId, childId));
-    QVERIFY(bookmarks.removeFromGroup(secondEntryId, childId));
-    QCOMPARE(model->data(childIndex, GroupTreeModel::EntryCountRole).toInt(), 0);
+    QVERIFY(bookmarks.removeFromGroup(entryId, grandchildId));
+    QVERIFY(bookmarks.removeFromGroup(secondEntryId, grandchildId));
+    QCOMPARE(model->data(grandchildIndex, GroupTreeModel::EntryCountRole).toInt(), 0);
     QCOMPARE(changedSpy.count(), 4);
     QCOMPARE(resetSpy.count(), 0);
     QVERIFY(tree->isExpanded(rootIndex));
@@ -1661,8 +1711,8 @@ void TestUiDesign::settingsSidebarPlanGroupsNormalAndAdvanced()
     // advanced pages, About last. Headers carry no page; pages cover the
     // whole builder order exactly once.
     const QVector<SettingsStructure::SidebarRow> rows = SettingsStructure::sidebarRows();
-    QCOMPARE(rows.size(), 12);
-    const QStringList normal{QStringLiteral("General"), QStringLiteral("Capture"),
+    QCOMPARE(rows.size(), 13);
+    const QStringList normal{QStringLiteral("General"), QStringLiteral("Appearance"), QStringLiteral("Capture"),
                              QStringLiteral("History"), QStringLiteral("Usage"),
                              QStringLiteral("Shortcuts"), QStringLiteral("Storage")};
     for (int i = 0; i < normal.size(); ++i) {
@@ -1671,19 +1721,19 @@ void TestUiDesign::settingsSidebarPlanGroupsNormalAndAdvanced()
         QCOMPARE(rows.at(i).page, i);
         QVERIFY(!rows.at(i).iconName.isEmpty());
     }
-    QVERIFY(rows.at(6).header);
-    QCOMPARE(rows.at(6).label, QStringLiteral("Advanced"));
-    QCOMPARE(rows.at(6).page, -1);
+    QVERIFY(rows.at(7).header);
+    QCOMPARE(rows.at(7).label, QStringLiteral("Advanced"));
+    QCOMPARE(rows.at(7).page, -1);
     const QStringList advanced{QStringLiteral("Privacy"), QStringLiteral("Search & Preview"),
                                QStringLiteral("Automation"), QStringLiteral("Diagnostics")};
     for (int i = 0; i < advanced.size(); ++i) {
-        QVERIFY(!rows.at(7 + i).header);
-        QCOMPARE(rows.at(7 + i).label, advanced.at(i));
-        QCOMPARE(rows.at(7 + i).page, 6 + i);
+        QVERIFY(!rows.at(8 + i).header);
+        QCOMPARE(rows.at(8 + i).label, advanced.at(i));
+        QCOMPARE(rows.at(8 + i).page, 7 + i);
     }
     QVERIFY(!rows.last().header);
     QCOMPARE(rows.last().label, QStringLiteral("About"));
-    QCOMPARE(rows.last().page, 10);
+    QCOMPARE(rows.last().page, 11);
 }
 
 void TestUiDesign::settingsDiagnosticsShowEffectiveFlagsAndAvailability()
@@ -1812,15 +1862,15 @@ void TestUiDesign::settingsSidebarFilterKeepsHeadersWithMatches()
     QVector<QStringList> texts;
     for (const auto &row : rows)
         texts.append(QStringList{row.label});
-    texts[8].append(QStringLiteral("OCR language code")); // Search & Preview knob
+    texts[9].append(QStringLiteral("OCR language code")); // Search & Preview knob
 
     const QVector<bool> ocrVisible =
         SettingsStructure::filterSidebarRows(texts, rows, QStringLiteral("ocr"));
-    QVERIFY(ocrVisible.at(8)); // the matching page
-    QVERIFY(ocrVisible.at(6)); // its group header stays
+    QVERIFY(ocrVisible.at(9)); // the matching page
+    QVERIFY(ocrVisible.at(7)); // its group header stays
     QVERIFY(!ocrVisible.at(0)); // unrelated Normal pages hide
-    QVERIFY(!ocrVisible.at(11)); // About hides too
-    QCOMPARE(SettingsStructure::firstContentRow(ocrVisible, rows), 8);
+    QVERIFY(!ocrVisible.at(12)); // About hides too
+    QCOMPARE(SettingsStructure::firstContentRow(ocrVisible, rows), 9);
 
     const QVector<bool> noneVisible =
         SettingsStructure::filterSidebarRows(texts, rows, QStringLiteral("zzz-no-match"));

@@ -275,16 +275,21 @@ inline int timelineHeightForFont(const QFontMetrics &metrics)
 
 inline QColor previewTextColor(const QPalette &palette, bool selected, bool enabled)
 {
-    return palette.color(enabled ? QPalette::Normal : QPalette::Disabled,
-                         selected ? QPalette::HighlightedText : QPalette::Text);
+    const QPalette::ColorGroup group = enabled ? QPalette::Normal : QPalette::Disabled;
+    const QColor color = palette.color(group, selected ? QPalette::HighlightedText : QPalette::Text);
+    if (!selected || !enabled)
+        return color;
+    return TextAppearance::ensureContrast(color, palette.color(group, QPalette::Highlight),
+                                          TextAppearance::kTextContrastRatio);
 }
 
 inline QColor metaTextColor(const QPalette &palette, bool selected, bool enabled)
 {
+    if (selected)
+        return previewTextColor(palette, true, enabled);
     // Secondary line: the palette's subdued role, which TextAppearance keeps
     // above a readability floor on every surface it is drawn on.
-    return palette.color(enabled ? QPalette::Normal : QPalette::Disabled,
-                         selected ? QPalette::HighlightedText : QPalette::Mid);
+    return palette.color(enabled ? QPalette::Normal : QPalette::Disabled, QPalette::Mid);
 }
 
 inline QColor searchHighlightFill(const QPalette &palette, bool selected)

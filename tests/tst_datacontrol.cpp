@@ -134,7 +134,10 @@ void TestDataControl::statusDescribesEveryState()
     none.registrySettled = true;
     const QString warn = WlrDataControlHelper::describeStatus(none);
     QVERIFY(warn.contains(QStringLiteral("neither")));
+    QVERIFY(warn.contains(QStringLiteral("ext_data_control_manager_v1")));
+    QVERIFY(warn.contains(QStringLiteral("zwlr_data_control_manager_v1")));
     QVERIFY(warn.contains(QStringLiteral("QClipboard")));
+    QVERIFY(warn.contains(QStringLiteral("focused-window only")));
     QVERIFY(!warn.contains(QStringLiteral("active ✓")));
 
     // Before the first registry check, "no protocol" is unknown, not missing.

@@ -223,6 +223,10 @@ public:
     void setShowUseCountBadge(bool show);
     bool privacyBlur() const; // blur payload previews until hover/focus
     void setPrivacyBlur(bool blur);
+    // Preview pane renders rich (HTML) entries as plain text by default;
+    // off reveals the formatted content.
+    bool previewPlainTextOnly() const;
+    void setPreviewPlainTextOnly(bool on);
 
     // Pasting
     bool closeAfterPaste() const; // hide the egoboard window when pasting (default on)

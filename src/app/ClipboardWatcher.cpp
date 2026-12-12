@@ -82,6 +82,8 @@ bool isSensitiveWithCustom(const QString &text, SettingsManager *settings)
     // Bound the work: match at most 20k chars per pattern (same budget as
     // the StorageManager regex scan). Regexes come from the SettingsManager
     // cache (P4-11): compiling per record dominated clipboard bursts.
+    // A payload we could not fully check is never reported as clean.
+    if (text.size() > 20000) return true;
     const QString subject = text.size() > 20000 ? text.left(20000) : text;
     for (const auto &entry : settings->compiledCustomSensitivePatterns()) {
         if (entry.second.match(subject).hasMatch()) return true;
@@ -396,9 +398,15 @@ ClipboardRecord ClipboardWatcher::buildRecord(const QMimeData *mimeData) const
         record.type = ContentType::RichText;
         QString html = mimeData->html();
         bool truncated = false;
-        if (maxBytes > 0 && qint64(html.size()) > maxBytes) {
-            html.truncate(qsizetype(qMin(maxBytes, qint64(INT_MAX))));
-            truncated = true;
+        if (maxBytes > 0) {
+            const QByteArray utf8Full = html.toUtf8();
+            if (utf8Full.size() > maxBytes) {
+                int chars = html.size();
+                while (chars > 0 && html.left(chars).toUtf8().size() > maxBytes)
+                    --chars;
+                html.truncate(chars);
+                truncated = true;
+            }
         }
         record.textData = html;
         // One UTF-8 payload: size and hash come from the same bytes.
@@ -443,16 +451,25 @@ ClipboardRecord ClipboardWatcher::buildRecord(const QMimeData *mimeData) const
         }
 
         record.type = ContentType::Text;
-        if (maxBytes > 0 && qint64(text.size()) > maxBytes) {
-            text.truncate(qsizetype(qMin(maxBytes, qint64(INT_MAX))));
-            record.preview = singleLine(text) + QStringLiteral(" …");
-        } else {
-            record.preview = singleLine(text);
+        bool truncated = false;
+        if (maxBytes > 0) {
+            const QByteArray utf8Full = text.toUtf8();
+            if (utf8Full.size() > maxBytes) {
+                int chars = text.size();
+                while (chars > 0 && text.left(chars).toUtf8().size() > maxBytes)
+                    --chars;
+                text.truncate(chars);
+                truncated = true;
+            }
         }
         record.textData = text;
         // One UTF-8 payload: size and hash come from the same bytes.
         const QByteArray utf8 = text.toUtf8();
         record.sizeBytes = utf8.size();
+        if (truncated)
+            record.preview = singleLine(text) + QStringLiteral(" …");
+        else
+            record.preview = singleLine(text);
         record.hash = hashPayload(ContentType::Text, utf8);
         return record;
     }
