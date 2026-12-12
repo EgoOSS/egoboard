@@ -125,7 +125,9 @@ void AppearancePreview::paintEvent(QPaintEvent *)
     // Hint/small print, the role the muted labels use.
     const QFont small = hintFont(font());
     painter.setFont(small);
-    painter.setPen(pal.color(QPalette::Mid));
+    painter.setPen(TextAppearance::ensureContrast(pal.color(QPalette::Mid),
+                                                  pal.color(QPalette::Window),
+                                                  TextAppearance::kDimTextContrastRatio));
 
     const int iconStripWidth = sampleIcons().size() * (metrics.iconSize + DesignTokens::SpaceXs);
     const int hintHeight = QFontMetrics(small).height();
