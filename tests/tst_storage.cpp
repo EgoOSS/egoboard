@@ -42,6 +42,7 @@ private slots:
     void ocrTextStorageAndStats();
     void sourceAppsDistinctListing();
     void rejectsInvalidRequests();
+    void clampsPageLimitAndReportsRegexRejection();
     void appliesInclusiveTimeBoundsAndCombinedFilters();
     void paginatesEntriesWithEqualTimestamps();
     void clearsOcrTextAndReturnsFullPayloads();
@@ -836,6 +837,39 @@ void TestStorage::rejectsInvalidRequests()
     QCOMPARE(m_storage->expireEntries(-1, -1, QString(), false), 0);
     QCOMPARE(m_storage->enforceDiskCap(0), 0);
     QCOMPARE(m_storage->enforceDiskCap(-1), 0);
+}
+
+void TestStorage::clampsPageLimitAndReportsRegexRejection()
+{
+    for (int i = 0; i < 600; ++i)
+        m_storage->insertOrUpdate(makeRecord(QByteArrayLiteral("cap-") + QByteArray::number(i),
+                                            QStringLiteral("entry %1").arg(i), 1000 + i));
+
+    bool hasMore = false;
+    bool incomplete = false;
+    const auto page = m_storage->fetchPage(FilterSpec{}, {}, 1000, &hasMore, &incomplete);
+    QCOMPARE(page.size(), 500); // kMaxPageLimit: a single page stays bounded
+    QVERIFY(hasMore);
+    QVERIFY(!incomplete);
+
+    PageCursor cursor{true, page.last().timestamp, page.last().id, page.last().useCount};
+    const auto rest = m_storage->fetchPage(FilterSpec{}, cursor, 1000, &hasMore, &incomplete);
+    QCOMPARE(rest.size(), 100);
+    QVERIFY(!hasMore);
+
+    // An invalid or over-long regex must not masquerade as an empty result.
+    FilterSpec invalid;
+    invalid.regexText = QStringLiteral("(");
+    incomplete = false;
+    hasMore = false;
+    QVERIFY(m_storage->fetchPage(invalid, {}, 10, &hasMore, &incomplete).isEmpty());
+    QVERIFY(incomplete);
+
+    FilterSpec tooLong;
+    tooLong.regexText = QString(201, QLatin1Char('a'));
+    incomplete = false;
+    QVERIFY(m_storage->fetchPage(tooLong, {}, 10, &hasMore, &incomplete).isEmpty());
+    QVERIFY(incomplete);
 }
 
 void TestStorage::appliesInclusiveTimeBoundsAndCombinedFilters()

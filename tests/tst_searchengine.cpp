@@ -38,6 +38,8 @@ private slots:
     void parsesBooleanOperators();
     void appliesOrAndNotEndToEnd();
     void parsesAndAppliesRegex();
+    void normalizesFilterJsonLimits();
+    void reportsInvalidRegexAsIncomplete();
     void cleanupTestCase();
 
 private:
@@ -614,6 +616,64 @@ void TestSearchEngine::parsesAndAppliesRegex()
     const auto second = m_storage->fetchPage(paged, {}, 10, &hasMore);
     QCOMPARE(second.size(), 2);
     QVERIFY(!hasMore);
+}
+
+void TestSearchEngine::normalizesFilterJsonLimits()
+{
+    QJsonObject json;
+    json.insert("searchText", "needle");
+    QJsonArray tags;
+    tags.append(QStringLiteral("  one  "));
+    tags.append(QStringLiteral("one")); // duplicate, different case/spacing
+    tags.append(QString(200, QLatin1Char('x'))); // overlong: dropped
+    for (int i = 0; i < 40; ++i)
+        tags.append(QStringLiteral("tag%1").arg(i));
+    json.insert("tags", tags);
+    json.insert("contentType", 99); // invalid: falls back to all
+    json.insert("groupId", 0); // non-positive: dropped
+    json.insert("fromMs", -5);
+    json.insert("toMs", -7);
+
+    const FilterSpec filter = FilterSpec::fromJson(json);
+    QCOMPARE(filter.searchText, QStringLiteral("needle"));
+    QCOMPARE(filter.contentType, -1);
+    QVERIFY(!filter.groupId.has_value());
+    QCOMPARE(filter.fromMs, qint64(0));
+    QCOMPARE(filter.toMs, qint64(0));
+    QCOMPARE(filter.tags.size(), 32); // tag cap
+    QVERIFY(filter.tags.contains(QStringLiteral("one")));
+    QVERIFY(!filter.tags.contains(QString(200, QLatin1Char('x'))));
+
+    // Valid values survive normalization untouched.
+    QJsonObject good;
+    good.insert("contentType", int(ContentType::Image));
+    good.insert("groupId", 42);
+    good.insert("fromMs", 1000);
+    good.insert("toMs", 2000);
+    const FilterSpec goodFilter = FilterSpec::fromJson(good);
+    QCOMPARE(goodFilter.contentType, int(ContentType::Image));
+    QCOMPARE(goodFilter.groupId.value(), qint64(42));
+    QCOMPARE(goodFilter.fromMs, qint64(1000));
+    QCOMPARE(goodFilter.toMs, qint64(2000));
+}
+
+void TestSearchEngine::reportsInvalidRegexAsIncomplete()
+{
+    bool incomplete = false;
+    bool hasMore = false;
+
+    FilterSpec invalid;
+    invalid.regexText = QStringLiteral("(");
+    const auto page = m_storage->fetchPage(invalid, {}, 10, &hasMore, &incomplete);
+    QVERIFY(page.isEmpty());
+    QVERIFY(incomplete); // not a clean "no matches"
+    QVERIFY(!hasMore);
+
+    FilterSpec tooLong;
+    tooLong.regexText = QString(201, QLatin1Char('a'));
+    incomplete = false;
+    QVERIFY(m_storage->fetchPage(tooLong, {}, 10, &hasMore, &incomplete).isEmpty());
+    QVERIFY(incomplete);
 }
 
 QTEST_GUILESS_MAIN(TestSearchEngine)

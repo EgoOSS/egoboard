@@ -6,7 +6,10 @@
 #include "SettingsManager.h"
 
 #include <QClipboard>
+#include <QElapsedTimer>
+#include <QFile>
 #include <QGuiApplication>
+#include <QMimeData>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 
@@ -23,6 +26,10 @@ private slots:
     void redactsSensitiveText();
     void appliesCustomSensitivePattern();
     void truncatesOversizedText();
+    void truncatesOversizedTextQuickly();
+    void truncatesOnUtf8Boundary();
+    void truncatesOversizedHtml();
+    void limitsFileListToItemBudget();
     void skipsDisabledCaptureType();
     void clipboardChangeDoesNotProcessSynchronously();
     void suppressesOwnClipboardWrites();
@@ -39,6 +46,7 @@ private:
     };
 
     void setClipboardText(ClipboardWatcher &watcher, const QString &text);
+    void setClipboardMime(ClipboardWatcher &watcher, QMimeData *mime);
     static int capturedWithText(const QSignalSpy &spy, const QString &text,
                                 ClipboardRecord *record = nullptr);
 
@@ -172,6 +180,116 @@ void TestClipboardWatcher::appliesCustomSensitivePattern()
     QVERIFY(capturedWithText(capturedSpy, QStringLiteral("internal-SECRET")) < 0);
     QVERIFY(excludedSpy.count() >= 1);
     QVERIFY(excludedSpy.last().first().toString().contains(QStringLiteral("custom:")));
+}
+
+void TestClipboardWatcher::setClipboardMime(ClipboardWatcher &watcher, QMimeData *mime)
+{
+    QGuiApplication::clipboard()->setMimeData(mime);
+    QVERIFY(QMetaObject::invokeMethod(&watcher, "processPending", Qt::DirectConnection));
+}
+
+void TestClipboardWatcher::truncatesOversizedTextQuickly()
+{
+    SettingsManager settings;
+    settings.setSensitiveMode(SettingsManager::SensitiveMode::Off);
+    settings.setIgnoredSourceApps({});
+    settings.setMaxItemBytes(1024);
+    settings.setDebounceMs(50);
+    Tracker tracker;
+    ClipboardWatcher watcher(QGuiApplication::clipboard(), &settings, &tracker);
+    QSignalSpy capturedSpy(&watcher, &ClipboardWatcher::captured);
+
+    // 512 KiB: the old O(n^2) prefix re-encode could not finish in practice.
+    // The binary-search clip stays linear-ish and returns exactly the budget
+    // for ASCII input.
+    const QString input(512 * 1024, QLatin1Char('x'));
+    QElapsedTimer clock;
+    clock.start();
+    setClipboardText(watcher, input);
+    QCOMPARE(capturedSpy.count(), 1);
+    const ClipboardRecord record = capturedSpy.first().at(0).value<ClipboardRecord>();
+    QCOMPARE(record.type, ContentType::Text);
+    QCOMPARE(record.textData, input.left(1024));
+    QCOMPARE(record.sizeBytes, qint64(1024));
+    QVERIFY(record.preview.endsWith(QChar(0x2026)));
+    QVERIFY(clock.elapsed() < 5000);
+}
+
+void TestClipboardWatcher::truncatesOnUtf8Boundary()
+{
+    SettingsManager settings;
+    settings.setSensitiveMode(SettingsManager::SensitiveMode::Off);
+    settings.setIgnoredSourceApps({});
+    settings.setMaxItemBytes(12);
+    settings.setDebounceMs(50);
+    Tracker tracker;
+    ClipboardWatcher watcher(QGuiApplication::clipboard(), &settings, &tracker);
+    QSignalSpy capturedSpy(&watcher, &ClipboardWatcher::captured);
+
+    // 10 ASCII bytes + three 2-byte 'e' acute accents: the 12-byte boundary
+    // falls on a character, not inside one.
+    const QString input = QStringLiteral("abcdefghij\u00e9\u00e9\u00e9");
+    setClipboardText(watcher, input);
+    QVERIFY(capturedSpy.count() > 0);
+    const ClipboardRecord record = capturedSpy.last().at(0).value<ClipboardRecord>();
+    QCOMPARE(record.textData, QStringLiteral("abcdefghij\u00e9"));
+    QCOMPARE(record.sizeBytes, qint64(12));
+    QVERIFY(record.preview.endsWith(QChar(0x2026)));
+}
+
+void TestClipboardWatcher::truncatesOversizedHtml()
+{
+    SettingsManager settings;
+    settings.setSensitiveMode(SettingsManager::SensitiveMode::Off);
+    settings.setIgnoredSourceApps({});
+    settings.setMaxItemBytes(64);
+    settings.setDebounceMs(50);
+    Tracker tracker;
+    ClipboardWatcher watcher(QGuiApplication::clipboard(), &settings, &tracker);
+    QSignalSpy capturedSpy(&watcher, &ClipboardWatcher::captured);
+
+    auto *mime = new QMimeData;
+    mime->setHtml(QStringLiteral("<p>") + QString(400, QLatin1Char('a')) + QStringLiteral("</p>"));
+    mime->setText(QString(400, QLatin1Char('b')));
+    setClipboardMime(watcher, mime);
+    QVERIFY(capturedSpy.count() > 0);
+    const ClipboardRecord record = capturedSpy.last().at(0).value<ClipboardRecord>();
+    QCOMPARE(record.type, ContentType::RichText);
+    QVERIFY(record.sizeBytes <= 64);
+    QCOMPARE(record.sizeBytes, qint64(record.textData.toUtf8().size()));
+    QCOMPARE(record.hash, ClipboardRecord::hashPayload(ContentType::RichText,
+                                                       record.textData.toUtf8()));
+    QVERIFY(record.preview.endsWith(QChar(0x2026)));
+}
+
+void TestClipboardWatcher::limitsFileListToItemBudget()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QStringList paths;
+    for (int i = 0; i < 20; ++i) {
+        const QString path = dir.filePath(QStringLiteral("file-%1-with-a-long-name.txt").arg(i, 2));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        paths.append(path);
+    }
+
+    SettingsManager settings;
+    settings.setSensitiveMode(SettingsManager::SensitiveMode::Off);
+    settings.setIgnoredSourceApps({});
+    settings.setMaxItemBytes(200);
+    settings.setDebounceMs(50);
+    Tracker tracker;
+    ClipboardWatcher watcher(QGuiApplication::clipboard(), &settings, &tracker);
+    QSignalSpy capturedSpy(&watcher, &ClipboardWatcher::captured);
+
+    setClipboardText(watcher, paths.join(QLatin1Char('\n')));
+    QVERIFY(capturedSpy.count() > 0);
+    const ClipboardRecord record = capturedSpy.last().at(0).value<ClipboardRecord>();
+    QCOMPARE(record.type, ContentType::Text);
+    QVERIFY(record.sizeBytes <= 200);
+    QVERIFY(record.preview.contains(QStringLiteral("truncated")));
 }
 
 void TestClipboardWatcher::truncatesOversizedText()
