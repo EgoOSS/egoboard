@@ -1549,6 +1549,12 @@ ExportImportManager::importFromFile(const QString &path, ImportMode mode,
     constexpr qint64 kMaxImportBytes = 100 * 1024 * 1024;
     constexpr int kMaxImportEntries = 500000;
     constexpr int kMaxBlobBytes = 10 * 1024 * 1024;
+    // Clamp timestamps and byte sizes in double space before the qint64 cast:
+    // JSON can carry 1e308, and converting an out-of-range double to an
+    // integer is undefined behaviour. A negative size would also corrupt the
+    // disk-cap accounting (SUM(size_bytes) goes negative).
+    constexpr double kMaxImportTimestampMs = 9.0e15;
+    constexpr double kMaxImportSizeBytes = 1.0e15;
     if (file.size() > kMaxImportBytes) {
         result.error = tr("%1 is too large to import (%2 bytes)").arg(path).arg(file.size());
         return result;
@@ -1771,9 +1777,11 @@ ExportImportManager::importFromFile(const QString &path, ImportMode mode,
         // file cannot bloat memory. Empty still skips.
         if (record.hash.isEmpty() || record.hash.size() > 256)
             continue;
-        record.timestamp = qint64(object.value(QStringLiteral("timestamp")).toDouble());
-        if (record.timestamp <= 0)
-            record.timestamp = 1;
+        const double timestampValue =
+            object.value(QStringLiteral("timestamp")).toDouble();
+        record.timestamp = timestampValue > 0.0
+            ? qint64(qMin(timestampValue, kMaxImportTimestampMs))
+            : 1;
         record.type = typeFromTag(object.value(QStringLiteral("type")).toString());
         record.textData = object.value(QStringLiteral("text")).toString().left(1024 * 1024);
         const QString blobText = object.value(QStringLiteral("blob")).toString();
@@ -1784,7 +1792,10 @@ ExportImportManager::importFromFile(const QString &path, ImportMode mode,
             continue;
         record.hasBlob = !record.blobData.isEmpty();
         record.preview = object.value(QStringLiteral("preview")).toString().left(4096);
-        record.sizeBytes = qint64(object.value(QStringLiteral("sizeBytes")).toDouble());
+        const double sizeValue = object.value(QStringLiteral("sizeBytes")).toDouble();
+        record.sizeBytes = sizeValue > 0.0
+            ? qint64(qMin(sizeValue, kMaxImportSizeBytes))
+            : 0;
         record.pinned = object.value(QStringLiteral("pinned")).toBool(false);
         record.sensitive = object.value(QStringLiteral("sensitive")).toBool(false);
         record.useCount = qBound(0, object.value(QStringLiteral("useCount")).toInt(), 1000000000);

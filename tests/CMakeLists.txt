@@ -191,12 +191,9 @@ add_test(NAME tst_paletteui COMMAND tst_paletteui)
 # Design polish (Track M): the colors the delegate, palette, timeline and code
 # highlighter derive must stay readable on every installed scheme, and the row /
 # timeline geometry must not drift. Headless, offscreen, same pattern as tst_paletteui.
-add_executable(tst_uidesign tst_uidesign.cpp
-    ../src/app/ui/EntryDelegate.cpp
-    ../src/app/ui/GroupsDock.cpp
-    ../src/app/ui/TimelineStrip.cpp
-    ../src/app/ui/SettingsStructure.cpp
-    ../src/app/ui/ExportImportDialogs.cpp)
+# The UI sources under test live in egoboard_support (compiled once), so this
+# target only adds its own test translation unit.
+add_executable(tst_uidesign tst_uidesign.cpp)
 target_include_directories(tst_uidesign PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 target_link_libraries(tst_uidesign PRIVATE egoboard::core egoboard_support Qt6::Widgets Qt6::Sql Qt6::Concurrent Qt6::Test KF6::ConfigCore KF6::ConfigWidgets)
 target_compile_options(tst_uidesign PRIVATE -Wall -Wextra -Wpedantic)
@@ -221,7 +218,6 @@ add_test(NAME tst_x11 COMMAND tst_x11)
 # P9-30: plain-text-only preview rendering per content type, live toggle, blur.
 add_executable(tst_preview tst_preview.cpp
     ../src/app/ui/PreviewPane.cpp
-    ../src/app/ui/TransformChainDialog.cpp
     ../src/app/OcrWorker.cpp)
 target_include_directories(tst_preview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui)
 target_link_libraries(tst_preview PRIVATE egoboard_support Qt6::Widgets Qt6::Sql Qt6::Concurrent Qt6::Test KF6::ConfigCore KF6::ConfigWidgets)
@@ -244,7 +240,7 @@ add_test(NAME tst_cheatsheet COMMAND tst_cheatsheet)
 
 # P9-28: transform chain dialog keyboard-only add/remove/reorder, focus return.
 # No ScriptActionManager: the built-in transform path is what is under test.
-add_executable(tst_chaindialog tst_chaindialog.cpp ../src/app/ui/TransformChainDialog.cpp)
+add_executable(tst_chaindialog tst_chaindialog.cpp)
 target_include_directories(tst_chaindialog PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 target_link_libraries(tst_chaindialog PRIVATE egoboard_support Qt6::Widgets Qt6::Test)
 target_compile_options(tst_chaindialog PRIVATE -Wall -Wextra -Wpedantic)

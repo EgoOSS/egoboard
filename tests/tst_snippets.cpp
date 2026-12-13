@@ -16,6 +16,7 @@ private slots:
     void expandSnippet();
     void validatesWritesAndEmitsChanges();
     void preservesUnknownPlaceholders();
+    void doesNotRescanClipboardText();
     void enforcesTemplateAndOutputCaps();
     void cleanupTestCase();
 
@@ -127,6 +128,19 @@ void TestSnippets::preservesUnknownPlaceholders()
     QCOMPARE(SnippetManager::expand(QString(), QStringLiteral("ignored")), QString());
     QCOMPARE(SnippetManager::expand(QStringLiteral("literal text"), QStringLiteral("ignored")),
              QStringLiteral("literal text"));
+}
+
+void TestSnippets::doesNotRescanClipboardText()
+{
+    // The clipboard payload is user content: a placeholder-looking string in
+    // it must pass through untouched, not expand as if it were template text.
+    QCOMPARE(SnippetManager::expand(QStringLiteral("{{clipboard}}"), QStringLiteral("{{date}}")),
+             QStringLiteral("{{date}}"));
+    QCOMPARE(SnippetManager::expand(QStringLiteral("[{{text}}]"), QStringLiteral("{{selection}}")),
+             QStringLiteral("[{{selection}}]"));
+    // A template with only literal braces is returned unchanged.
+    QCOMPARE(SnippetManager::expand(QStringLiteral("literal {{clipboard}}"), QStringLiteral("{{ts}}")),
+             QStringLiteral("literal {{ts}}"));
 }
 
 void TestSnippets::enforcesTemplateAndOutputCaps()

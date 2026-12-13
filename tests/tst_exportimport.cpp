@@ -72,6 +72,7 @@ private slots:
     void rejectsSchemaVariants();
     void unknownTypeTagFallsBackToText();
     void corruptBlobAndNonNumericFields();
+    void clampsOutOfRangeNumbers();
     void v1RichExportStillImports();
     void mergeTakesMaxOfFlagsAndCounts();
     void duplicateSnippetNameLeftUntouched();
@@ -1646,6 +1647,39 @@ void TestExportImport::corruptBlobAndNonNumericFields()
     QVERIFY(m_storage->fetchFull(rows.first().id, &full));
     QCOMPARE(full.textData, QStringLiteral("weird"));
     QVERIFY(full.hasBlob);
+}
+
+void TestExportImport::clampsOutOfRangeNumbers()
+{
+    // A crafted export can carry numbers beyond qint64. A direct double-to
+    // integer cast is undefined there, and a negative sizeBytes would break
+    // the disk-cap SUM. The import must clamp instead of crashing.
+    const QString path = m_dir.filePath(QStringLiteral("out-of-range.json"));
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(file.write(R"({"format":"egoboard-export","version":2,)"
+                           R"("entries":[{"hash":"huge-ts","timestamp":1e308,)"
+                           R"("type":"text","text":"a","sizeBytes":-1e308},)"
+                           R"({"hash":"huge-size","timestamp":1,)"
+                           R"("type":"text","text":"b","sizeBytes":1e308}]})")
+                > 0);
+    }
+    const auto result = m_io->importFromFile(path, ExportImportManager::ImportMode::Merge);
+    QVERIFY2(result.ok, qPrintable(result.error));
+    QCOMPARE(result.entriesImported, 2);
+
+    const StorageStats stats = m_storage->stats();
+    QCOMPARE(stats.entryCount, qint64(2));
+    QVERIFY2(stats.totalBytes >= 0, qPrintable(QString::number(stats.totalBytes)));
+
+    const auto rows = m_storage->fetchAll(FilterSpec{});
+    for (const ClipboardRecord &row : rows) {
+        ClipboardRecord full;
+        QVERIFY(m_storage->fetchFull(row.id, &full));
+        QVERIFY(full.timestamp > 0);
+        QVERIFY(full.sizeBytes >= 0);
+    }
 }
 
 void TestExportImport::v1RichExportStillImports()
