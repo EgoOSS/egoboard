@@ -84,6 +84,17 @@ struct DiagnosticsSnapshot {
 // copyable lines for the Diagnostics report.
 QStringList diagnosticsLines(const DiagnosticsSnapshot &snapshot);
 
+// P9-29 responsive page: reflow a page for availableWidth so its content fits
+// without a horizontal scrollbar. Option labels (checkboxes/radios) that are
+// wider than the row wrap at word boundaries, form rows stack the field under
+// its label when a row cannot fit one line, and one-line labels gain word
+// wrap. Idempotent: call it again after a resize. The original option text is
+// kept in a dynamic property, so search and the settings logic still read the
+// full, unwrapped text.
+void reflowPage(QWidget *page, int availableWidth);
+// Installs the resize hook that calls reflowPage() for the page's own width.
+void installResponsiveReflow(QWidget *page);
+
 // The settings sidebar itself (empty): full-width list rows, icon on the
 // left, label on the right. Single source of truth for the view config —
 // the dialog and the readability tests share it. NOTE: this used to be an

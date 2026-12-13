@@ -287,9 +287,17 @@ inline QColor metaTextColor(const QPalette &palette, bool selected, bool enabled
 {
     if (selected)
         return previewTextColor(palette, true, enabled);
-    // Secondary line: the palette's subdued role, which TextAppearance keeps
-    // above a readability floor on every surface it is drawn on.
-    return palette.color(enabled ? QPalette::Normal : QPalette::Disabled, QPalette::Mid);
+    if (!enabled)
+        // Disabled stays exactly as dim as the scheme drew it: dimmed is the point.
+        return palette.color(QPalette::Disabled, QPalette::Mid);
+    // Secondary line: the subdued role, pushed to the dim-text floor on both
+    // row surfaces (Base and AlternateBase). Read from the palette, not from a
+    // stylesheet, so the user's text-color override still reaches it.
+    const QColor mid = palette.color(QPalette::Mid);
+    return TextAppearance::ensureContrast(
+        TextAppearance::ensureContrast(mid, palette.color(QPalette::Base),
+                                       TextAppearance::kDimTextContrastRatio),
+        palette.color(QPalette::AlternateBase), TextAppearance::kDimTextContrastRatio);
 }
 
 inline QColor searchHighlightFill(const QPalette &palette, bool selected)
@@ -330,7 +338,15 @@ inline QColor timelineBarColor(const QPalette &palette, const TimelineBarState &
 
 inline QColor timelineCaptionColor(const QPalette &palette, bool selected)
 {
-    return palette.color(selected ? QPalette::Text : QPalette::Mid);
+    if (selected)
+        return palette.color(QPalette::Text);
+    // Day captions sit on Window (timeline strip) and Base (dashboard panel):
+    // hold the subdued role to the dim floor on both surfaces.
+    const QColor mid = palette.color(QPalette::Mid);
+    return TextAppearance::ensureContrast(
+        TextAppearance::ensureContrast(mid, palette.color(QPalette::Window),
+                                       TextAppearance::kDimTextContrastRatio),
+        palette.color(QPalette::Base), TextAppearance::kDimTextContrastRatio);
 }
 
 // Geometry of the 14-day histogram: shared by paintEvent and barIndexAt, so the

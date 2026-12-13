@@ -213,6 +213,26 @@ target_link_libraries(tst_cheatsheet PRIVATE Qt6::Widgets Qt6::Test)
 target_compile_options(tst_cheatsheet PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_cheatsheet COMMAND tst_cheatsheet)
 
+# P9-28: transform chain dialog keyboard-only add/remove/reorder, focus return.
+# No ScriptActionManager: the built-in transform path is what is under test.
+add_executable(tst_chaindialog tst_chaindialog.cpp ../src/app/ui/TransformChainDialog.cpp)
+target_include_directories(tst_chaindialog PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_link_libraries(tst_chaindialog PRIVATE egoboard_support Qt6::Widgets Qt6::Test)
+target_compile_options(tst_chaindialog PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME tst_chaindialog COMMAND tst_chaindialog)
+
+# P9-28: quick-paste activation is exactly-once for mouse and keyboard. The
+# popup is shown offscreen; layer-shell stays unavailable, which only selects
+# the plain move() placement path (the list is what the test drives).
+add_executable(tst_quickpaste tst_quickpaste.cpp
+    ../src/app/ui/QuickPasteMenu.cpp
+    ../src/app/KWinCursorTracker.cpp
+    ../src/app/LayerShellHelper.cpp)
+target_include_directories(tst_quickpaste PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src ${CMAKE_BINARY_DIR}/generated)
+target_link_libraries(tst_quickpaste PRIVATE egoboard::core egoboard_support Qt6::Widgets Qt6::DBus Qt6::Test)
+target_compile_options(tst_quickpaste PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME tst_quickpaste COMMAND tst_quickpaste)
+
 # First-run tour (U15): data-only steps + offscreen navigation, same pattern
 add_executable(tst_tour tst_tour.cpp)
 target_include_directories(tst_tour PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)

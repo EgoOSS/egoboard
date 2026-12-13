@@ -89,13 +89,16 @@ using UiHelpers::makeStatusPanel;
 // Wide-mode icon sidebar width: SettingsStructure::kSidebarWideWidth, shared
 // by the factory clamp and the responsive restore path below.
 
-// Every page scrolls the same way, whatever its content height.
+// Every page scrolls the same way, whatever its content height. P9-29: the
+// page also reflows to the viewport width (long option labels wrap, form rows
+// stack), so no page needs a horizontal scrollbar at any supported width.
 QWidget *makeScrollable(QWidget *page)
 {
     auto *scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
     scroll->setWidget(page);
     scroll->setFrameShape(QFrame::NoFrame);
+    SettingsStructure::installResponsiveReflow(page);
     return scroll;
 }
 
@@ -445,10 +448,10 @@ QWidget *SettingsDialog::buildGeneralPage()
     auto *generalResetRow = new QHBoxLayout();
     auto *generalResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
                                             tr("Reset this page to defaults"), page);
-    generalResetBtn->setToolTip(tr("Restores startup, tray, appearance and pasting options to their defaults. History data is kept."));
+    generalResetBtn->setToolTip(tr("Restores startup, tray and pasting options to their defaults. Appearance and history data are kept."));
     generalResetBtn->setAccessibleName(tr("Reset General page to defaults"));
     generalResetBtn->setAccessibleDescription(
-        tr("Restores startup, tray, appearance and pasting options to their defaults."));
+        tr("Restores startup, tray and pasting options to their defaults. Appearance and history data are kept."));
     connect(generalResetBtn, &QPushButton::clicked, this, [this] {
         resetPageToDefaults(SettingsManager::SettingsPage::General);
     });
@@ -573,9 +576,12 @@ QWidget *SettingsDialog::buildAppearancePage()
     auto *appearanceResetRow = new QHBoxLayout();
     auto *appearanceResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
                                             tr("Reset this page to defaults"), page);
+    appearanceResetBtn->setToolTip(tr("Restores theme, text size, text colors, density, timestamps and row options to their defaults. History data is kept."));
     appearanceResetBtn->setAccessibleName(tr("Reset Appearance page to defaults"));
+    appearanceResetBtn->setAccessibleDescription(
+        tr("Restores theme, text size, text colors, density, timestamps and row options to their defaults."));
     connect(appearanceResetBtn, &QPushButton::clicked, this, [this] {
-        resetPageToDefaults(SettingsManager::SettingsPage::General);
+        resetPageToDefaults(SettingsManager::SettingsPage::Appearance);
     });
     appearanceResetRow->addWidget(appearanceResetBtn);
     appearanceResetRow->addStretch(1);
@@ -758,6 +764,9 @@ QWidget *SettingsDialog::buildPrivacyPage()
     const QStringList allKinds = SensitiveDataDetector::allKinds();
     for (const QString &kind : allKinds) {
         auto *box = new QCheckBox(kind, privacyBox);
+        // The kind name is stored as data: the visible label may be wrapped
+        // across lines by the responsive reflow (P9-29).
+        box->setProperty("sensitiveKind", kind);
         box->setToolTip(kind);
         kindRow->addWidget(box);
         m_redactKindBoxes.append(box);
@@ -777,7 +786,7 @@ QWidget *SettingsDialog::buildPrivacyPage()
         QStringList enabled;
         for (QCheckBox *box : m_redactKindBoxes)
             if (box->isChecked())
-                enabled << box->text();
+                enabled << box->property("sensitiveKind").toString();
         const auto result = SensitiveDataDetector::redact(sample, enabled);
         QString html = QStringLiteral("<b style='%1'>Result:</b><br/><pre>%2</pre>")
                            .arg(UiHelpers::positiveStyle(), result.text.toHtmlEscaped());
@@ -2865,7 +2874,7 @@ void SettingsDialog::load()
     const QStringList redactKinds = m_ctx.settings()->redactKinds();
     for (QCheckBox *box : m_redactKindBoxes)
         if (box)
-            box->setChecked(redactKinds.contains(box->text()));
+            box->setChecked(redactKinds.contains(box->property("sensitiveKind").toString()));
     updateRedactUi();
     m_expireRules = m_ctx.settings()->expireRules();
     refreshExpireList();
@@ -3009,7 +3018,7 @@ void SettingsDialog::save()
     QStringList redactKinds;
     for (QCheckBox *box : m_redactKindBoxes)
         if (box && box->isChecked())
-            redactKinds << box->text();
+            redactKinds << box->property("sensitiveKind").toString();
     m_ctx.settings()->setRedactKinds(redactKinds);
     m_ctx.settings()->setExpireRules(m_expireRules);
     if (m_customPatterns) {

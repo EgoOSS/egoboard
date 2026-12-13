@@ -32,8 +32,10 @@
 #include <QAccessible>
 #include <QBuffer>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDateTime>
 #include <QFontMetrics>
+#include <QFormLayout>
 #include <QGraphicsOpacityEffect>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -46,6 +48,9 @@
 #include <QPointer>
 #include <QPropertyAnimation>
 #include <QPushButton>
+#include <QRegularExpression>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QScroller>
 #include <QSignalSpy>
 #include <QStackedWidget>
@@ -107,6 +112,7 @@ private slots:
     void selectedTextColorsRecoverFromLowContrastHighlights();
     void groupCountColorsMeetContrastFloors();
     void paletteHintStaysReadableOnEveryScheme();
+    void hintLabelColorComesFromTheContrastCheckedPath();
     void timelineCaptionFollowsTheSameFloors();
     void codeHighlighterColorsAreReadableOnEveryScheme();
     void codeHighlighterFollowsTheScheme();
@@ -159,6 +165,8 @@ private slots:
     void settingsSidebarItemsAreLeftAligned();
     void settingsSidebarHeaderIsASectionTitle();
     void settingsSidebarFilterKeepsHeadersWithMatches();
+    void settingsPagesFitWithoutHorizontalScroll();
+    void settingsPageReflowWrapsAndRestoresOptionText();
     void aboutInfoCarriesVersionCommitLicenseAndLocalNote();
 };
 
@@ -267,17 +275,44 @@ void TestUiDesign::paletteHintStaysReadableOnEveryScheme()
     }
 }
 
+void TestUiDesign::hintLabelColorComesFromTheContrastCheckedPath()
+{
+    // A scheme may leave Mid almost identical to Window. Hints must not paint
+    // that raw role: the label derives its color through TextAppearance and
+    // holds the dim-text floor.
+    const QPalette original = QApplication::palette();
+    QPalette hostile = original;
+    const QColor window = QColor(QStringLiteral("#202020"));
+    hostile.setColor(QPalette::Window, window);
+    hostile.setColor(QPalette::Mid, QColor(QStringLiteral("#232323")));
+    QApplication::setPalette(hostile);
+
+    QLabel *hint = UiHelpers::makeHint(QStringLiteral("hint text"), nullptr);
+    const QColor painted = hint->palette().color(QPalette::WindowText);
+    delete hint;
+    QApplication::setPalette(original);
+
+    QVERIFY2(TextAppearance::contrastRatio(painted, window)
+                 >= TextAppearance::kDimTextContrastRatio,
+             qPrintable(QStringLiteral("hint ratio %1")
+                            .arg(TextAppearance::contrastRatio(painted, window))));
+}
+
 void TestUiDesign::timelineCaptionFollowsTheSameFloors()
 {
     const QVector<Scheme> schemes = installedSchemes();
     for (const Scheme &scheme : schemes) {
         const QColor base = scheme.palette.color(QPalette::Base);
+        const QColor window = scheme.palette.color(QPalette::Window);
         const QColor idle = DesignTokens::timelineCaptionColor(scheme.palette, false);
         const QColor selected = DesignTokens::timelineCaptionColor(scheme.palette, true);
-        QCOMPARE(idle, scheme.palette.color(QPalette::Mid));
         QCOMPARE(selected, scheme.palette.color(QPalette::Text));
+        // Idle captions are contrast-derived, so they may differ from the raw
+        // Mid role; what matters is that both surfaces clear the dim floor.
         QVERIFY2(TextAppearance::contrastRatio(idle, base) >= TextAppearance::kDimTextContrastRatio,
-                 qPrintable(scheme.id));
+                 qPrintable(scheme.id + QStringLiteral(" on Base")));
+        QVERIFY2(TextAppearance::contrastRatio(idle, window) >= TextAppearance::kDimTextContrastRatio,
+                 qPrintable(scheme.id + QStringLiteral(" on Window")));
         QVERIFY2(TextAppearance::contrastRatio(selected, base) >= TextAppearance::kTextContrastRatio,
                  qPrintable(scheme.id));
     }
@@ -1883,6 +1918,126 @@ void TestUiDesign::settingsSidebarFilterKeepsHeadersWithMatches()
     for (bool show : allVisible)
         QVERIFY(show);
     QCOMPARE(SettingsStructure::firstContentRow(allVisible, rows), 0);
+}
+
+namespace {
+// One settings page with the shapes that used to force a horizontal
+// scrollbar: long option labels, a label/field form row and a long hint.
+QWidget *buildSettingsProbePage()
+{
+    auto *page = new QWidget;
+    auto *layout = new QVBoxLayout(page);
+    auto *box = new QGroupBox(UiHelpers::pseudoLong(QStringLiteral("Appearance")), page);
+    auto *boxLayout = new QVBoxLayout(box);
+    const QStringList options{
+        QStringLiteral("Start Egoboard automatically on login (~/.config/autostart)"),
+        QStringLiteral("Reduce motion (no popup fades or timeline hover transition)"),
+        QStringLiteral("Paste via the Wayland portal (asks permission first)"),
+        QStringLiteral("Show use-count badge in rows (0 pastes)"),
+    };
+    for (const QString &option : options)
+        boxLayout->addWidget(new QCheckBox(UiHelpers::pseudoLong(option), box));
+    auto *form = new QFormLayout;
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    auto *combo = new QComboBox(box);
+    combo->addItem(QStringLiteral("Comfortable"));
+    form->addRow(UiHelpers::pseudoLong(QStringLiteral("Entries in quick paste menu:")), combo);
+    form->addRow(QString(),
+                 UiHelpers::makeHint(UiHelpers::pseudoLong(
+                                         QStringLiteral("Oversized images are not stored "
+                                                        "(placeholder only); oversized text "
+                                                        "is truncated. The default keeps the "
+                                                        "database fast.")),
+                                     box));
+    boxLayout->addLayout(form);
+    layout->addWidget(box);
+    layout->addStretch(1);
+    return page;
+}
+
+// Restores the application font even when a slot fails mid-way.
+struct ApplicationFontRestore {
+    ApplicationFontRestore()
+        : font(QApplication::font())
+    {
+    }
+    ~ApplicationFontRestore() { QApplication::setFont(font); }
+    QFont font;
+};
+} // namespace
+
+void TestUiDesign::settingsPagesFitWithoutHorizontalScroll()
+{
+    // P9-29: a settings page reflows to the viewport width. At every supported
+    // width, and with text grown to 125%/150%, the page must fit without a
+    // horizontal scrollbar (long option labels wrap instead).
+    ApplicationFontRestore restore;
+    const QFont base = QApplication::font();
+    for (const qreal scale : {1.0, 1.25, 1.5}) {
+        QFont font = base;
+        if (base.pointSizeF() > 0.0)
+            font.setPointSizeF(base.pointSizeF() * scale);
+        QApplication::setFont(font);
+        for (const int width : {560, 600, 800, 1366}) {
+            QWidget *page = buildSettingsProbePage();
+            auto *scroll = new QScrollArea;
+            scroll->setWidgetResizable(true);
+            scroll->setWidget(page);
+            scroll->setFrameShape(QFrame::NoFrame);
+            SettingsStructure::installResponsiveReflow(page);
+            scroll->resize(width, 500);
+            scroll->show();
+            QTest::qWait(10);
+            // Name the widest child so a regression points at the row, not just
+            // at a pixel count.
+            QString widest;
+            int widestMinimum = 0;
+            const auto children = page->findChildren<QWidget *>();
+            for (QWidget *child : children) {
+                const int minimum = child->minimumSizeHint().width();
+                if (minimum > widestMinimum) {
+                    widestMinimum = minimum;
+                    widest = QStringLiteral("%1 (%2)")
+                                 .arg(QString::fromLatin1(child->metaObject()->className()),
+                                      child->property("text").toString());
+                }
+            }
+            QVERIFY2(scroll->horizontalScrollBar()->maximum() == 0,
+                     qPrintable(QStringLiteral("width %1 scale %2: overflow %3 px, widest %4")
+                                    .arg(width)
+                                    .arg(scale)
+                                    .arg(scroll->horizontalScrollBar()->maximum())
+                                    .arg(widest)));
+            scroll->deleteLater();
+        }
+    }
+}
+
+void TestUiDesign::settingsPageReflowWrapsAndRestoresOptionText()
+{
+    // The wrap is a display change only: the words stay in order, search still
+    // matches them, and one-line text returns on a wider page.
+    QWidget page;
+    auto *layout = new QVBoxLayout(&page);
+    auto *box = new QCheckBox(
+        QStringLiteral("Reduce motion (no popup fades or timeline hover transition)"));
+    layout->addWidget(box);
+    const QString original = box->text();
+    const int oneLineMinimum = box->minimumSizeHint().width();
+
+    SettingsStructure::reflowPage(&page, 300);
+    QVERIFY(box->text().contains(QLatin1Char('\n')));
+    const auto words = [](const QString &text) {
+        return text.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+    };
+    QCOMPARE(words(box->text()), words(original));
+    QVERIFY(box->minimumSizeHint().width() < oneLineMinimum);
+    QVERIFY(UiHelpers::settingQueryMatches(UiHelpers::collectSettingTexts(&page),
+                                          QStringLiteral("popup fades")));
+
+    SettingsStructure::reflowPage(&page, 2000);
+    QCOMPARE(box->text(), original);
+    QCOMPARE(box->minimumSizeHint().width(), oneLineMinimum);
 }
 
 void TestUiDesign::aboutInfoCarriesVersionCommitLicenseAndLocalNote()

@@ -23,7 +23,7 @@ Type plain words (every word must match; prefix matching with diacritics folded)
 ## Snippets, transforms & scripts
 
 - **Snippets** (`>snippet` or Settings ▸ Automation): templates expanded with the selected entry or clipboard text — `{{clipboard}}`/`{{text}}`/`{{selection}}`, `{{date}}`, `{{time}}`, `{{datetime}}`, `{{timestamp}}` — optionally bound to a global shortcut.
-- **Transforms** (`>transform`): 17 built-in operations (case, Base64/URL/HTML encode/decode, JSON formatting, line sorting/uniquing, …) plus chained transforms and user JavaScript actions run in a sandbox with a 2 s timeout. Apply them to the selected entry or the current clipboard.
+- **Transforms** (`>transform`): 17 built-in operations (case, Base64/URL/HTML encode/decode, JSON formatting, line sorting/uniquing, …) plus chained transforms and user JavaScript actions run in a sandbox with a 2 s timeout. Apply them to the selected entry or the current clipboard. The chain editor is keyboard-only: `Enter` adds the highlighted transform, `Delete` removes the selected one, and `Alt+Up`/`Alt+Down` reorder it; focus stays in the chain list. The `?` cheatsheet is navigable with the arrow keys and skips section headings.
 - **Script actions trust** (Settings ▸ Automation): the `actions` folder is owner-only (`0700`) and scripts must be writable only by you. Each script's content is pinned in an `.approved-hashes` allowlist when it is first loaded; if a script's file changes afterwards it stops running until you delete `.approved-hashes` and press Reload (shown as a warning in Settings ▸ Automation). Inputs, outputs (1 MB) and `match` patterns (≤ 200 chars, must compile) are bounded.
 
 ## Privacy & encryption
@@ -33,6 +33,8 @@ Type plain words (every word must match; prefix matching with diacritics folded)
 - **Encryption at rest** (opt-in SQLCipher build, key in KWallet): tick the checkbox and Apply; the database is rekeyed in place.
 - **Previews**: sensitive entries blur until hovered/focused; everything blurs automatically while the screen is shared (status-bar indicator).
 - **Theme readability**: selected-row text and group counts keep the scheme colors when they meet a 4.5:1 contrast floor; Egoboard adjusts low-contrast colors automatically. Text size and primary/secondary text colors are available in Settings ▸ Appearance.
+- **Appearance page** (Settings ▸ Appearance): color theme, icon theme, text size and colors, list density, timestamps and row extras are one page. Its *Reset this page to defaults* touches only these options; General keeps your appearance choices.
+- **Responsive settings**: every settings page fits the window without a horizontal scroll bar. Narrow windows stack the sidebar above the page, form rows put the field under the label, and long option labels wrap to the next line.
 
 ## Backups, import/export, profiles
 

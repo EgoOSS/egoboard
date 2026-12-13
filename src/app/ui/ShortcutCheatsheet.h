@@ -24,6 +24,9 @@ public:
 
     explicit ShortcutCheatsheet(const QList<Section> &sections, QWidget *parent = nullptr);
 
+protected:
+    void showEvent(QShowEvent *event) override;
+
 private:
     QTableWidget *m_table = nullptr;
 };

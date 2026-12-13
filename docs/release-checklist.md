@@ -220,7 +220,10 @@ acceptance; record exact environment blockers rather than inferring success.
 - [ ] **P9-29 — Responsive settings and Appearance:** check every settings page
   at the minimum, 600/800/1366 px widths and 125%/150% scale; no page may show a
   horizontal scrollbar. Confirm Appearance is a separate sidebar section and
-  moved settings still search, save, reset and apply.
+  moved settings still search, save, reset and apply. (Automated:
+  `tst_uidesign` page-fit probe at those widths/100–150% text and
+  `tst_settings` page-scoped Appearance reset; the Wayland visual pass is the
+  open row.)
 - [ ] **P9-30 — Plain-text-only previews:** on a fresh profile, confirm the
   default-on mode shows text/HTML as plain text, images as OCR or a text
   summary, and files as a text list. Toggle it off and confirm existing

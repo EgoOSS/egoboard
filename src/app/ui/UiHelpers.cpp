@@ -34,17 +34,19 @@
 
 namespace {
 
-// Hint label: subdued color role and one point below the application font.
+// Hint label: subdued color and one point below the application font.
 // The font is re-derived on every application-font change, so the "Text size"
 // accessibility setting moves hints too (a stylesheet's `font-size: 11px`
-// could not).
+// could not). The color is the contrast-checked dim text color, not a raw
+// QPalette::Mid: some schemes leave that role almost invisible.
 class HintLabel : public QLabel {
 public:
     explicit HintLabel(QWidget *parent = nullptr)
         : QLabel(parent)
     {
         setWordWrap(true);
-        setForegroundRole(QPalette::Mid);
+        setForegroundRole(QPalette::WindowText);
+        applyColor();
         applyFont();
     }
 
@@ -52,8 +54,20 @@ protected:
     void changeEvent(QEvent *event) override
     {
         QLabel::changeEvent(event);
-        if (event->type() == QEvent::ApplicationFontChange || event->type() == QEvent::FontChange)
+        switch (event->type()) {
+        case QEvent::ApplicationFontChange:
+        case QEvent::FontChange:
             applyFont();
+            break;
+        case QEvent::ApplicationPaletteChange:
+            // The application palette is the source; re-derive the dim color
+            // from it so a theme switch moves hints with everything else.
+            applyColor();
+            applyFont();
+            break;
+        default:
+            break;
+        }
     }
 
 private:
@@ -62,6 +76,19 @@ private:
         const QFont target = TextAppearance::withFontPointDelta(QApplication::font(), -1);
         if (font() != target)
             setFont(target);
+    }
+
+    void applyColor()
+    {
+        const QPalette app = QApplication::palette();
+        // Hints are drawn on the window surface; keep the scheme's subdued
+        // role but hold it to the dim-text floor.
+        const QColor dim = TextAppearance::ensureContrast(
+            app.color(QPalette::Mid), app.color(QPalette::Window),
+            TextAppearance::kDimTextContrastRatio);
+        QPalette own = app;
+        own.setColor(QPalette::WindowText, dim);
+        setPalette(own);
     }
 };
 

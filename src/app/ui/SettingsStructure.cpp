@@ -1,12 +1,24 @@
 #include "SettingsStructure.h"
 
 #include "UiHelpers.h"
+#include "DesignTokens.h"
 
+#include <QAbstractButton>
+#include <QCheckBox>
 #include <QCoreApplication>
+#include <QEvent>
 #include <QFont>
+#include <QFontMetrics>
+#include <QFormLayout>
 #include <QIcon>
+#include <QLabel>
 #include <QListView>
 #include <QListWidget>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QResizeEvent>
+#include <QStyle>
+#include <QToolButton>
 
 namespace SettingsStructure {
 
@@ -17,7 +29,139 @@ QString tr(const char *text)
     return QCoreApplication::translate("SettingsStructure", text);
 }
 
+// Reflow bookkeeping: the text an option label was built from and the form we
+// last applied, so resizes stay idempotent and a text set by the page wins.
+constexpr char kReflowSource[] = "egoboardReflowSource";
+constexpr char kReflowApplied[] = "egoboardReflowApplied";
+
+// Room around a page's content that is not available to its text: page
+// margins and the group-box frame. Kept conservative so a wrapped row never
+// still overflows.
+constexpr int kPageContentInset = 4 * DesignTokens::SpaceL + 2 * DesignTokens::SpaceM;
+
+int buttonTextInset(QAbstractButton *button)
+{
+    if (!qobject_cast<QCheckBox *>(button) && !qobject_cast<QRadioButton *>(button))
+        return 0;
+    const int indicator = button->style()
+        ? button->style()->pixelMetric(QStyle::PM_IndicatorWidth, nullptr, button)
+        : 0;
+    return indicator + 2 * DesignTokens::SpaceXs;
+}
+
+// Greedy word wrap at width. A single word wider than the line stays whole:
+// the text is never lost, it only overflows in that one unbreakable case.
+QString wrappedText(const QString &text, const QFontMetrics &metrics, int width)
+{
+    QStringList lines;
+    for (const QString &paragraph : text.split(QLatin1Char('\n'))) {
+        QString line;
+        const QStringList words = paragraph.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        for (const QString &word : words) {
+            const QString candidate =
+                line.isEmpty() ? word : line + QLatin1Char(' ') + word;
+            if (!line.isEmpty() && metrics.horizontalAdvance(candidate) > width) {
+                lines.append(line);
+                line = word;
+            } else {
+                line = candidate;
+            }
+        }
+        lines.append(line);
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
+// Watches the width the page has to fit into. Inside a scroll area that is
+// the viewport, not the page: the page itself never gets narrower than its
+// current minimum width, so binding the reflow to the page would never see a
+// narrow width after a wide first pass.
+class PageReflowFilter : public QObject {
+public:
+    PageReflowFilter(QWidget *page, QWidget *watched)
+        : QObject(page)
+        , m_page(page)
+        , m_watched(watched)
+    {
+    }
+
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object != m_watched)
+            return false;
+        switch (event->type()) {
+        case QEvent::Resize:
+            SettingsStructure::reflowPage(
+                m_page, static_cast<QResizeEvent *>(event)->size().width());
+            break;
+        case QEvent::FontChange:
+        case QEvent::ApplicationFontChange:
+            // Text size changes live: the same width now needs other breaks.
+            SettingsStructure::reflowPage(m_page, m_watched->width());
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+
+private:
+    QWidget *m_page;
+    QWidget *m_watched;
+};
+
 } // namespace
+
+void reflowPage(QWidget *page, int availableWidth)
+{
+    if (!page || availableWidth <= 0)
+        return;
+    // A label + field pair that cannot fit stacks instead of widening the page.
+    const auto forms = page->findChildren<QFormLayout *>();
+    for (QFormLayout *form : forms) {
+        if (form->rowWrapPolicy() != QFormLayout::WrapLongRows)
+            form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    }
+
+    const int budget = availableWidth - kPageContentInset;
+    for (QAbstractButton *button : page->findChildren<QAbstractButton *>()) {
+        // Ordinary buttons ellide/keep their own size; only option labels wrap.
+        if (qobject_cast<QPushButton *>(button) || qobject_cast<QToolButton *>(button)
+            || button->text().trimmed().isEmpty())
+            continue;
+        const QString applied = button->property(kReflowApplied).toString();
+        QString source = button->property(kReflowSource).toString();
+        if (source.isEmpty() || button->text() != applied)
+            source = button->text(); // first visit, or the page set a new text
+        const QFontMetrics metrics(button->font());
+        const int lineBudget = budget - buttonTextInset(button);
+        QString desired = source;
+        if (lineBudget > 0 && metrics.horizontalAdvance(source) > lineBudget)
+            desired = wrappedText(source, metrics, lineBudget);
+        button->setProperty(kReflowSource, source);
+        button->setProperty(kReflowApplied, desired);
+        if (button->text() != desired)
+            button->setText(desired);
+    }
+
+    // Plain labels (bold section lines, form labels) wrap instead of pushing
+    // the page wider; hints and status panels already word-wrap.
+    const auto labels = page->findChildren<QLabel *>();
+    for (QLabel *label : labels) {
+        if (label && !label->wordWrap() && !label->text().isEmpty())
+            label->setWordWrap(true);
+    }
+}
+
+void installResponsiveReflow(QWidget *page)
+{
+    if (!page)
+        return;
+    QWidget *watched = page->parentWidget() ? page->parentWidget() : page;
+    watched->installEventFilter(new PageReflowFilter(page, watched));
+    reflowPage(page, watched->width());
+}
 
 QVector<SidebarRow> sidebarRows()
 {

@@ -73,6 +73,7 @@ private slots:
     void settingsJsonPositionsRoundTrip();
     void settingsJsonImportEmitsSingleChanged();
     void resetGeneralRestoresDefaults();
+    void resetAppearanceRestoresDefaults();
     void resetCaptureRestoresDefaults();
     void resetPrivacyHistorySearchAutomationStorage();
     void resetPageEmitsSingleChangedAndPreservesSessionState();
@@ -1223,6 +1224,54 @@ void TestSettings::resetGeneralRestoresDefaults()
     QVERIFY(settings.notificationsEnabled());
     QVERIFY(settings.captureSoundEnabled());
     QVERIFY(settings.captureNotificationEnabled());
+    // P9-29: the appearance knobs have their own page, so a General reset
+    // leaves them alone.
+    QCOMPARE(settings.theme(), QStringLiteral("light"));
+    QCOMPARE(settings.fontPointDelta(), 4);
+    QCOMPARE(settings.textColor(), QStringLiteral("#123456"));
+    QCOMPARE(settings.listDensity(), QStringLiteral("compact"));
+    QCOMPARE(settings.timestampStyle(), QStringLiteral("absolute"));
+    QVERIFY(!settings.clock24h());
+    QVERIFY(settings.toolbarIconOnly());
+    QVERIFY(settings.reduceMotion());
+    QVERIFY(settings.groupByDay());
+    QVERIFY(settings.showEntryIndex());
+    QVERIFY(settings.showUseCountBadge());
+    QVERIFY(settings.privacyBlur());
+    QVERIFY(settings.closeAfterPaste());
+    QVERIFY(settings.bumpOnPaste());
+    QVERIFY(!settings.pasteAsPlainText());
+    // Other pages are untouched.
+    QVERIFY(!settings.captureText());
+    settings.setAutostartEnabled(false);
+}
+
+void TestSettings::resetAppearanceRestoresDefaults()
+{
+    // P9-29: the Appearance page owns theme, text and row options; its reset
+    // stays on that page.
+    QFile::remove(m_tempDir.path() + QStringLiteral("/egoboardrc"));
+    SettingsManager settings;
+    settings.setTheme(QStringLiteral("light"));
+    settings.setFontPointDelta(4);
+    settings.setTextColor(QStringLiteral("#123456"));
+    settings.setDimTextColor(QStringLiteral("#654321"));
+    settings.setListDensity(QStringLiteral("compact"));
+    settings.setTimestampStyle(QStringLiteral("absolute"));
+    settings.setClock24h(false);
+    settings.setToolbarIconOnly(true);
+    settings.setReduceMotion(true);
+    settings.setGroupByDay(true);
+    settings.setShowEntryIndex(true);
+    settings.setShowUseCountBadge(true);
+    settings.setPrivacyBlur(true);
+    settings.setPreviewPlainTextOnly(false);
+    settings.setStartVisible(true); // General knob: must survive
+
+    QSignalSpy spy(&settings, &SettingsManager::changed);
+    settings.resetPageToDefaults(SettingsManager::SettingsPage::Appearance);
+    QCOMPARE(spy.count(), 1);
+
     QCOMPARE(settings.theme(), QStringLiteral("system"));
     QCOMPARE(settings.iconTheme(), QStringLiteral("system"));
     QCOMPARE(settings.fontPointDelta(), 0);
@@ -1237,12 +1286,9 @@ void TestSettings::resetGeneralRestoresDefaults()
     QVERIFY(!settings.showEntryIndex());
     QVERIFY(!settings.showUseCountBadge());
     QVERIFY(!settings.privacyBlur());
-    QVERIFY(settings.closeAfterPaste());
-    QVERIFY(settings.bumpOnPaste());
-    QVERIFY(!settings.pasteAsPlainText());
-    // Other pages are untouched.
-    QVERIFY(!settings.captureText());
-    settings.setAutostartEnabled(false);
+    QVERIFY(settings.previewPlainTextOnly());
+    QVERIFY(settings.startVisible());
+    settings.setStartVisible(false);
 }
 
 void TestSettings::resetCaptureRestoresDefaults()

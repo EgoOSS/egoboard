@@ -1321,6 +1321,14 @@ void SettingsManager::resetPageToDefaults(SettingsPage page)
         setNotificationsEnabled(true);
         setCaptureSoundEnabled(true);
         setCaptureNotificationEnabled(true);
+        setCloseAfterPaste(true);
+        setBumpOnPaste(true);
+        setPasteAsPlainText(false);
+        setPortalPasteEnabled(false);
+        break;
+    case SettingsPage::Appearance:
+        // P9-29: the appearance knobs have their own page, so they reset with
+        // it and no longer ride along with General.
         setTheme(QStringLiteral("system"));
         setIconTheme(QStringLiteral("system"));
         setFontPointDelta(0);
@@ -1335,10 +1343,7 @@ void SettingsManager::resetPageToDefaults(SettingsPage page)
         setShowEntryIndex(false);
         setShowUseCountBadge(false);
         setPrivacyBlur(false);
-        setCloseAfterPaste(true);
-        setBumpOnPaste(true);
-        setPasteAsPlainText(false);
-        setPortalPasteEnabled(false);
+        setPreviewPlainTextOnly(true);
         break;
     case SettingsPage::Capture:
         setMonitorPrimarySelection(false);
