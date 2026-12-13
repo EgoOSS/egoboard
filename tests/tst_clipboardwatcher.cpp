@@ -9,6 +9,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QGuiApplication>
+#include <QJsonDocument>
 #include <QMimeData>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -30,6 +31,8 @@ private slots:
     void truncatesOnUtf8Boundary();
     void truncatesOversizedHtml();
     void limitsFileListToItemBudget();
+    void keepsUnderCapFileListAsFiles();
+    void redactsOversizedRichTextPreview();
     void skipsDisabledCaptureType();
     void clipboardChangeDoesNotProcessSynchronously();
     void suppressesOwnClipboardWrites();
@@ -186,6 +189,68 @@ void TestClipboardWatcher::setClipboardMime(ClipboardWatcher &watcher, QMimeData
 {
     QGuiApplication::clipboard()->setMimeData(mime);
     QVERIFY(QMetaObject::invokeMethod(&watcher, "processPending", Qt::DirectConnection));
+}
+
+void TestClipboardWatcher::keepsUnderCapFileListAsFiles()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QStringList paths;
+    for (int i = 0; i < 3; ++i) {
+        const QString path = dir.filePath(QStringLiteral("doc-%1.txt").arg(i));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        paths.append(path);
+    }
+
+    SettingsManager settings;
+    settings.setSensitiveMode(SettingsManager::SensitiveMode::Off);
+    settings.setIgnoredSourceApps({});
+    settings.setMaxItemBytes(1024 * 1024);
+    settings.setDebounceMs(50);
+    Tracker tracker;
+    ClipboardWatcher watcher(QGuiApplication::clipboard(), &settings, &tracker);
+    QSignalSpy capturedSpy(&watcher, &ClipboardWatcher::captured);
+
+    setClipboardText(watcher, paths.join(QLatin1Char('\n')));
+    QVERIFY(capturedSpy.count() > 0);
+    const ClipboardRecord record = capturedSpy.last().at(0).value<ClipboardRecord>();
+    QCOMPARE(record.type, ContentType::Files);
+    QVERIFY(!record.textData.isEmpty());
+    const QJsonArray array = QJsonDocument::fromJson(record.textData.toUtf8()).array();
+    QCOMPARE(array.size(), 3);
+    QCOMPARE(record.sizeBytes, qint64(record.textData.toUtf8().size()));
+    QCOMPARE(record.hash, ClipboardRecord::hashPayload(ContentType::Files,
+                                                       record.textData.toUtf8()));
+}
+
+void TestClipboardWatcher::redactsOversizedRichTextPreview()
+{
+    SettingsManager settings;
+    settings.setSensitiveMode(SettingsManager::SensitiveMode::Redact);
+    settings.setIgnoredSourceApps({});
+    settings.setMaxItemBytes(512);
+    settings.setDebounceMs(50);
+    Tracker tracker;
+    ClipboardWatcher watcher(QGuiApplication::clipboard(), &settings, &tracker);
+    QSignalSpy capturedSpy(&watcher, &ClipboardWatcher::captured);
+
+    auto *mime = new QMimeData;
+    mime->setHtml(QStringLiteral("<p>password=hunter2</p>") + QString(2000, QLatin1Char('x')));
+    mime->setText(QStringLiteral("password=hunter2") + QString(2000, QLatin1Char('y')));
+    setClipboardMime(watcher, mime);
+    QVERIFY(capturedSpy.count() > 0);
+    const ClipboardRecord record = capturedSpy.last().at(0).value<ClipboardRecord>();
+    QCOMPARE(record.type, ContentType::RichText);
+    QVERIFY(record.textData.contains(QStringLiteral("••••")));
+    QVERIFY(record.sizeBytes <= 512);
+    QCOMPARE(record.sizeBytes, qint64(record.textData.toUtf8().size()));
+    QCOMPARE(record.hash, ClipboardRecord::hashPayload(ContentType::RichText,
+                                                       record.textData.toUtf8()));
+    // The preview is redacted from a bounded head of the plain text, not the
+    // whole payload.
+    QVERIFY(record.preview.contains(QStringLiteral("••••")));
 }
 
 void TestClipboardWatcher::truncatesOversizedTextQuickly()
