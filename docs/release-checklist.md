@@ -15,6 +15,12 @@ QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=100000  # budgets + baseline 
 QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=500000  # keyset + VACUUM scale proof (long run)
 ```
 
+Search locale matrix (P10-34): `ctest -R '^tst_searchlocales$'` runs inside the
+command above and prints the SQLite version, the live `entries_fts` DDL and one
+line per tr-TR/de-DE/ja-JP cell. An `XPASS` there means a tracked gap closed, so
+update `docs/p10-34-lexical-search.md` and the ROADMAP row with the same change.
+No manual step.
+
 Manual row the bench cannot cover: scroll FPS. With 50k+ entries loaded, hold
 `Down`/`Page Down` and flick the wheel through the list; scrolling stays smooth
 (no visible stutter) and the timeline strip keeps up. Frame rate needs a real

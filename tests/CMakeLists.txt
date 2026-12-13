@@ -78,6 +78,9 @@ egoboard_add_test(tst_encryption)
 target_sources(tst_encryption PRIVATE ../src/app/EncryptionManager.cpp)
 target_include_directories(tst_encryption PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 egoboard_add_test(tst_searchengine)
+# P10-34: locale search matrix (tr-TR, de-DE, ja-JP) against the shipped FTS5
+# tokenizer. Known gaps carry QEXPECT_FAIL, so a fix fails this test as XPASS.
+egoboard_add_test(tst_searchlocales)
 egoboard_add_test(tst_listmodel)
 
 # Speed tests: QBENCHMARK instructions on the capture/search/bulk hot paths
