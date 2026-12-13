@@ -25,6 +25,11 @@ constexpr int kMaxPathCount = 64; // beyond this, treat as plain text
 // token: the gate matches by payload hash, so an interleaved genuine copy is
 // never swallowed.
 
+// Preview-only head cap: singleLine() collapses whitespace over the whole
+// string otherwise, which would spend O(n) on a 180-character label for an
+// uncapped huge payload.
+constexpr int kPreviewChars = 8192;
+
 // Single hash definition lives on ClipboardRecord::hashPayload (shared with
 // WlrDataControlHelper and the self-write capture gate).
 QByteArray hashPayload(ContentType type, const QByteArray &payload)
@@ -34,7 +39,11 @@ QByteArray hashPayload(ContentType type, const QByteArray &payload)
 
 QString singleLine(const QString &text, int maxLength = 180)
 {
-    QString line = text.simplified();
+    QString head = text.left(kPreviewChars);
+    // Never split a surrogate pair at the preview boundary.
+    if (!head.isEmpty() && head.back().isHighSurrogate())
+        head.chop(1);
+    QString line = head.simplified();
     if (line.size() > maxLength)
         line = line.left(maxLength - 1) + QChar(0x2026);
     return line;
@@ -47,6 +56,41 @@ QString humanSize(qint64 bytes)
     if (bytes < 1024 * 1024)
         return QStringLiteral("%1 kB").arg(bytes / 1024.0, 0, 'f', 1);
     return QStringLiteral("%1 MB").arg(bytes / (1024.0 * 1024.0), 0, 'f', 1);
+}
+
+// Clip text to a UTF-8 byte budget without splitting a multi-byte sequence.
+// The previous implementation decremented by one QChar and re-encoded the
+// whole prefix each step: O(n^2) and a GUI-thread freeze on oversized
+// clipboards. A binary search over character counts is O(n log n) worst case
+// and only runs when the payload actually exceeds the cap.
+struct ClippedText {
+    QString text;
+    qint64 sizeBytes = 0;
+    bool truncated = false;
+};
+
+ClippedText clipUtf8(const QString &text, qint64 maxBytes)
+{
+    if (maxBytes <= 0) { // 0 = unlimited, matching the capture paths
+        const QByteArray utf8 = text.toUtf8();
+        return {text, utf8.size(), false};
+    }
+    const QByteArray full = text.toUtf8();
+    if (full.size() <= maxBytes)
+        return {text, full.size(), false};
+    // A surrogate pair is 2 UTF-16 units / 4 UTF-8 bytes, so the fitting
+    // prefix is never below maxBytes/4; start there to shorten the search.
+    int lo = qMin<int>(text.size(), int(maxBytes / 4));
+    int hi = text.size();
+    while (lo < hi) {
+        const int mid = lo + (hi - lo + 1) / 2;
+        if (text.left(mid).toUtf8().size() <= maxBytes)
+            lo = mid;
+        else
+            hi = mid - 1;
+    }
+    const QString clipped = text.left(lo);
+    return {clipped, clipped.toUtf8().size(), true};
 }
 
 // True when every non-empty line is an absolute path to an existing local file.
@@ -161,8 +205,13 @@ QStringList applyRedaction(ClipboardRecord *record, const QString &plainSource,
     const QStringList htmlCustom = redactCustomPatterns(&html.text, settings);
     if (html.redactedCount == 0 && htmlCustom.isEmpty())
         return {};
+    // The plain text is used only for the preview (capped at 180 chars by
+    // singleLine); redacting the whole source would repeat the HTML pass on
+    // an unbounded string for a display label.
+    constexpr int kPreviewPlainChars = 4096;
+    const QString plainPreview = plainSource.left(kPreviewPlainChars);
     SensitiveDataDetector::RedactionResult plain =
-        SensitiveDataDetector::redact(plainSource, enabledKinds);
+        SensitiveDataDetector::redact(plainPreview, enabledKinds);
     (void)redactCustomPatterns(&plain.text, settings);
     const bool truncated = record->preview.endsWith(QChar(0x2026));
     record->textData = html.text;
@@ -368,27 +417,43 @@ ClipboardRecord ClipboardWatcher::buildRecord(const QMimeData *mimeData) const
             paths.append(url.toLocalFile());
         }
         if (allLocal) {
-            record.type = ContentType::Files;
             QJsonArray array;
             for (const QString &path : paths)
                 array.append(path);
             // One UTF-8 payload: text, size and hash come from the same bytes
             // (re-encoding record.textData would redo the full conversion).
             const QByteArray json = QJsonDocument(array).toJson(QJsonDocument::Compact);
-            record.textData = QString::fromUtf8(json);
-            record.sizeBytes = json.size();
-            QString names;
-            for (const QString &path : paths) {
-                if (!names.isEmpty())
-                    names += QStringLiteral(", ");
-                names += QFileInfo(path).fileName();
+            if (maxBytes <= 0 || json.size() <= maxBytes) {
+                record.type = ContentType::Files;
+                record.textData = QString::fromUtf8(json);
+                record.sizeBytes = json.size();
+                QString names;
+                for (const QString &path : paths) {
+                    if (!names.isEmpty())
+                        names += QStringLiteral(", ");
+                    names += QFileInfo(path).fileName();
+                }
+                record.preview = QStringLiteral("%1 %2: %3")
+                                     .arg(paths.size())
+                                     .arg(paths.size() == 1 ? QStringLiteral("file")
+                                                            : QStringLiteral("files"))
+                                     .arg(singleLine(names));
+                record.hash = hashPayload(ContentType::Files, json);
+                return record;
             }
-            record.preview = QStringLiteral("%1 %2: %3")
+            // The path list itself exceeds the cap: keep a bounded text copy
+            // of the paths rather than a truncated (invalid) JSON document.
+            const ClippedText clipped = clipUtf8(paths.join(QLatin1Char('\n')), maxBytes);
+            record.type = ContentType::Text;
+            record.textData = clipped.text;
+            record.sizeBytes = clipped.sizeBytes;
+            record.preview = QStringLiteral("%1 %2: list truncated to fit")
                                  .arg(paths.size())
                                  .arg(paths.size() == 1 ? QStringLiteral("file")
-                                                        : QStringLiteral("files"))
-                                 .arg(singleLine(names));
-            record.hash = hashPayload(ContentType::Files, json);
+                                                        : QStringLiteral("files"));
+            if (clipped.truncated)
+                record.preview += QStringLiteral(" …");
+            record.hash = hashPayload(ContentType::Text, clipped.text.toUtf8());
             return record;
         }
         // non-local URLs fall through to text handling below
@@ -396,27 +461,15 @@ ClipboardRecord ClipboardWatcher::buildRecord(const QMimeData *mimeData) const
 
     if (mimeData->hasHtml()) {
         record.type = ContentType::RichText;
-        QString html = mimeData->html();
-        bool truncated = false;
-        if (maxBytes > 0) {
-            const QByteArray utf8Full = html.toUtf8();
-            if (utf8Full.size() > maxBytes) {
-                int chars = html.size();
-                while (chars > 0 && html.left(chars).toUtf8().size() > maxBytes)
-                    --chars;
-                html.truncate(chars);
-                truncated = true;
-            }
-        }
-        record.textData = html;
+        const ClippedText html = clipUtf8(mimeData->html(), maxBytes);
+        record.textData = html.text;
         // One UTF-8 payload: size and hash come from the same bytes.
-        const QByteArray utf8 = html.toUtf8();
-        record.sizeBytes = utf8.size();
+        record.sizeBytes = html.sizeBytes;
         const QString plain = mimeData->text();
         record.preview = singleLine(plain);
-        if (truncated)
+        if (html.truncated)
             record.preview += QStringLiteral(" …");
-        record.hash = hashPayload(ContentType::RichText, utf8);
+        record.hash = hashPayload(ContentType::RichText, html.text.toUtf8());
         return record;
     }
 
@@ -427,50 +480,54 @@ ClipboardRecord ClipboardWatcher::buildRecord(const QMimeData *mimeData) const
 
         QStringList paths;
         if (isFilePathList(text, &paths)) {
-            record.type = ContentType::Files;
             QJsonArray array;
             for (const QString &path : paths)
                 array.append(path);
             // One UTF-8 payload: text, size and hash come from the same bytes.
             const QByteArray json = QJsonDocument(array).toJson(QJsonDocument::Compact);
-            record.textData = QString::fromUtf8(json);
-            record.sizeBytes = json.size();
-            QString names;
-            for (const QString &path : paths) {
-                if (!names.isEmpty())
-                    names += QStringLiteral(", ");
-                names += QFileInfo(path).fileName();
+            if (maxBytes <= 0 || json.size() <= maxBytes) {
+                record.type = ContentType::Files;
+                record.textData = QString::fromUtf8(json);
+                record.sizeBytes = json.size();
+                QString names;
+                for (const QString &path : paths) {
+                    if (!names.isEmpty())
+                        names += QStringLiteral(", ");
+                    names += QFileInfo(path).fileName();
+                }
+                record.preview = QStringLiteral("%1 %2: %3")
+                                     .arg(paths.size())
+                                     .arg(paths.size() == 1 ? QStringLiteral("file")
+                                                            : QStringLiteral("files"))
+                                     .arg(singleLine(names));
+                record.hash = hashPayload(ContentType::Files, json);
+                return record;
             }
-            record.preview = QStringLiteral("%1 %2: %3")
+            // Same cap as URL lists: a path list too large for the item budget
+            // stays text, bounded and honest about the truncation.
+            const ClippedText clipped = clipUtf8(text, maxBytes);
+            record.type = ContentType::Text;
+            record.textData = clipped.text;
+            record.sizeBytes = clipped.sizeBytes;
+            record.preview = QStringLiteral("%1 %2: list truncated to fit")
                                  .arg(paths.size())
                                  .arg(paths.size() == 1 ? QStringLiteral("file")
-                                                        : QStringLiteral("files"))
-                                 .arg(singleLine(names));
-            record.hash = hashPayload(ContentType::Files, json);
+                                                        : QStringLiteral("files"));
+            if (clipped.truncated)
+                record.preview += QStringLiteral(" …");
+            record.hash = hashPayload(ContentType::Text, clipped.text.toUtf8());
             return record;
         }
 
+        const ClippedText clipped = clipUtf8(text, maxBytes);
         record.type = ContentType::Text;
-        bool truncated = false;
-        if (maxBytes > 0) {
-            const QByteArray utf8Full = text.toUtf8();
-            if (utf8Full.size() > maxBytes) {
-                int chars = text.size();
-                while (chars > 0 && text.left(chars).toUtf8().size() > maxBytes)
-                    --chars;
-                text.truncate(chars);
-                truncated = true;
-            }
-        }
-        record.textData = text;
+        record.textData = clipped.text;
         // One UTF-8 payload: size and hash come from the same bytes.
-        const QByteArray utf8 = text.toUtf8();
-        record.sizeBytes = utf8.size();
-        if (truncated)
-            record.preview = singleLine(text) + QStringLiteral(" …");
-        else
-            record.preview = singleLine(text);
-        record.hash = hashPayload(ContentType::Text, utf8);
+        record.sizeBytes = clipped.sizeBytes;
+        record.preview = singleLine(clipped.text);
+        if (clipped.truncated)
+            record.preview += QStringLiteral(" …");
+        record.hash = hashPayload(ContentType::Text, clipped.text.toUtf8());
         return record;
     }
 
