@@ -165,6 +165,16 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 QT_QPA_PLATFORM=offscreen ./build/egoboard --smoke
 ```
 
+X11 compatibility evidence runs on a throwaway X server instead:
+
+```bash
+./scripts/check-x11.sh   # Xvfb + xfwm4, QT_QPA_PLATFORM=xcb
+```
+
+The script skips cleanly when Xvfb is absent. It is evidence for the X11-only
+pieces, not a substitute for a logged-in Plasma X11 session (see the release
+checklist).
+
 `BUILD_TESTING` is ON by default. Pass `-DBUILD_TESTING=OFF` for a build without
 the test executables. Tests that use local sockets need AF_UNIX access; run the
 suite outside containers or sandboxes that block local sockets.

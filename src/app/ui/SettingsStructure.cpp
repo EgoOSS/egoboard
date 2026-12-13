@@ -18,6 +18,7 @@
 #include <QRadioButton>
 #include <QResizeEvent>
 #include <QStyle>
+#include <QTimer>
 #include <QToolButton>
 
 namespace SettingsStructure {
@@ -91,10 +92,19 @@ protected:
         if (object != m_watched)
             return false;
         switch (event->type()) {
-        case QEvent::Resize:
+        case QEvent::Resize: {
             SettingsStructure::reflowPage(
                 m_page, static_cast<QResizeEvent *>(event)->size().width());
+            // Wrapped labels only invalidate their layouts, so the shrink of a
+            // page that was wider before needs one more event-loop turn; do it
+            // here so no stale horizontal scrollbar survives the resize.
+            QWidget *page = m_page;
+            QWidget *watched = m_watched;
+            QTimer::singleShot(0, page, [page, watched] {
+                SettingsStructure::reflowPage(page, watched->width());
+            });
             break;
+        }
         case QEvent::FontChange:
         case QEvent::ApplicationFontChange:
             // Text size changes live: the same width now needs other breaks.
@@ -151,6 +161,19 @@ void reflowPage(QWidget *page, int availableWidth)
     for (QLabel *label : labels) {
         if (label && !label->wordWrap() && !label->text().isEmpty())
             label->setWordWrap(true);
+    }
+
+    // A page that was laid out before the wrap (or with a larger font) keeps
+    // its old width, and a scroll area only shrinks it on a viewport resize —
+    // so the horizontal scrollbar would stay even though the content now fits.
+    // Shrink it here; the scroll area re-evaluates its ranges on the resize.
+    // Text changes only mark the layout dirty; activate it so the minimum
+    // width below reflects the wrapped labels instead of the old one.
+    if (page->layout())
+        page->layout()->activate();
+    if (page->width() > availableWidth
+        && page->minimumSizeHint().width() <= availableWidth) {
+        page->resize(availableWidth, page->height());
     }
 }
 

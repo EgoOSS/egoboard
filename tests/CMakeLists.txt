@@ -199,6 +199,22 @@ target_link_libraries(tst_uidesign PRIVATE egoboard::core egoboard_support Qt6::
 target_compile_options(tst_uidesign PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_uidesign COMMAND tst_uidesign)
 
+# P9-31: X11-only evidence (tracking, capture seam, paste focus guard, XTest).
+# Skips on offscreen; scripts/check-x11.sh runs it on Xvfb + a window manager.
+add_executable(tst_x11 tst_x11.cpp
+    ../src/app/AutoPaster.cpp
+    ../src/app/PortalPaster.cpp
+    ../src/app/X11ActiveWindowTracker.cpp)
+target_include_directories(tst_x11 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src/app)
+target_link_libraries(tst_x11 PRIVATE egoboard::core egoboard_support Qt6::Gui Qt6::Widgets Qt6::DBus Qt6::Test KF6::ConfigCore KF6::Notifications KF6::WindowSystem)
+target_compile_options(tst_x11 PRIVATE -Wall -Wextra -Wpedantic)
+if(EGOBOARD_HAVE_XTEST)
+    target_compile_definitions(tst_x11 PRIVATE EGOBOARD_HAVE_XTEST=1)
+    target_include_directories(tst_x11 PRIVATE ${X11_INCLUDE_DIR})
+    target_link_libraries(tst_x11 PRIVATE ${X11_Xtst_LIB} ${X11_LIBRARIES})
+endif()
+add_test(NAME tst_x11 COMMAND tst_x11)
+
 # P9-30: plain-text-only preview rendering per content type, live toggle, blur.
 add_executable(tst_preview tst_preview.cpp
     ../src/app/ui/PreviewPane.cpp

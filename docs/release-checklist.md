@@ -70,6 +70,27 @@ in force.
   picker, shows the tab/item-count preview, then merges. An encrypted (v5)
   export is refused with the re-export hint; a damaged file changes nothing.
 
+### X11 evidence that runs headless (P9-31)
+
+`scripts/check-x11.sh` starts a throwaway Xvfb server plus xfwm4 and runs the
+smoke check and the X11-sensitive tests with `QT_QPA_PLATFORM=xcb`. It covers:
+`tst_x11` (active-window title and source process, clipboard capture with that
+source metadata, paste focus guard falling back to the manual notification,
+XTest availability), `tst_autopaster`, `tst_clipboardwatcher`,
+`tst_datacontrol`, `tst_preview`, `tst_settings`, `tst_uidesign`,
+`tst_storage`, `tst_backupservice`. Last run 2026-12-13 (Xvfb 1280x800x24,
+xfwm4, Qt 6.12.1 xcb): smoke OK, 7/7 + 2/2. The run also found and fixed a
+stale settings horizontal scrollbar that appeared only on xcb, because wrapped
+labels shrink the page only on the next layout turn. `kwin_x11` does not start
+under Xvfb on this host (undefined `ScreenLocker::KSldApp::lock` symbol), so
+xfwm4 supplies the EWMH window manager.
+
+This does not replace a Plasma X11 session. Still manual here: P2-B backup UI
+flow and encrypted restore, P4-12 layer-shell/theme-watcher rows, P7-16
+fractional-scale/touch/high-contrast rows, P9-19–P9-30 visual and AT rows,
+global shortcuts, tray, autostart, and an XTest paste into another app. Record
+the session and each result when a Plasma X11 desktop is available.
+
 ## 3. Plasma Wayland session
 
 - Copy via keyboard and via middle-click (if primary-selection monitoring is

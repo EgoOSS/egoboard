@@ -63,6 +63,8 @@
 #include <QWidget>
 #include <QtConcurrent>
 
+#include <algorithm>
+
 #include "ClipboardRecord.h"
 #include "StorageManager.h"
 #include "BookmarkManager.h"
@@ -1990,24 +1992,33 @@ void TestUiDesign::settingsPagesFitWithoutHorizontalScroll()
             QTest::qWait(10);
             // Name the widest child so a regression points at the row, not just
             // at a pixel count.
-            QString widest;
-            int widestMinimum = 0;
+            // Name the widest children so a regression points at the row, not
+            // just at a pixel count.
+            QStringList widestChildren;
             const auto children = page->findChildren<QWidget *>();
+            QVector<QPair<int, QString>> widths;
+            widths.reserve(children.size());
             for (QWidget *child : children) {
-                const int minimum = child->minimumSizeHint().width();
-                if (minimum > widestMinimum) {
-                    widestMinimum = minimum;
-                    widest = QStringLiteral("%1 (%2)")
-                                 .arg(QString::fromLatin1(child->metaObject()->className()),
-                                      child->property("text").toString());
-                }
+                widths.append({child->minimumSizeHint().width(),
+                               QStringLiteral("%1 (%2)")
+                                   .arg(QString::fromLatin1(child->metaObject()->className()),
+                                        child->property("text").toString())});
             }
+            std::sort(widths.begin(), widths.end(),
+                      [](const auto &left, const auto &right) { return left.first > right.first; });
+            for (int i = 0; i < qMin(3, int(widths.size())); ++i)
+                widestChildren << QStringLiteral("%1 px %2")
+                                      .arg(widths.at(i).first)
+                                      .arg(widths.at(i).second);
             QVERIFY2(scroll->horizontalScrollBar()->maximum() == 0,
-                     qPrintable(QStringLiteral("width %1 scale %2: overflow %3 px, widest %4")
+                     qPrintable(QStringLiteral("width %1 scale %2: overflow %3 px, viewport %4, "
+                                               "page min %5, widest: %6")
                                     .arg(width)
                                     .arg(scale)
                                     .arg(scroll->horizontalScrollBar()->maximum())
-                                    .arg(widest)));
+                                    .arg(scroll->viewport()->width())
+                                    .arg(page->minimumSizeHint().width())
+                                    .arg(widestChildren.join(QStringLiteral("; ")))));
             scroll->deleteLater();
         }
     }
