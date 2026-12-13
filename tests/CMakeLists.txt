@@ -15,24 +15,24 @@ egoboard_add_test(tst_storage)
 egoboard_add_test(tst_schema)
 egoboard_add_test(tst_vacuum)
 # Auto-paste MIME reconstruction is headless-safe with the offscreen platform
-add_executable(tst_autopaster tst_autopaster.cpp ../src/app/AutoPaster.cpp ../src/app/PortalPaster.cpp ../src/app/ClipboardWatcher.cpp ../src/app/SettingsManager.cpp ../src/app/ColorSchemeIndex.cpp ../src/app/IconThemeIndex.cpp)
+add_executable(tst_autopaster tst_autopaster.cpp ../src/app/AutoPaster.cpp ../src/app/PortalPaster.cpp)
 target_include_directories(tst_autopaster PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)
-target_link_libraries(tst_autopaster PRIVATE egoboard::core Qt6::Gui Qt6::Widgets Qt6::DBus Qt6::Test KF6::ConfigCore KF6::Notifications)
+target_link_libraries(tst_autopaster PRIVATE egoboard::core egoboard_support Qt6::Gui Qt6::Widgets Qt6::DBus Qt6::Test KF6::ConfigCore KF6::Notifications)
 target_compile_options(tst_autopaster PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_autopaster COMMAND tst_autopaster)
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets)
 find_package(KF6ConfigWidgets 6.0 REQUIRED) # KColorScheme, used to build theme expectations
-add_executable(tst_ui tst_ui.cpp ../src/app/ThemeManager.cpp ../src/app/TextAppearance.cpp ../src/app/ColorSchemeIndex.cpp ../src/app/IconThemeManager.cpp ../src/app/IconThemeIndex.cpp ../src/app/ui/CodePreviewHighlighter.cpp)
+add_executable(tst_ui tst_ui.cpp ../src/app/ThemeManager.cpp ../src/app/IconThemeManager.cpp)
 target_include_directories(tst_ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)
-target_link_libraries(tst_ui PRIVATE Qt6::Widgets Qt6::Gui Qt6::Test KF6::ConfigCore KF6::ConfigWidgets)
+target_link_libraries(tst_ui PRIVATE egoboard_support Qt6::Widgets Qt6::Gui Qt6::Test KF6::ConfigCore KF6::ConfigWidgets)
 target_compile_options(tst_ui PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_ui COMMAND tst_ui)
 
 # Clipboard classification and privacy-policy tests use the offscreen QClipboard
-add_executable(tst_clipboardwatcher tst_clipboardwatcher.cpp ../src/app/ClipboardWatcher.cpp ../src/app/SettingsManager.cpp ../src/app/ColorSchemeIndex.cpp ../src/app/IconThemeIndex.cpp)
+add_executable(tst_clipboardwatcher tst_clipboardwatcher.cpp)
 target_include_directories(tst_clipboardwatcher PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)
-target_link_libraries(tst_clipboardwatcher PRIVATE egoboard::core Qt6::Gui Qt6::Test KF6::ConfigCore)
+target_link_libraries(tst_clipboardwatcher PRIVATE egoboard::core egoboard_support Qt6::Gui Qt6::Test KF6::ConfigCore)
 target_compile_options(tst_clipboardwatcher PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_clipboardwatcher COMMAND tst_clipboardwatcher)
 
@@ -46,7 +46,8 @@ add_test(NAME tst_ocrworker COMMAND tst_ocrworker)
 
 egoboard_add_test(tst_sensitive)
 egoboard_add_test(tst_expire)
-target_sources(tst_expire PRIVATE ../src/app/ExpireScheduler.cpp ../src/app/SettingsManager.cpp ../src/app/ColorSchemeIndex.cpp ../src/app/IconThemeIndex.cpp)
+target_sources(tst_expire PRIVATE ../src/app/ExpireScheduler.cpp)
+target_link_libraries(tst_expire PRIVATE egoboard_support)
 target_include_directories(tst_expire PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 target_link_libraries(tst_expire PRIVATE KF6::ConfigCore Qt6::Gui)
 
@@ -54,9 +55,9 @@ egoboard_add_test(tst_bookmarks)
 egoboard_add_test(tst_exportimport)
 
 # Automatic backups: service + worker thread + export pipeline end to end
-add_executable(tst_backupservice tst_backupservice.cpp ../src/app/BackupService.cpp ../src/app/BackupArchive.cpp ../src/app/SettingsManager.cpp ../src/app/ColorSchemeIndex.cpp ../src/app/IconThemeIndex.cpp)
+add_executable(tst_backupservice tst_backupservice.cpp ../src/app/BackupService.cpp ../src/app/BackupArchive.cpp)
 target_include_directories(tst_backupservice PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)
-target_link_libraries(tst_backupservice PRIVATE egoboard::core Qt6::Test Qt6::Gui KF6::ConfigCore)
+target_link_libraries(tst_backupservice PRIVATE egoboard::core egoboard_support Qt6::Test Qt6::Gui KF6::ConfigCore)
 target_compile_options(tst_backupservice PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_backupservice COMMAND tst_backupservice)
 if(EGOBOARD_HAVE_SQLITE_BACKUP)
@@ -84,9 +85,9 @@ egoboard_add_test(tst_listmodel)
 # benchmarks print when the binary is run directly (./tests/tst_perf).
 egoboard_add_test(tst_perf)
 
-add_executable(tst_grouptreemodel tst_grouptreemodel.cpp ../src/core/GroupTreeModel.cpp)
+add_executable(tst_grouptreemodel tst_grouptreemodel.cpp)
 target_include_directories(tst_grouptreemodel PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)
-target_link_libraries(tst_grouptreemodel PRIVATE egoboard::core Qt6::Test Qt6::Gui)
+target_link_libraries(tst_grouptreemodel PRIVATE egoboard::core egoboard_support Qt6::Test Qt6::Gui)
 target_compile_options(tst_grouptreemodel PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_grouptreemodel COMMAND tst_grouptreemodel)
 
@@ -96,16 +97,16 @@ target_link_libraries(tst_singleinstance PRIVATE Qt6::Core Qt6::Network Qt6::Tes
 target_compile_options(tst_singleinstance PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_singleinstance COMMAND tst_singleinstance)
 
-add_executable(tst_settings tst_settings.cpp ../src/app/SettingsManager.cpp ../src/app/ColorSchemeIndex.cpp ../src/app/IconThemeIndex.cpp ../src/app/SystemThemeWatcher.cpp)
+add_executable(tst_settings tst_settings.cpp ../src/app/SystemThemeWatcher.cpp)
 target_include_directories(tst_settings PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)
-target_link_libraries(tst_settings PRIVATE egoboard::core Qt6::Test Qt6::Gui KF6::ConfigCore)
+target_link_libraries(tst_settings PRIVATE egoboard::core egoboard_support Qt6::Test Qt6::Gui KF6::ConfigCore)
 target_compile_options(tst_settings PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_settings COMMAND tst_settings)
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Qml)
-add_executable(tst_scripts tst_scripts.cpp ../src/app/ScriptActionManager.cpp)
+add_executable(tst_scripts tst_scripts.cpp)
 target_include_directories(tst_scripts PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)
-target_link_libraries(tst_scripts PRIVATE egoboard::core Qt6::Test Qt6::Qml)
+target_link_libraries(tst_scripts PRIVATE egoboard::core egoboard_support Qt6::Test Qt6::Qml)
 target_compile_options(tst_scripts PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_scripts COMMAND tst_scripts)
 
@@ -128,7 +129,7 @@ add_test(NAME tst_layershell COMMAND tst_layershell)
 find_package(Qt6 6.8 REQUIRED COMPONENTS WaylandClient)
 find_package(KF6Config 6.0 QUIET)
 pkg_check_modules(WAYLAND_CLIENT QUIET IMPORTED_TARGET wayland-client)
-add_executable(tst_datacontrol tst_datacontrol.cpp ../src/app/WlrDataControlHelper.cpp ../src/app/SettingsManager.cpp ../src/app/ColorSchemeIndex.cpp ../src/app/IconThemeIndex.cpp)
+add_executable(tst_datacontrol tst_datacontrol.cpp ../src/app/WlrDataControlHelper.cpp)
 target_include_directories(tst_datacontrol PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/app
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/core
@@ -141,7 +142,7 @@ target_include_directories(tst_datacontrol PRIVATE ${CMAKE_BINARY_DIR} ${CMAKE_C
 if(KF6Config_FOUND)
     target_link_libraries(tst_datacontrol PRIVATE KF6::ConfigCore)
 endif()
-target_link_libraries(tst_datacontrol PRIVATE egoboard::core Qt6::Gui Qt6::WaylandClient Qt6::Concurrent Qt6::Test)
+target_link_libraries(tst_datacontrol PRIVATE egoboard::core egoboard_support Qt6::Gui Qt6::WaylandClient Qt6::Concurrent Qt6::Test)
 if(TARGET PkgConfig::WAYLAND_CLIENT)
     target_link_libraries(tst_datacontrol PRIVATE PkgConfig::WAYLAND_CLIENT)
 endif()
@@ -178,14 +179,9 @@ add_test(NAME tst_palette COMMAND tst_palette)
 # The palette widget itself: mode switching, argument completion, signals.
 # Runs offscreen and against a temporary database.
 add_executable(tst_paletteui tst_paletteui.cpp
-    ../src/app/ui/CommandPalette.cpp
-    ../src/app/ui/PaletteCommands.cpp
-    ../src/app/ScriptActionManager.cpp
-    ../src/app/ui/UiHelpers.cpp
-    ../src/app/TextAppearance.cpp
-    ../src/app/ScriptActionManager.cpp)
+    ../src/app/ui/CommandPalette.cpp)
 target_include_directories(tst_paletteui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)
-target_link_libraries(tst_paletteui PRIVATE egoboard::core Qt6::Widgets Qt6::Test Qt6::Qml)
+target_link_libraries(tst_paletteui PRIVATE egoboard::core egoboard_support Qt6::Widgets Qt6::Test Qt6::Qml)
 target_compile_options(tst_paletteui PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_paletteui COMMAND tst_paletteui)
 
@@ -194,20 +190,12 @@ add_test(NAME tst_paletteui COMMAND tst_paletteui)
 # timeline geometry must not drift. Headless, offscreen, same pattern as tst_paletteui.
 add_executable(tst_uidesign tst_uidesign.cpp
     ../src/app/ui/EntryDelegate.cpp
-    ../src/app/ui/UiHelpers.cpp
-    ../src/app/ui/FirstRunTour.cpp
     ../src/app/ui/GroupsDock.cpp
     ../src/app/ui/TimelineStrip.cpp
     ../src/app/ui/SettingsStructure.cpp
-    ../src/app/ui/ExportImportDialogs.cpp
-    ../src/app/ui/CodePreviewHighlighter.cpp
-    ../src/core/GroupTreeModel.cpp
-    ../src/app/SettingsManager.cpp
-    ../src/app/TextAppearance.cpp
-    ../src/app/ColorSchemeIndex.cpp
-    ../src/app/IconThemeIndex.cpp)
+    ../src/app/ui/ExportImportDialogs.cpp)
 target_include_directories(tst_uidesign PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)
-target_link_libraries(tst_uidesign PRIVATE egoboard::core Qt6::Widgets Qt6::Sql Qt6::Concurrent Qt6::Test KF6::ConfigCore KF6::ConfigWidgets)
+target_link_libraries(tst_uidesign PRIVATE egoboard::core egoboard_support Qt6::Widgets Qt6::Sql Qt6::Concurrent Qt6::Test KF6::ConfigCore KF6::ConfigWidgets)
 target_compile_options(tst_uidesign PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_uidesign COMMAND tst_uidesign)
 
@@ -226,14 +214,9 @@ target_compile_options(tst_cheatsheet PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_cheatsheet COMMAND tst_cheatsheet)
 
 # First-run tour (U15): data-only steps + offscreen navigation, same pattern
-add_executable(tst_tour tst_tour.cpp
-    ../src/app/ui/FirstRunTour.cpp
-    ../src/app/ui/UiHelpers.cpp
-    ../src/app/TextAppearance.cpp
-    ../src/app/ColorSchemeIndex.cpp
-    ../src/app/IconThemeIndex.cpp)
+add_executable(tst_tour tst_tour.cpp)
 target_include_directories(tst_tour PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)
-target_link_libraries(tst_tour PRIVATE Qt6::Widgets Qt6::Test KF6::ConfigCore KF6::ConfigWidgets)
+target_link_libraries(tst_tour PRIVATE egoboard_support Qt6::Widgets Qt6::Test KF6::ConfigCore KF6::ConfigWidgets)
 target_compile_options(tst_tour PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_tour COMMAND tst_tour)
 
@@ -267,14 +250,9 @@ add_test(NAME tst_packaging COMMAND tst_packaging)
 # P2-A usage dashboard: aggregates + QPainter fallback dialog, offscreen-safe.
 add_executable(tst_dashboard tst_dashboard.cpp
     ../src/app/ui/DashboardDialog.cpp
-    ../src/app/ui/DashboardStats.cpp
-    ../src/app/ui/PaletteCommands.cpp
-    ../src/app/ui/UiHelpers.cpp
-    ../src/app/TextAppearance.cpp
-    ../src/app/ColorSchemeIndex.cpp
-    ../src/app/IconThemeIndex.cpp)
+    ../src/app/ui/DashboardStats.cpp)
 target_include_directories(tst_dashboard PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)
-target_link_libraries(tst_dashboard PRIVATE egoboard::core Qt6::Widgets Qt6::Sql Qt6::Test KF6::ConfigCore KF6::ConfigWidgets)
+target_link_libraries(tst_dashboard PRIVATE egoboard::core egoboard_support Qt6::Widgets Qt6::Sql Qt6::Test KF6::ConfigCore KF6::ConfigWidgets)
 target_compile_options(tst_dashboard PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_dashboard COMMAND tst_dashboard)
 
