@@ -578,11 +578,26 @@ void PreviewPane::setScreencastActive(bool active)
 void PreviewPane::setSettingsManager(SettingsManager *mgr)
 {
     if (m_settings)
-        disconnect(m_settings, &SettingsManager::changed, this, &PreviewPane::updateBlurOverlay);
+        disconnect(m_settings, &SettingsManager::changed, this, nullptr);
     m_settings = mgr;
-    if (m_settings)
-        connect(m_settings, &SettingsManager::changed, this, &PreviewPane::updateBlurOverlay);
+    if (m_settings) {
+        connect(m_settings, &SettingsManager::changed, this, [this] {
+            updateBlurOverlay();
+            reapplyPreviewSettings();
+        });
+    }
 }
+void PreviewPane::reapplyPreviewSettings()
+{
+    if (!m_current.isValid() || m_editing || m_isTransformed)
+        return;
+    const bool plainOnly = !m_settings || m_settings->previewPlainTextOnly();
+    if (plainOnly == m_renderedPlainTextOnly)
+        return;
+    const ClipboardRecord current = m_current;
+    showRecord(current);
+}
+
 void PreviewPane::updateBlurOverlay()
 {    const bool blur = UiHelpers::shouldBlurPreview(
         m_current.isValid(), m_settings ? m_settings->privacyBlur() : false,
@@ -786,6 +801,10 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
         setEditing(false);
     m_isTransformed = false;
     m_current = record;
+    // P9-30: plain-text-only previews are the default; every branch below
+    // reads this once so a settings change re-renders deterministically.
+    const bool plainOnly = !m_settings || m_settings->previewPlainTextOnly();
+    m_renderedPlainTextOnly = plainOnly;
     m_originalText = record.textData.isEmpty() ? record.preview : record.textData;
     m_copyResultBtn->setVisible(false);
     m_revertBtn->setVisible(false);
@@ -833,7 +852,10 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
     switch (record.type) {
     case ContentType::Text: {
         QString display = record.textData;
-        const bool codeEnabled = !m_settings || m_settings->previewCodeHighlight();
+        // Text-only mode suppresses syntax colours, links and swatches: the
+        // preview must be plain text, not rendered extras.
+        const bool codeEnabled =
+            !plainOnly && (!m_settings || m_settings->previewCodeHighlight());
         const auto rawMode = CodePreviewHighlighter::detect(display);
         const auto mode = codeEnabled ? rawMode : CodePreviewHighlighter::Mode::Plain;
         if (mode == CodePreviewHighlighter::Mode::Json) {
@@ -848,8 +870,9 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
         applySearchHighlights();
         m_stack->setCurrentWidget(m_textEdit->parentWidget());
         {
-            const bool linkify = !m_settings || m_settings->previewLinkify();
-            const bool swatches = !m_settings || m_settings->previewColorSwatches();
+            const bool linkify = !plainOnly && (!m_settings || m_settings->previewLinkify());
+            const bool swatches =
+                !plainOnly && (!m_settings || m_settings->previewColorSwatches());
             if (linkify) {
                 const auto urls = extractUrls(display);
                 if (!urls.isEmpty()) {
@@ -875,7 +898,6 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
         break;
     }
     case ContentType::RichText: {
-        const bool plainOnly = !m_settings || m_settings->previewPlainTextOnly();
         if (plainOnly) {
             QTextDocument doc;
             doc.setHtml(record.textData);
@@ -913,6 +935,21 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
             m_zoomFitBtn->setText(tr("Fit"));
         }
         updateImageView();
+        if (plainOnly) {
+            // P9-30: no image widget in text-only mode. Show the OCR text when
+            // it exists; otherwise a plain type/size summary.
+            QString body = tr("Image · %1 × %2 px · %3")
+                               .arg(image.width())
+                               .arg(image.height())
+                               .arg(UiHelpers::humanSize(record.sizeBytes));
+            body += QLatin1String("\n\n");
+            body += record.ocrText.trimmed().isEmpty()
+                        ? tr("No OCR text for this image.")
+                        : tr("OCR text:\n%1").arg(record.ocrText);
+            m_textEdit->setPlainText(body);
+            m_stack->setCurrentWidget(m_textEdit->parentWidget());
+            break;
+        }
         // U13: OCR footer via the pure helper — stored text wins, otherwise the
         // line names the state (processing vs. tesseract missing with install hint).
         extraMeta += UiHelpers::ocrMetaSuffix(record.hasBlob, record.ocrText,

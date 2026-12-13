@@ -567,9 +567,6 @@ QWidget *SettingsDialog::buildAppearancePage()
     m_privacyBlur = new QCheckBox(tr("Blur sensitive previews until hovered"), appearanceBox);
     m_privacyBlur->setToolTip(tr("Sensitive entries stay blurred in the preview until hovered or focused."));
     appearanceLayout->addWidget(m_privacyBlur);
-    m_previewPlainTextOnly = new QCheckBox(tr("Preview rich entries as plain text by default"), appearanceBox);
-    m_previewPlainTextOnly->setToolTip(tr("Shows HTML entries as plain text in the preview; use the toolbar affordance to reveal the formatted content."));
-    appearanceLayout->addWidget(m_previewPlainTextOnly);
     appearanceLayout->addWidget(makeHint(tr("Color themes are the KDE color schemes (<code>color-schemes</code> dirs) and icon themes installed on this system; System follows whichever Plasma has active. Themes preview live and apply on OK/Apply; text size and colors take effect as you change them. Text colors marked \"contrast-checked\" keep the scheme's color but raise it until it is readable."), appearanceBox));
     layout->addWidget(appearanceBox);
 
@@ -1101,11 +1098,14 @@ QWidget *SettingsDialog::buildSearchPreviewPage()
     m_previewCode = new QCheckBox(tr("Syntax highlight code (JSON/XML/generic)"), previewBox);
     m_previewLinks = new QCheckBox(tr("Linkify URLs (🔗 clickable)"), previewBox);
     m_previewColors = new QCheckBox(tr("Show color swatches for #RRGGBB (🎨)"), previewBox);
+    m_previewPlainTextOnly = new QCheckBox(tr("Plain-text-only previews (default)"), previewBox);
+    m_previewPlainTextOnly->setToolTip(tr("Text and HTML entries render as plain text, images as an OCR or size summary, and files as a text list. Use “Show formatted” on an HTML entry to reveal it. Stored data and paste output never change."));
     m_timelineEnabled = new QCheckBox(tr("Show timeline strip (14-day histogram above the list)"), previewBox);
     m_timelineEnabled->setToolTip(tr("Thin histogram above the list — click a bar to filter that day. Hiding it leaves more room for the list."));
     previewLayout->addWidget(m_previewCode);
     previewLayout->addWidget(m_previewLinks);
     previewLayout->addWidget(m_previewColors);
+    previewLayout->addWidget(m_previewPlainTextOnly);
     previewLayout->addWidget(m_timelineEnabled);
     // The sample swatch uses the scheme's own accent instead of a fixed red,
     // so it demonstrates the palette on whatever theme is loaded.
@@ -2635,7 +2635,7 @@ void SettingsDialog::refreshDiagnostics()
         diag += SettingsStructure::diagnosticsLines(diagnostics).join(QLatin1Char('\n'))
             + QLatin1Char('\n');
         diag += QStringLiteral("Encryption: %1 enabled=%2 sqlcipher=%3 cipher=%4\n").arg(EncryptionManager{}.walletStatusText(), m_ctx.settings()->encryptionEnabled() ? QStringLiteral("yes") : QStringLiteral("no"), m_ctx.storage()->isSqlCipherAvailable() ? QStringLiteral("yes") : QStringLiteral("no"), m_ctx.storage()->cipherVersion());
-        diag += QStringLiteral("Preview: codeHighlight=%1 linkify=%2 colorSwatches=%3\n").arg(m_ctx.settings()->previewCodeHighlight() ? QStringLiteral("on") : QStringLiteral("off")).arg(m_ctx.settings()->previewLinkify() ? QStringLiteral("on") : QStringLiteral("off")).arg(m_ctx.settings()->previewColorSwatches() ? QStringLiteral("on") : QStringLiteral("off"));
+        diag += QStringLiteral("Preview: codeHighlight=%1 linkify=%2 colorSwatches=%3 plainTextOnly=%4\n").arg(m_ctx.settings()->previewCodeHighlight() ? QStringLiteral("on") : QStringLiteral("off")).arg(m_ctx.settings()->previewLinkify() ? QStringLiteral("on") : QStringLiteral("off")).arg(m_ctx.settings()->previewColorSwatches() ? QStringLiteral("on") : QStringLiteral("off")).arg(m_ctx.settings()->previewPlainTextOnly() ? QStringLiteral("on") : QStringLiteral("off"));
         // Which theme is stored, which file it comes from, and which icon theme
         // Qt actually has active (the fallback covers icons a theme lacks).
         const QString schemePath = ColorSchemeIndex::filePath(m_ctx.settings()->theme());

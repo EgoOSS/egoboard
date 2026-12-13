@@ -73,6 +73,7 @@ private slots:
     void settingsJsonPositionsRoundTrip();
     void settingsJsonImportEmitsSingleChanged();
     void resetGeneralRestoresDefaults();
+    void previewPlainTextOnlyDefaultsAndPersists();
     void resetAppearanceRestoresDefaults();
     void resetCaptureRestoresDefaults();
     void resetPrivacyHistorySearchAutomationStorage();
@@ -1246,6 +1247,21 @@ void TestSettings::resetGeneralRestoresDefaults()
     settings.setAutostartEnabled(false);
 }
 
+void TestSettings::previewPlainTextOnlyDefaultsAndPersists()
+{
+    // P9-30: a fresh settings file enables plain-text-only previews, and the
+    // choice survives a restart.
+    QFile::remove(m_tempDir.path() + QStringLiteral("/egoboardrc"));
+    {
+        SettingsManager fresh;
+        QVERIFY(fresh.previewPlainTextOnly());
+        fresh.setPreviewPlainTextOnly(false);
+    }
+    SettingsManager reloaded;
+    QVERIFY(!reloaded.previewPlainTextOnly());
+    reloaded.setPreviewPlainTextOnly(true);
+}
+
 void TestSettings::resetAppearanceRestoresDefaults()
 {
     // P9-29: the Appearance page owns theme, text and row options; its reset
@@ -1265,7 +1281,7 @@ void TestSettings::resetAppearanceRestoresDefaults()
     settings.setShowEntryIndex(true);
     settings.setShowUseCountBadge(true);
     settings.setPrivacyBlur(true);
-    settings.setPreviewPlainTextOnly(false);
+    settings.setPreviewPlainTextOnly(false); // Search and Preview knob: must survive
     settings.setStartVisible(true); // General knob: must survive
 
     QSignalSpy spy(&settings, &SettingsManager::changed);
@@ -1286,7 +1302,7 @@ void TestSettings::resetAppearanceRestoresDefaults()
     QVERIFY(!settings.showEntryIndex());
     QVERIFY(!settings.showUseCountBadge());
     QVERIFY(!settings.privacyBlur());
-    QVERIFY(settings.previewPlainTextOnly());
+    QVERIFY(!settings.previewPlainTextOnly());
     QVERIFY(settings.startVisible());
     settings.setStartVisible(false);
 }
@@ -1351,6 +1367,7 @@ void TestSettings::resetPrivacyHistorySearchAutomationStorage()
     settings.setPreviewCodeHighlight(false);
     settings.setPreviewLinkify(false);
     settings.setPreviewColorSwatches(false);
+    settings.setPreviewPlainTextOnly(false);
     settings.setTimelineEnabled(false);
     settings.setOcrEnabled(false);
     settings.setOcrLanguage(QStringLiteral("deu"));
@@ -1379,6 +1396,7 @@ void TestSettings::resetPrivacyHistorySearchAutomationStorage()
     QVERIFY(settings.previewCodeHighlight());
     QVERIFY(settings.previewLinkify());
     QVERIFY(settings.previewColorSwatches());
+    QVERIFY(settings.previewPlainTextOnly());
     QVERIFY(settings.timelineEnabled());
     QVERIFY(settings.ocrEnabled());
     QCOMPARE(settings.ocrLanguage(), QStringLiteral("eng"));

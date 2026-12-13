@@ -199,7 +199,17 @@ target_link_libraries(tst_uidesign PRIVATE egoboard::core egoboard_support Qt6::
 target_compile_options(tst_uidesign PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_uidesign COMMAND tst_uidesign)
 
-# Wheel-over-tray-icon state machine (header-only, so no extra sources)
+# P9-30: plain-text-only preview rendering per content type, live toggle, blur.
+add_executable(tst_preview tst_preview.cpp
+    ../src/app/ui/PreviewPane.cpp
+    ../src/app/ui/TransformChainDialog.cpp
+    ../src/app/OcrWorker.cpp)
+target_include_directories(tst_preview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui)
+target_link_libraries(tst_preview PRIVATE egoboard_support Qt6::Widgets Qt6::Sql Qt6::Concurrent Qt6::Test KF6::ConfigCore KF6::ConfigWidgets)
+target_compile_options(tst_preview PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME tst_preview COMMAND tst_preview)
+
+# Wheel-over-tray-icon icon state machine (header-only, so no extra sources)
 add_executable(tst_traycycle tst_traycycle.cpp)
 target_include_directories(tst_traycycle PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/core)
 target_link_libraries(tst_traycycle PRIVATE Qt6::Core Qt6::Test)

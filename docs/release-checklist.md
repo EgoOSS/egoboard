@@ -228,6 +228,9 @@ acceptance; record exact environment blockers rather than inferring success.
   default-on mode shows text/HTML as plain text, images as OCR or a text
   summary, and files as a text list. Toggle it off and confirm existing
   previews return; verify sensitive blur and stored/pasted content are intact.
+  (Automated: `tst_preview` text/HTML/image/files/missing payloads, live toggle
+  and blur; `tst_settings` default-on + persistence + page-scoped reset; the
+  Wayland visual pass is the open row.)
 - [ ] **P9-31 — Deferred X11 review:** on Plasma X11, complete the deferred
   P2-B, P4-12, P7-16 and P9-19–P9-30 manual rows. Record the session and each
   result; retain current X11 behavior and do not infer parity from shared tests.

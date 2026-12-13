@@ -1343,7 +1343,6 @@ void SettingsManager::resetPageToDefaults(SettingsPage page)
         setShowEntryIndex(false);
         setShowUseCountBadge(false);
         setPrivacyBlur(false);
-        setPreviewPlainTextOnly(true);
         break;
     case SettingsPage::Capture:
         setMonitorPrimarySelection(false);
@@ -1375,6 +1374,7 @@ void SettingsManager::resetPageToDefaults(SettingsPage page)
         setPreviewCodeHighlight(true);
         setPreviewLinkify(true);
         setPreviewColorSwatches(true);
+        setPreviewPlainTextOnly(true);
         setTimelineEnabled(true);
         setOcrEnabled(true);
         setOcrLanguage(QStringLiteral("eng"));
@@ -1641,6 +1641,7 @@ QJsonObject SettingsManager::exportToJson() const
     root.insert(QStringLiteral("previewCodeHighlight"), previewCodeHighlight());
     root.insert(QStringLiteral("previewLinkify"), previewLinkify());
     root.insert(QStringLiteral("previewColorSwatches"), previewColorSwatches());
+    root.insert(QStringLiteral("previewPlainTextOnly"), previewPlainTextOnly());
     // Automation
     root.insert(QStringLiteral("disabledScripts"), stringListToJson(disabledScripts()));
     root.insert(QStringLiteral("hiddenTransforms"), stringListToJson(hiddenTransforms()));
