@@ -124,6 +124,29 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ```
 
+## Build speed
+
+The build uses Ninja with all available cores and is incremental: after a
+configure, only changed translation units recompile and affected targets relink.
+A no-op rebuild is immediate (~0.5 s on this host).
+
+Shared app modules that several targets need — settings/theme indexes, clipboard
+watcher, palette helpers, and the GUI-dependent group tree — compile once into a
+static archive and are linked by the application and the affected tests instead
+of being compiled per test. That removed dozens of redundant translations from
+a clean build (compile units: 230 → 183 including generated protocol C files)
+while keeping `egoboard_core` Qt Core + Sql only.
+
+When `ccache` is installed, CMake routes C and C++ compiles through it; set
+`-DEGOBOARD_USE_CCACHE=OFF` to opt out. Absent ccache the build is unchanged.
+Clean rebuilds then reuse cached objects, and normal incremental builds behave
+the same.
+
+A clean build of the current tree takes about 7m20 s on this 8-core host
+(GCC 16.2, Qt 6.12/KF6, Release). The benchmark database lives under the
+temporary directory (`/tmp/egoboard-bench` per the docs; `QDir::tempPath()`
+honours `TMPDIR`).
+
 ## Tests and diagnostics
 
 Run the complete local verification sequence with:

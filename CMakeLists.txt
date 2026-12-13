@@ -10,6 +10,18 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
+# Compilation cache: when ccache is installed, route compilers through it so
+# clean and configuration-change rebuilds reuse objects. Absent ccache this is
+# a no-op; no extra dependency is required to build.
+option(EGOBOARD_USE_CCACHE "Use ccache for compilation when available" ON)
+if(EGOBOARD_USE_CCACHE)
+    find_program(EGOBOARD_CCACHE_EXE NAMES ccache)
+    if(EGOBOARD_CCACHE_EXE)
+        set(CMAKE_C_COMPILER_LAUNCHER "${EGOBOARD_CCACHE_EXE}" CACHE FILEPATH "ccache launcher" FORCE)
+        set(CMAKE_CXX_COMPILER_LAUNCHER "${EGOBOARD_CCACHE_EXE}" CACHE FILEPATH "ccache launcher" FORCE)
+    endif()
+endif()
+
 # Security hardening needs optimization: glibc's _FORTIFY_SOURCE (added below)
 # is inert at -O0 and GCC warns about it. Default to Release when the build
 # type is unset so a bare `cmake -S . -B build` is still a hardened build.
@@ -218,6 +230,34 @@ target_include_directories(egoboard_core PUBLIC
 target_link_libraries(egoboard_core
     PUBLIC Qt6::Core Qt6::Sql)
 
+# Shared app support compiled once into a static archive. Several test
+# binaries link the same modules (settings/theme indexes, clipboard watcher,
+# palette helpers, the GUI group tree), so compiling them per test duplicated
+# dozens of translation units for no behavioral difference. The app and the
+# tests that need these modules link the archive instead.
+add_library(egoboard_support STATIC
+    src/app/ClipboardWatcher.cpp
+    src/app/ColorSchemeIndex.cpp
+    src/app/IconThemeIndex.cpp
+    src/app/SettingsManager.cpp
+    src/app/TextAppearance.cpp
+    src/app/ScriptActionManager.cpp
+    src/app/ui/CodePreviewHighlighter.cpp
+    src/app/ui/FirstRunTour.cpp
+    src/app/ui/PaletteCommands.cpp
+    src/app/ui/UiHelpers.cpp
+    src/core/GroupTreeModel.cpp)
+target_include_directories(egoboard_support PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/core
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/app
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/ui
+    ${CMAKE_CURRENT_BINARY_DIR}/generated)
+target_link_libraries(egoboard_support PUBLIC
+    egoboard::core
+    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Qml
+    KF6::ConfigCore)
+
 if(X11_FOUND AND X11_Xtst_FOUND)
     set(EGOBOARD_HAVE_XTEST ON)
 endif()
@@ -228,12 +268,8 @@ add_executable(egoboard
     src/main.cpp
     src/app/ApplicationContext.cpp
     src/app/SingleInstanceGuard.cpp
-    src/app/SettingsManager.cpp
-    src/app/ColorSchemeIndex.cpp
     src/app/ThemeManager.cpp
-    src/app/IconThemeIndex.cpp
     src/app/IconThemeManager.cpp
-    src/app/TextAppearance.cpp
     src/app/SystemThemeWatcher.cpp
     src/app/LayerShellHelper.cpp
     src/app/KWinCursorTracker.cpp
@@ -241,7 +277,6 @@ add_executable(egoboard
     src/app/ActiveWindowTracker.h
     src/app/X11ActiveWindowTracker.cpp
     src/app/WaylandActiveWindowTracker.cpp
-    src/app/ClipboardWatcher.cpp
     src/app/ExpireScheduler.cpp
     src/app/AutoPaster.cpp
     src/app/PortalPaster.cpp
@@ -250,12 +285,10 @@ add_executable(egoboard
     src/app/BackupArchive.cpp
     src/app/HotkeyManager.cpp
     src/app/TrayController.cpp
-    src/app/ScriptActionManager.cpp
     src/app/EncryptionManager.cpp
     src/app/EgoboardDbusAdaptor.cpp
     src/krunner/EntryRow.cpp
     src/krunner/RunnerActions.cpp
-    src/core/GroupTreeModel.cpp # Gui-dependent (QIcon in DecorationRole)
     src/app/ui/MainWindow.cpp
     src/app/ui/AppearancePreview.cpp
     src/app/CrashReport.cpp
@@ -270,16 +303,11 @@ add_executable(egoboard
     src/app/ui/DashboardDialog.cpp
     src/app/ui/DashboardStats.cpp
     src/app/ui/SettingsStructure.cpp
-    src/app/ui/PaletteCommands.cpp
-    src/app/ui/FirstRunTour.cpp
     src/app/ui/ShortcutCheatsheet.cpp
     src/app/ui/TimelineStrip.cpp
     src/app/ui/SnippetDialog.cpp
     src/app/ui/TransformChainDialog.cpp
-    src/app/ui/UiHelpers.cpp
-    src/app/ui/UiHelpers.h
     src/app/OcrWorker.cpp
-    src/app/ui/CodePreviewHighlighter.cpp
     data/resources.qrc
 )
 target_include_directories(egoboard PRIVATE
@@ -343,6 +371,7 @@ target_include_directories(egoboard PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 
 target_link_libraries(egoboard PRIVATE
     egoboard::core
+    egoboard_support
     Qt6::Gui Qt6::Widgets Qt6::DBus Qt6::Concurrent Qt6::Network Qt6::WaylandClient Qt6::Qml
     KF6::ConfigCore
     KF6::ConfigWidgets
@@ -404,12 +433,12 @@ endif()
 
 # --- Warnings + hardening --------------------------------------------------------
 
-foreach(target egoboard_core egoboard)
+foreach(target egoboard_core egoboard_support egoboard)
     target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror=format-security
         -fstack-protector-strong -D_FORTIFY_SOURCE=3)
 endforeach()
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    foreach(target egoboard_core egoboard)
+    foreach(target egoboard_core egoboard_support egoboard)
         target_link_options(${target} PRIVATE LINKER:-z,relro,-z,now)
     endforeach()
 endif()

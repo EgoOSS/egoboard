@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ContentType.h"
+
 #include <QString>
 #include <QStringList>
 
@@ -9,6 +11,15 @@
 #include <QJsonValue>
 
 #include <optional>
+#include <QSet>
+
+// Caps for filters restored from disk/imports: a saved search is trusted
+// input only up to a point, and a crafted document must not be able to build
+// a giant WHERE clause or an unbounded regex on every keystroke.
+namespace filter_limits {
+inline constexpr int kMaxTags = 32;
+inline constexpr int kMaxTagLength = 128;
+} // namespace filter_limits
 
 // Composable query filter for the history list. Applied on the SQL side.
 struct FilterSpec {
@@ -96,20 +107,36 @@ struct FilterSpec {
         filter.searchText = json.value(QLatin1String("searchText")).toString();
         filter.excludeText = json.value(QLatin1String("excludeText")).toString();
         filter.regexText = json.value(QLatin1String("regexText")).toString();
-        filter.contentType = json.value(QLatin1String("contentType")).toInt(-1);
-        filter.fromMs = json.value(QLatin1String("fromMs")).toInteger();
-        filter.toMs = json.value(QLatin1String("toMs")).toInteger();
+        const int contentType = json.value(QLatin1String("contentType")).toInt(-1);
+        filter.contentType = (contentType >= -1 && contentType <= int(ContentType::Files))
+                                 ? contentType
+                                 : -1;
+        filter.fromMs = qMax<qint64>(0, json.value(QLatin1String("fromMs")).toInteger());
+        filter.toMs = qMax<qint64>(0, json.value(QLatin1String("toMs")).toInteger());
         filter.sourceApp = json.value(QLatin1String("sourceApp")).toString();
-        if (json.contains(QLatin1String("groupId")))
-            filter.groupId = json.value(QLatin1String("groupId")).toInteger();
+        if (json.contains(QLatin1String("groupId"))) {
+            const qint64 groupId = json.value(QLatin1String("groupId")).toInteger();
+            // A non-positive group id matches nothing; dropping it keeps the
+            // filter usable instead of an permanently empty result set.
+            if (groupId > 0)
+                filter.groupId = groupId;
+        }
         filter.pinnedOnly = json.value(QLatin1String("pinnedOnly")).toBool();
         filter.sensitiveOnly = json.value(QLatin1String("sensitiveOnly")).toBool();
         filter.hasOcrOnly = json.value(QLatin1String("hasOcrOnly")).toBool();
         const QJsonArray tagArray = json.value(QLatin1String("tags")).toArray();
+        QSet<QString> seenTags; // case-insensitive, matching the COLLATE NOCASE query
         for (const QJsonValue &value : tagArray) {
-            const QString tag = value.toString();
-            if (!tag.isEmpty())
-                filter.tags.append(tag);
+            const QString tag = value.toString().trimmed();
+            if (tag.isEmpty() || tag.size() > filter_limits::kMaxTagLength)
+                continue;
+            const QString lower = tag.toLower();
+            if (seenTags.contains(lower))
+                continue;
+            if (filter.tags.size() >= filter_limits::kMaxTags)
+                break;
+            seenTags.insert(lower);
+            filter.tags.append(tag);
         }
         const int sort = json.value(QLatin1String("sortMode")).toInt(0);
         if (sort >= 0 && sort <= static_cast<int>(SortMode::MostUsed))

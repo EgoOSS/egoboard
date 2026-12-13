@@ -7,6 +7,8 @@
 #include <QSqlQuery>
 #include <QThreadPool>
 
+#include <atomic>
+
 #include <cstring>
 
 #ifdef EGOBOARD_HAVE_SQLCIPHER
@@ -124,15 +126,23 @@ EncryptionManager::Status EncryptionManager::readKey(QString *outKey) const
 void EncryptionManager::readKeyAsync(std::function<void(Status, QString)> callback,
                                      QObject *receiver) const
 {
+    // The worker outlives this call: keep the manager alive for the duration
+    // of the wallet read and drop the callback if it is destroyed first.
+    // readKeyAsync is const and the worker calls only const members; the
+    // QPointer is the lifetime token, not a mutation of the object.
+    QPointer<QObject> self(const_cast<EncryptionManager *>(this));
     QPointer<QObject> guard(receiver);
-    QThreadPool::globalInstance()->start([this, callback, guard]() {
+    QThreadPool::globalInstance()->start([self, callback, guard]() {
+        if (!self)
+            return;
         QByteArray bytes;
-        const Status status = readKeyInto(&bytes);
+        const Status status =
+            static_cast<const EncryptionManager *>(self.data())->readKeyInto(&bytes);
         const QString key = status == Status::Ok ? QString::fromUtf8(bytes) : QString();
         wipeBytes(bytes);
         if (!guard || !callback)
             return;
-        QMetaObject::invokeMethod(guard, [guard, callback, status, key]() {
+        QMetaObject::invokeMethod(guard.data(), [guard, callback, status, key]() {
             if (callback)
                 callback(status, key);
         }, Qt::QueuedConnection);
@@ -157,7 +167,7 @@ EncryptionManager::Status EncryptionManager::writeKey(const QString &key) const
     wipeBytes(bytes);
     delete wallet;
     if (rc != 0)
-        return Status::WalletOpenFailed;
+        return Status::WalletOperationFailed;
     return Status::Ok;
 #else
     Q_UNUSED(key)
@@ -206,25 +216,24 @@ QString EncryptionManager::generateKey()
 
 bool EncryptionManager::isSqlCipherAvailable()
 {
-    QSqlDatabase db = QSqlDatabase::database();
-    if (!db.isValid()) {
-        const QString connectionName = QStringLiteral("egoboard-probe-cipher");
-        bool ok = false;
-        {
-            QSqlDatabase tmp = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
-            tmp.setDatabaseName(QStringLiteral(":memory:"));
-            tmp.open();
-            QSqlQuery q(tmp);
-            ok = q.exec(QStringLiteral("PRAGMA cipher_version")) && q.next()
-                && !q.value(0).toString().trimmed().isEmpty();
-            tmp.close();
-            tmp = QSqlDatabase(); // release the handle before removing the connection
+    // Probe a private in-memory connection instead of the default (possibly
+    // encrypted/locked) application database: the driver capability must not
+    // depend on the state of the live connection.
+    static std::atomic_int counter{0};
+    const QString connectionName =
+        QStringLiteral("egoboard-cipher-probe-%1").arg(counter.fetch_add(1));
+    bool ok = false;
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+        db.setDatabaseName(QStringLiteral(":memory:"));
+        if (db.open()) {
+            QSqlQuery query(db);
+            ok = query.exec(QStringLiteral("PRAGMA cipher_version")) && query.next()
+                && !query.value(0).toString().trimmed().isEmpty();
         }
+        db.close();
+        db = QSqlDatabase(); // release the handle before removing the connection
         QSqlDatabase::removeDatabase(connectionName);
-        return ok;
     }
-    QSqlQuery q(db);
-    if (q.exec(QStringLiteral("PRAGMA cipher_version")) && q.next())
-        return !q.value(0).toString().trimmed().isEmpty();
-    return false;
+    return ok;
 }

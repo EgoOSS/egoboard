@@ -27,6 +27,9 @@ constexpr int kRegexMaxSubjectChars = 20000;
 // on the next soft-delete and at open. Trash is invisible to history, stats,
 // dedup and caps meanwhile.
 constexpr qint64 kTrashRetentionMs = 3600 * 1000;
+// A single page is bounded so a future caller cannot request an
+// unbounded result set and stall the GUI thread; pagers use smaller pages.
+constexpr int kMaxPageLimit = 500;
 
 bool matchesRegex(const ClipboardRecord &row, const QRegularExpression &regex,
                   FilterSpec::SearchScope scope, bool *subjectTruncated)
@@ -311,6 +314,7 @@ QVector<ClipboardRecord> StorageManager::fetchPage(const FilterSpec &filter, con
         *regexIncomplete = false;
     if (!m_db.isOpen() || limit <= 0)
         return {};
+    limit = qMin(limit, kMaxPageLimit);
     if (filter.regexText.isEmpty())
         return fetchPageSql(filter, cursor, limit, hasMore, false);
     return fetchPageRegex(filter, cursor, limit, hasMore, regexIncomplete);
@@ -324,11 +328,17 @@ QVector<ClipboardRecord> StorageManager::fetchPageRegex(const FilterSpec &filter
         *regexIncomplete = false;
     if (filter.regexText.size() > 200) {
         qWarning("egoboard: regex search rejected because the pattern exceeds 200 characters");
+        // Surface the rejection instead of an empty-looking "no matches"
+        // result: the list model shows its incomplete-results state.
+        if (regexIncomplete)
+            *regexIncomplete = true;
         return {};
     }
     QRegularExpression regex(filter.regexText);
     if (!regex.isValid()) {
         qWarning("egoboard: regex search rejected: %s", qPrintable(regex.errorString()));
+        if (regexIncomplete)
+            *regexIncomplete = true;
         return {};
     }
 
@@ -770,25 +780,39 @@ int StorageManager::clearHistory(bool includePinned)
     if (!m_db.isOpen())
         return 0;
     // Collect the doomed ids first so listeners can react to exactly what was
-    // removed instead of inferring it from the reset.
+    // removed instead of inferring it from the reset. The select and delete
+    // share one transaction so a failure cannot half-clear the history.
     const QString where = includePinned ? QString() : QStringLiteral(" WHERE pinned = 0");
+    if (!beginTransaction()) {
+        qWarning("egoboard: cannot begin transaction: %s", qPrintable(m_db.lastError().text()));
+        return 0;
+    }
     QList<qint64> removedIds;
     {
         QSqlQuery select(m_db);
         if (!select.exec(QStringLiteral("SELECT id FROM entries") + where)) {
             qWarning("egoboard: clearHistory select failed: %s",
                      qPrintable(select.lastError().text()));
+            rollbackTransaction();
             return 0;
         }
         while (select.next())
             removedIds.append(select.value(0).toLongLong());
     }
-    if (removedIds.isEmpty())
+    if (removedIds.isEmpty()) {
+        commitTransaction(); // empty transaction, nothing to report
         return 0;
+    }
 
     QSqlQuery query(m_db);
     if (!query.exec(QStringLiteral("DELETE FROM entries") + where)) {
         qWarning("egoboard: clearHistory failed: %s", qPrintable(query.lastError().text()));
+        rollbackTransaction();
+        return 0;
+    }
+    if (!commitTransaction()) {
+        qWarning("egoboard: clearHistory commit failed: %s", qPrintable(m_db.lastError().text()));
+        rollbackTransaction();
         return 0;
     }
     if (!signalsSuppressed()) {
@@ -1131,11 +1155,22 @@ QList<qint64> StorageManager::softDeleteEntries(const QList<qint64> &ids)
         groups.bindValue(QStringLiteral(":id"), id);
         move.bindValue(QStringLiteral(":now"), now);
         move.bindValue(QStringLiteral(":id"), id);
-        if (!tags.exec() || !groups.exec() || !move.exec() || move.numRowsAffected() == 0)
-            continue; // unknown id (or a move failure): nothing to trash
+        if (!tags.exec() || !groups.exec() || !move.exec()) {
+            // A real failure (not a stale id): roll the whole batch back so a
+            // partial trash cannot be restored by id later.
+            qWarning("egoboard: softDeleteEntries failed: %s", qPrintable(m_db.lastError().text()));
+            rollbackTransaction();
+            return {};
+        }
+        if (move.numRowsAffected() == 0)
+            continue; // stale id: already gone, nothing to trash
         drop.bindValue(QStringLiteral(":id"), id);
-        if (drop.exec() && drop.numRowsAffected() > 0)
-            trashed.append(id);
+        if (!drop.exec() || drop.numRowsAffected() == 0) {
+            qWarning("egoboard: softDeleteEntries delete failed: %s", qPrintable(m_db.lastError().text()));
+            rollbackTransaction();
+            return {};
+        }
+        trashed.append(id);
     }
     if (!commitTransaction()) {
         qWarning("egoboard: softDeleteEntries commit failed: %s",
