@@ -634,8 +634,8 @@ void PreviewPane::updateBlurOverlay()
                              : tr("Blurred — hover or focus to reveal"));
     // Overlay the stack area; hover/focus hides it (eventFilter below).
     m_blurLabel->setParent(m_stack);
-    m_blurLabel->setGeometry(m_stack->rect().adjusted(DesignTokens::SpaceM, DesignTokens::SpaceM,
-                                                     -DesignTokens::SpaceM, -DesignTokens::SpaceM));
+    m_blurLabel->setGeometry(m_stack->rect().adjusted(DesignTokens::SpaceS, DesignTokens::SpaceS,
+                                                     -DesignTokens::SpaceS, -DesignTokens::SpaceS));
     m_blurLabel->setStyleSheet(QStringLiteral("background: palette(window); "
                                               "border: 1px solid palette(mid); border-radius: %1px;")
                                    .arg(DesignTokens::RadiusL));
@@ -779,8 +779,8 @@ void PreviewPane::resizeEvent(QResizeEvent *event)
     if (m_zoom <= 0.0 && m_stack && m_stack->currentWidget() == m_imagePage)
         updateImageView();
     if (m_blurLabel && m_blurLabel->isVisible() && m_stack)
-        m_blurLabel->setGeometry(m_stack->rect().adjusted(DesignTokens::SpaceM, DesignTokens::SpaceM,
-                                                         -DesignTokens::SpaceM, -DesignTokens::SpaceM));
+        m_blurLabel->setGeometry(m_stack->rect().adjusted(DesignTokens::SpaceS, DesignTokens::SpaceS,
+                                                         -DesignTokens::SpaceS, -DesignTokens::SpaceS));
     if (m_skeletonOverlay && m_skeletonOverlay->isVisible() && m_stack)
         m_skeletonOverlay->setGeometry(m_stack->rect());
 }

@@ -269,7 +269,7 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
     layout->setSpacing(DesignTokens::SectionSpacing);
 
     auto *toolbar = new QToolBar(container);
-    toolbar->setIconSize(QSize(DesignTokens::IconM, DesignTokens::IconM));
+    toolbar->setIconSize(QSize(DesignTokens::IconS, DesignTokens::IconS));
     toolbar->setMinimumHeight(DesignTokens::TouchTargetCompact);
     QAction *newAction = toolbar->addAction(QIcon::fromTheme(QStringLiteral("list-add")),
                                             tr("New group"));

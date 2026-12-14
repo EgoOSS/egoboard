@@ -2091,16 +2091,16 @@ void MainWindow::applyResponsiveMode(int width)
                 m_previewDock->hide();
                 m_previewDock->setWidget(nullptr);
                 m_splitter->addWidget(m_preview);
-                m_preview->setMinimumWidth(260);
+                m_preview->setMinimumWidth(DesignTokens::PreviewMinWidth);
                 m_preview->show();
                 m_previewDocked = false;
             } else {
-                m_preview->setMinimumWidth(260);
+                m_preview->setMinimumWidth(DesignTokens::PreviewMinWidth);
             }
             if (modeChanged)
                 restoreSplitterForMode();
             else if (m_splitter->sizes().isEmpty() || m_splitter->sizes().at(0) <= 0)
-                m_splitter->setSizes({420, 260});
+                m_splitter->setSizes({420, DesignTokens::PreviewMinWidth});
         } else {
             if (!m_previewDocked) {
                 m_preview->setMinimumWidth(0);
@@ -2178,7 +2178,7 @@ void MainWindow::restoreSplitterForMode()
     if (!state.isEmpty())
         m_splitter->restoreState(state);
     else if (m_splitter->sizes().isEmpty() || m_splitter->sizes().at(0) <= 0)
-        m_splitter->setSizes({420, 260});
+        m_splitter->setSizes({420, DesignTokens::PreviewMinWidth});
 }
 
 void MainWindow::updateFilterBarMode()
@@ -2192,10 +2192,10 @@ void MainWindow::updateFilterBarMode()
         const int count = activeFilterCount();
         m_filtersButton->setText(count > 0 ? tr("Filters (%1)").arg(count) : tr("Filters"));
     }
-    // The app combo keeps its 140 px floor only while the row is expanded;
+    // The app combo keeps its AppFilterWideMinWidth floor only while the row is expanded;
     // collapsed it may shrink again.
     if (m_appCombo)
-        m_appCombo->setMinimumWidth(expanded ? 140 : 0);
+        m_appCombo->setMinimumWidth(expanded ? DesignTokens::AppFilterWideMinWidth : 0);
 }
 
 void MainWindow::updateToolbarOverflow()

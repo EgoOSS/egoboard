@@ -663,7 +663,7 @@ void TestUiDesign::dialogPolishReachesGroupsSettingsAndPreviewDialogs()
         QVERIFY(showAll->minimumHeight() >= DesignTokens::TouchTargetCompact);
         const auto toolbars = dock.findChildren<QToolBar *>();
         QVERIFY(!toolbars.isEmpty());
-        QCOMPARE(toolbars.first()->iconSize(), QSize(DesignTokens::IconM, DesignTokens::IconM));
+        QCOMPARE(toolbars.first()->iconSize(), QSize(DesignTokens::IconS, DesignTokens::IconS));
         QVERIFY(toolbars.first()->minimumHeight() >= DesignTokens::TouchTargetCompact);
     }
     // Transform chain (preview-adjacent): action buttons and box buttons
@@ -945,6 +945,13 @@ void TestUiDesign::searchFieldMeetsTheTouchFloor()
 void TestUiDesign::helpersBuildWithoutFixedPixels()
 {
     // U4/U13: shared components construct offscreen and stay font-relative.
+    // Sweep pins: values that used to be literals at their call sites now
+    // resolve through DesignTokens, with identical pixel values.
+    QCOMPARE(DesignTokens::PreviewMinWidth, 260);
+    QCOMPARE(DesignTokens::AppFilterWideMinWidth, 140);
+    QCOMPARE(DesignTokens::IconS, 16);
+    QCOMPARE(DesignTokens::SpaceS, 8);
+    QCOMPARE(DesignTokens::RadiusS, 4);
     QWidget parent;
     bool closed = false;
     QWidget *chip = UiHelpers::makeChip(QStringLiteral("type:text"), QStringLiteral("Type filter"),

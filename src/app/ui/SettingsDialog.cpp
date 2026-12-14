@@ -2185,7 +2185,7 @@ QWidget *SettingsDialog::buildHotkeysPage()
     paletteKey->setStyleSheet(QStringLiteral("font-family: monospace; background: palette(midlight); padding: %1px %2px; border-radius: %3px;")
                                    .arg(DesignTokens::SpaceXs)
                                    .arg(DesignTokens::SpaceS)
-                                   .arg(DesignTokens::RadiusM));
+                                   .arg(DesignTokens::RadiusS));
     hotkeyForm->addRow(tr("Command palette (in-app):"), paletteKey);
 
     auto *resetKeys = new QPushButton(tr("Reset to defaults (Meta+V quick paste / Meta+Shift+V window / Meta+Shift+D / Meta+Shift+P pause)"), hotkeyBox);

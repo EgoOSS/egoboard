@@ -27,8 +27,8 @@ inline constexpr int SpacePage = 20;
 inline constexpr int SpaceSection = 24;
 
 // Shell spacing: one outer margin and one gap between the window sections.
-inline constexpr int WindowMargin = SpaceS;
-inline constexpr int SectionSpacing = SpaceS;
+inline constexpr int WindowMargin = SpaceM;
+inline constexpr int SectionSpacing = SpaceM;
 
 // Corner radii.
 inline constexpr int RadiusS = 4;
