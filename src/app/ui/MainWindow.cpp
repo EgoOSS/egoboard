@@ -109,7 +109,7 @@ protected:
 private:
     QPixmap dragBadge(int count) const
     {
-        const int size = DesignTokens::IconL + 2 * DesignTokens::SpaceS;
+        const int size = DesignTokens::IconRow + 2 * DesignTokens::SpaceS;
         const qreal ratio = devicePixelRatioF();
         QPixmap pixmap(QSize(size, size) * ratio);
         pixmap.setDevicePixelRatio(ratio);
@@ -270,8 +270,8 @@ void MainWindow::buildUi()
     comboPolicy(m_dateCombo);
     filterRow->addWidget(m_dateCombo);
     m_appCombo = new QComboBox(m_filterRow);
-    // 140 px only in Wide; Medium/Narrow let it shrink (updateFilterBarMode).
-    m_appCombo->setMinimumWidth(140);
+    // AppFilterWideMinWidth only in Wide; Medium/Narrow let it shrink (updateFilterBarMode).
+    m_appCombo->setMinimumWidth(DesignTokens::AppFilterWideMinWidth);
     m_appCombo->setAccessibleName(tr("Source application filter"));
     m_appCombo->addItem(tr("All sources"), QString());
     refreshAppFilter();
@@ -377,7 +377,7 @@ void MainWindow::buildUi()
     skelLayout->setSpacing(DesignTokens::SpaceXs);
     for (int i = 0; i < 6; ++i) {
         auto *row = UiHelpers::makeSkeleton(m_listSkeleton);
-        row->setFixedHeight(DesignTokens::IconL + DesignTokens::SpaceXs);
+        row->setFixedHeight(DesignTokens::IconRow + DesignTokens::SpaceXs);
         skelLayout->addWidget(row);
     }
     skelLayout->addStretch(1);

@@ -21,6 +21,7 @@
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QListView>
 #include <QListWidget>
@@ -155,6 +156,33 @@ QLabel *UiHelpers::makeStatusPanel(const QString &text, QWidget *parent)
     return label;
 }
 
+QString UiHelpers::cardStyle()
+{
+    return cardStyle(DesignTokens::RadiusL);
+}
+
+QString UiHelpers::cardStyle(int radiusPx)
+{
+    return QStringLiteral("QFrame { background: palette(window); "
+                          "border: 1px solid palette(mid); border-radius: %1px; }")
+        .arg(radiusPx);
+}
+
+void UiHelpers::applyPageMargins(QLayout *layout)
+{
+    if (!layout)
+        return;
+    layout->setContentsMargins(DesignTokens::SpacePage, DesignTokens::SpacePage,
+                               DesignTokens::SpacePage, DesignTokens::SpacePage);
+}
+
+void UiHelpers::setPageSpacing(QLayout *layout)
+{
+    if (!layout)
+        return;
+    layout->setSpacing(DesignTokens::SpaceM);
+}
+
 QString UiHelpers::humanSize(qint64 bytes)
 {
     if (bytes <= 0)
@@ -259,7 +287,7 @@ void UiHelpers::styleSearchField(QLineEdit *field)
     const QFontMetrics metrics(field->font());
     field->setMinimumHeight(
         qMax(DesignTokens::TouchTargetCompact,
-             qMax(DesignTokens::IconL + 2 * DesignTokens::SpaceXs,
+             qMax(DesignTokens::IconRow + 2 * DesignTokens::SpaceXs,
                   metrics.height() + 2 * DesignTokens::SpaceXs)));
     field->setTextMargins(DesignTokens::SpaceM, 0, DesignTokens::SpaceM, 0);
     // One rounded field surface shared by the main window search, the
@@ -277,9 +305,7 @@ void UiHelpers::styleSearchField(QLineEdit *field)
 QFrame *UiHelpers::makeCard(QWidget *parent)
 {
     auto *card = new QFrame(parent);
-    card->setStyleSheet(QStringLiteral("QFrame { background: palette(window); "
-                                       "border: 1px solid palette(mid); border-radius: %1px; }")
-                            .arg(DesignTokens::RadiusXl));
+    card->setStyleSheet(cardStyle());
     card->setGraphicsEffect(cardShadow(card, false));
     return card;
 }
@@ -287,9 +313,7 @@ QFrame *UiHelpers::makeCard(QWidget *parent)
 QFrame *UiHelpers::makePopupPanel(QWidget *parent)
 {
     auto *card = new QFrame(parent);
-    card->setStyleSheet(QStringLiteral("QFrame { background: palette(window); "
-                                       "border: 1px solid palette(mid); border-radius: %1px; }")
-                            .arg(DesignTokens::RadiusXl));
+    card->setStyleSheet(cardStyle());
     card->setGraphicsEffect(cardShadow(card, true));
     return card;
 }
@@ -402,11 +426,11 @@ QWidget *UiHelpers::makeChip(const QString &label, const QString &accessibleName
     });
     layout->addWidget(close);
 
-    // Pill outline, palette-relative so every scheme keeps the border visible.
+    // Half-height radius keeps the compact chip pill-shaped on every scheme.
     chip->setStyleSheet(QStringLiteral("QWidget { background: palette(button); "
                                        "border: 1px solid palette(mid); border-radius: %1px; }"
                                        "QWidget:focus { border: 2px solid palette(highlight); }")
-                            .arg(DesignTokens::RadiusL));
+                            .arg(DesignTokens::TouchTargetCompact / 2));
     chip->setMinimumHeight(DesignTokens::TouchTargetCompact);
     return chip;
 }
@@ -418,9 +442,9 @@ QWidget *UiHelpers::makeEmptyState(const QString &iconName, const QString &title
 {
     auto *box = new QWidget(parent);
     auto *layout = new QVBoxLayout(box);
-    layout->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceL, DesignTokens::SpaceL,
-                               DesignTokens::SpaceL);
-    layout->setSpacing(DesignTokens::SpaceS);
+    layout->setContentsMargins(DesignTokens::SpaceSection, DesignTokens::SpaceSection,
+                               DesignTokens::SpaceSection, DesignTokens::SpaceSection);
+    layout->setSpacing(DesignTokens::SpaceM);
     layout->setAlignment(Qt::AlignCenter);
 
     if (!iconName.isEmpty()) {
@@ -435,6 +459,7 @@ QWidget *UiHelpers::makeEmptyState(const QString &iconName, const QString &title
     auto *titleLabel = new QLabel(title, box);
     QFont titleFont = titleLabel->font();
     titleFont.setWeight(QFont::DemiBold);
+    titleFont.setPointSizeF(titleFont.pointSizeF() + 2.0);
     titleLabel->setFont(titleFont);
     titleLabel->setAlignment(Qt::AlignCenter);
     titleLabel->setTextFormat(Qt::PlainText);
@@ -443,6 +468,7 @@ QWidget *UiHelpers::makeEmptyState(const QString &iconName, const QString &title
     if (!subtitle.isEmpty()) {
         QLabel *hint = makeHint(subtitle, box, /*richText=*/false);
         hint->setAlignment(Qt::AlignCenter);
+        hint->setMaximumWidth(DesignTokens::EmptyStateMaxTextWidth);
         layout->addWidget(hint);
     }
     if (!actionText.isEmpty()) {
@@ -492,7 +518,7 @@ QWidget *UiHelpers::makeToast(const QString &message, QWidget *parent,
 
     toast->setStyleSheet(QStringLiteral("QWidget { background: palette(window); "
                                         "border: 1px solid palette(mid); border-radius: %1px; }")
-                             .arg(DesignTokens::RadiusXl));
+                             .arg(DesignTokens::RadiusL));
     toast->setGraphicsEffect(cardShadow(toast, true));
     toast->setMaximumWidth(DesignTokens::ToastMaxWidth);
 

@@ -94,12 +94,10 @@ using UiHelpers::makeStatusPanel;
 // stack), so no page needs a horizontal scrollbar at any supported width.
 QWidget *makeScrollable(QWidget *page)
 {
-    // Same shell spacing as the main window: one outer margin and one gap
-    // between the page sections, so every page starts at the same inset.
-    if (auto *pageLayout = qobject_cast<QVBoxLayout *>(page->layout())) {
-        pageLayout->setContentsMargins(DesignTokens::WindowMargin, DesignTokens::WindowMargin,
-                                       DesignTokens::WindowMargin, DesignTokens::WindowMargin);
-        pageLayout->setSpacing(DesignTokens::SectionSpacing);
+    // Shared page chrome: the same margin and section rhythm on every page.
+    if (auto *pageLayout = page->layout()) {
+        UiHelpers::applyPageMargins(pageLayout);
+        UiHelpers::setPageSpacing(pageLayout);
     }
     // One tappable height for the controls in the rows (combos, spins, edits,
     // buttons), including the per-page reset buttons. Checkboxes and radios
@@ -214,7 +212,8 @@ SettingsDialog::SettingsDialog(ApplicationContext &context, QWidget *parent)
     setMinimumSize(560, 420); // narrow windows compress instead of clipping (R1)
 
     auto *layout = new QVBoxLayout(this);
-    UiHelpers::styleDialog(this);
+    UiHelpers::applyPageMargins(layout);
+    UiHelpers::setPageSpacing(layout);
 
     // U14 search box: filters the sidebar pages below; matching knobs on the
     // visible page are bolded. Same search-field look as the main window.

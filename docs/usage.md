@@ -36,6 +36,7 @@ Type plain words (every word must match; prefix matching with diacritics folded)
 - **Appearance page** (Settings ▸ Appearance): color theme, icon theme, text size and colors, list density, timestamps and row extras are one page. Its *Reset this page to defaults* touches only these options; General keeps your appearance choices.
 - **Responsive settings**: every settings page fits the window without a horizontal scroll bar. Narrow windows stack the sidebar above the page, form rows put the field under the label, and long option labels wrap to the next line.
 - **Main window layout**: search, filters, timeline, history list and preview share one outer margin and spacing, so the sections read as one page at any width. The selected history row carries a left accent bar and its type icon sits in a quiet tile; filter chips take one keyboard stop each; `Enter` or `Space` on a focused chip removes that one filter; the bulk-action bar and preview header read as separate cards/bars. The command palette and quick-paste popup use the same tiled type icons and selected-row accent as the history list, and the shortcut cheatsheet shares the dialog spacing and table colours. All colours follow the Plasma colour scheme and the text-size/contrast settings, and `Reduce motion` still stops the fade/slide effects.
+- **Shared spacing**: settings pages use consistent margins and section gaps; cards and popups share a framed surface, empty states use a larger title and readable text width, and pinned/sensitive badges no longer touch.
 
 ## Backups, import/export, profiles
 

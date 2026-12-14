@@ -35,10 +35,10 @@ QString tr(const char *text)
 constexpr char kReflowSource[] = "egoboardReflowSource";
 constexpr char kReflowApplied[] = "egoboardReflowApplied";
 
-// Room around a page's content that is not available to its text: page
-// margins and the group-box frame. Kept conservative so a wrapped row never
-// still overflows.
-constexpr int kPageContentInset = 4 * DesignTokens::SpaceL + 2 * DesignTokens::SpaceM;
+// Room around a page's content that is not available to its text: SpacePage
+// margins each side (applyPageMargins) plus the group-box frame. Kept
+// conservative so a wrapped row never still overflows.
+constexpr int kPageContentInset = 2 * DesignTokens::SpacePage + 2 * DesignTokens::SpaceM;
 
 int buttonTextInset(QAbstractButton *button)
 {

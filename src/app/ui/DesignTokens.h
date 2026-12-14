@@ -17,30 +17,36 @@
 // the widgets' call sites, only their home changes.
 namespace DesignTokens {
 
-// Spacing scale.
+// Spacing scale. The step is a 4 px grid with roomier section/page spacing.
 inline constexpr int SpaceXs = 4;
-inline constexpr int SpaceS = 6;
-inline constexpr int SpaceM = 8;
-inline constexpr int SpaceL = 12;
+inline constexpr int SpaceS = 8;
+inline constexpr int SpaceM = 12;
+inline constexpr int SpaceL = 16;
 inline constexpr int SpaceXl = 16;
+inline constexpr int SpacePage = 20;
+inline constexpr int SpaceSection = 24;
 
-// Shell spacing: one outer margin and one gap between the window sections
-// (search, chips, timeline, list, bulk bar), so the top-to-bottom rhythm is
-// the same at every width instead of each layout picking its own inset.
-inline constexpr int WindowMargin = SpaceM;
-inline constexpr int SectionSpacing = SpaceM;
+// Shell spacing: one outer margin and one gap between the window sections.
+inline constexpr int WindowMargin = SpaceS;
+inline constexpr int SectionSpacing = SpaceS;
 
 // Corner radii.
-inline constexpr int RadiusS = 3;
-inline constexpr int RadiusM = 4;
-inline constexpr int RadiusL = 6;
-inline constexpr int RadiusXl = 8;
+inline constexpr int RadiusS = 4;
+inline constexpr int RadiusM = 6;
+inline constexpr int RadiusL = 10;
+inline constexpr int RadiusXl = 12;
 
 // Icon sizes.
 inline constexpr int IconS = 16;
-inline constexpr int IconM = 18;
-inline constexpr int IconL = 22;
+inline constexpr int IconM = 20;
+inline constexpr int IconL = 28;
 inline constexpr int IconXl = 32;
+inline constexpr int IconRow = 20;
+
+// Minimum widths and text measure that were previously literals at call sites.
+inline constexpr int PreviewMinWidth = 260;
+inline constexpr int AppFilterWideMinWidth = 140;
+inline constexpr int EmptyStateMaxTextWidth = 420;
 
 // History-row accents: the tile behind the type icon and the bar on the
 // selected row. The tile is larger than the icon so the glyph sits in a
@@ -177,15 +183,16 @@ inline int groupDrawerWidth(int parentWidth)
 struct RowMetrics {
     int padding = RowPaddingComfortable; // vertical breathing room (density)
     int margin = SpaceM; // horizontal inset of the row content
-    int iconSize = IconL; // content-type icon
-    int tileSize = IconTileSize; // tile behind the icon
+    int iconSize = IconRow; // content-type glyph inside the fixed icon tile
+    int tileSize = IconTileSize; // tile remains wider than its glyph
     int badgeSize = IconS; // pin / sensitive badge
+    int badgeSpacing = SpaceXs; // separation between adjacent right-hand badges
     int dotDiameter = 8; // group color dot
     int dotSpacing = SpaceXs; // gap between two dots
 
-    // Group dots are spaced, never overlapped: the dot plus the gap is the
-    // step from one dot to the next (recorded decision, kept in one place).
+    // Group dots and badges are spaced, never overlapped.
     int dotAdvance() const { return dotDiameter + dotSpacing; }
+    int badgeAdvance() const { return badgeSize + badgeSpacing; }
 
     // Left edge of the text block for a row starting at rowLeft.
     int contentLeft(int rowLeft) const { return rowLeft + margin + tileSize + margin; }

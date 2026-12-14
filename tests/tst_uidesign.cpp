@@ -490,9 +490,9 @@ void TestUiDesign::rowHeightStaysOnTheDelegateFormula()
 
     // Row metrics the delegate paints with (badge strip, group dots).
     const DesignTokens::RowMetrics row = DesignTokens::rowMetrics(DesignTokens::RowPaddingComfortable);
-    QCOMPARE(row.iconSize, 22);
+    QCOMPARE(row.iconSize, 20);
     QCOMPARE(row.badgeSize, 16);
-    QCOMPARE(row.margin, 8);
+    QCOMPARE(row.margin, 12);
     // Dots are spaced, not overlapped: the step is larger than the dot.
     QVERIFY(row.dotAdvance() > row.dotDiameter);
     // The text block starts after the icon tile.

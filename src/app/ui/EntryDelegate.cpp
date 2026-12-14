@@ -74,13 +74,13 @@ QVector<Badge> badgesFor(const QRect &row, const DesignTokens::RowMetrics &metri
     int rightEdge = row.left() + row.width() - metrics.margin;
     const int badgeTop = row.top() + (row.height() - metrics.badgeSize) / 2;
     if (pinned) {
-        rightEdge -= metrics.badgeSize;
+        rightEdge -= metrics.badgeAdvance();
         badges.append({QRect(rightEdge, badgeTop, metrics.badgeSize, metrics.badgeSize),
                        includeTooltips ? EntryDelegate::tr("Pinned") : QString(),
                        QIcon::fromTheme(QStringLiteral("bookmarks")), {}});
     }
     if (sensitive) {
-        rightEdge -= metrics.badgeSize;
+        rightEdge -= metrics.badgeAdvance();
         badges.append({QRect(rightEdge, badgeTop, metrics.badgeSize, metrics.badgeSize),
                        includeTooltips ? EntryDelegate::tr("Flagged as sensitive") : QString(),
                        QIcon::fromTheme(QStringLiteral("security-low")), {}});

@@ -8,6 +8,7 @@
 
 class QFrame;
 class QGraphicsDropShadowEffect;
+class QLayout;
 class QLineEdit;
 class QLabel;
 class QListView;
@@ -56,6 +57,15 @@ QColor mutedColor(); // the subdued role, for borders and secondary lines
 QFrame *makeCard(QWidget *parent);
 QFrame *makePopupPanel(QWidget *parent);
 QGraphicsDropShadowEffect *cardShadow(QObject *parent, bool elevated);
+
+// Shared framed-surface stylesheet for QFrame cards and popup panels, using
+// palette roles and the current RadiusL token.
+QString cardStyle();
+QString cardStyle(int radiusPx);
+
+// Uniform page chrome: SpacePage margins and SpaceM between sections.
+void applyPageMargins(::QLayout *layout);
+void setPageSpacing(::QLayout *layout);
 
 // One sidebar/item list style (settings sidebar, quick-paste rows, palette
 // rows): transparent rows, rounded selection, same padding as the tokens.

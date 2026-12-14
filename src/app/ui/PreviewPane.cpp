@@ -142,7 +142,7 @@ PreviewPane::PreviewPane(QWidget *parent)
     skelLayout->setSpacing(DesignTokens::SpaceS);
     for (int i = 0; i < 4; ++i) {
         auto *row = UiHelpers::makeSkeleton(m_skeletonOverlay);
-        row->setFixedHeight(DesignTokens::IconL);
+        row->setFixedHeight(DesignTokens::IconRow);
         skelLayout->addWidget(row);
     }
     skelLayout->addStretch(1);
@@ -152,7 +152,7 @@ PreviewPane::PreviewPane(QWidget *parent)
     m_skeletonTimer->setSingleShot(true);
     m_skeletonTimer->setInterval(80);
 
-    setMinimumWidth(260);
+    setMinimumWidth(DesignTokens::PreviewMinWidth);
 }
 
 void PreviewPane::buildHeaderBar()
