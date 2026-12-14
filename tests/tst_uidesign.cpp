@@ -23,6 +23,10 @@
 #include "TextAppearance.h"
 #include "TimelineStrip.h"
 #include "UiHelpers.h"
+#include "AppearancePreview.h"
+#include "DashboardDialog.h"
+#include "SnippetDialog.h"
+#include "SnippetManager.h"
 #include "TransformChainDialog.h"
 
 #include <KColorScheme>
@@ -49,6 +53,7 @@
 #include <QPointer>
 #include <QPropertyAnimation>
 #include <QPushButton>
+#include <KKeySequenceWidget>
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -136,6 +141,8 @@ private slots:
     void rowTileAndAccentFollowTheTokens();
     void dialogHelpersApplySharedSpacingAndHeights();
     void dialogPolishReachesGroupsSettingsAndPreviewDialogs();
+    void polishedDialogsConstructAndPaintOffscreen();
+    void appearancePreviewPaintsLiveTileAccentAndRows();
     void timelineHeightFollowsTheFont();
     void popupElevationAndShadowAreShared();
     void searchFieldMeetsTheTouchFloor();
@@ -718,6 +725,154 @@ void TestUiDesign::dialogPolishReachesGroupsSettingsAndPreviewDialogs()
             DesignTokens::rowMetrics(DesignTokens::RowPaddingComfortable);
         QCOMPARE(metrics.contentLeft(0), metrics.margin + metrics.tileSize + metrics.margin);
     }
+}
+
+namespace {
+// True when the widget paints at least one non-transparent pixel (offscreen
+// grab runs the real paintEvent, so a blank or null grab fails this).
+bool paintsSomething(QWidget *widget)
+{
+    const QPixmap shot = widget->grab();
+    if (shot.isNull() || shot.width() == 0 || shot.height() == 0)
+        return false;
+    const QImage image = shot.toImage();
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            if (qAlpha(image.pixel(x, y)) != 0)
+                return true;
+        }
+    }
+    return false;
+}
+bool hasClosePixel(const QImage &image, const QColor &expected, int tol = 24)
+{
+    const int er = expected.red(), eg = expected.green(), eb = expected.blue();
+    const int ea = expected.alpha();
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            const QColor c = image.pixelColor(x, y);
+            if (qAbs(c.red() - er) <= tol && qAbs(c.green() - eg) <= tol
+                && qAbs(c.blue() - eb) <= tol && qAbs(c.alpha() - ea) <= tol)
+                return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
+void TestUiDesign::polishedDialogsConstructAndPaintOffscreen()
+{
+    // The dialogs the app build used to be the only evidence for now
+    // construct, show and paint in a test binary: shell tokens, 32 px
+    // controls, and a real grab (paintEvent), not just compilation.
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        StorageManager storage(dir.filePath(QStringLiteral("polished-dash.db")));
+        DashboardDialog dialog(&storage);
+        dialog.resize(560, 620);
+        dialog.show();
+        QTest::qWait(20);
+        QVERIFY(dialog.layout());
+        QCOMPARE(dialog.layout()->contentsMargins().left(), DesignTokens::WindowMargin);
+        auto *box = qobject_cast<QBoxLayout *>(dialog.layout());
+        QVERIFY(box);
+        QCOMPARE(box->spacing(), DesignTokens::SectionSpacing);
+        for (QPushButton *button : dialog.findChildren<QPushButton *>())
+            QVERIFY2(button->minimumHeight() >= DesignTokens::TouchTargetCompact,
+                     qPrintable(button->text()));
+        QVERIFY(paintsSomething(&dialog));
+        dialog.close();
+    }
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        StorageManager storage(dir.filePath(QStringLiteral("polished-snip.db")));
+        SnippetManager manager(storage.database());
+        SnippetDialog dialog(&manager, QStringLiteral("clip"));
+        dialog.resize(780, 480);
+        dialog.show();
+        QTest::qWait(20);
+        QVERIFY(dialog.layout());
+        QCOMPARE(dialog.layout()->contentsMargins().left(), DesignTokens::WindowMargin);
+        auto *box = qobject_cast<QBoxLayout *>(dialog.layout());
+        QVERIFY(box);
+        QCOMPARE(box->spacing(), DesignTokens::SectionSpacing);
+        for (QPushButton *button : dialog.findChildren<QPushButton *>()) {
+            // The capture button inside the shortcut field is part of that
+            // field, whose own height the snippet-suite check covers.
+            if (button->parentWidget()
+                && qobject_cast<KKeySequenceWidget *>(button->parentWidget()))
+                continue;
+            QVERIFY2(button->minimumHeight() >= DesignTokens::TouchTargetCompact,
+                     qPrintable(button->text()));
+        }
+        for (QLineEdit *edit : dialog.findChildren<QLineEdit *>())
+            QVERIFY(edit->minimumHeight() >= DesignTokens::TouchTargetCompact);
+        QVERIFY(paintsSomething(&dialog));
+        dialog.close();
+    }
+    {
+        AppearancePreview preview;
+        preview.resize(420, preview.sizeHint().height());
+        preview.show();
+        QTest::qWait(20);
+        QVERIFY(preview.sizeHint().height() > 0);
+        QVERIFY(paintsSomething(&preview));
+        preview.close();
+    }
+}
+
+void TestUiDesign::appearancePreviewPaintsLiveTileAccentAndRows()
+{
+    // The preview must imitate the live list, not just compile: it paints
+    // the selected-row highlight, the contrast-checked accent bar colour
+    // and the unselected icon-tile fill derived from the same palette, and
+    // its height follows the delegate row metrics (two rows + hint rows).
+    AppearancePreview preview;
+    preview.resize(420, preview.sizeHint().height());
+    preview.show();
+    QTest::qWait(20);
+    const QPalette pal = preview.palette();
+    const QImage image = preview.grab().toImage();
+    QVERIFY(!image.isNull());
+    QVERIFY2(hasClosePixel(image, pal.color(QPalette::Highlight)),
+             "selected preview row highlight not painted");
+    QVERIFY2(hasClosePixel(image, DesignTokens::rowAccent(pal)),
+             "selected-row accent colour not painted");
+    // The tile fill is translucent, so it paints as a blend over Base:
+    // check pixels in the first tile's centre region differ from plain Base.
+    {
+        const DesignTokens::RowMetrics m =
+            DesignTokens::rowMetrics(DesignTokens::RowPaddingComfortable);
+        const int rowHeight2 = m.sizeHint(QFontMetrics(preview.font()), 0).height();
+        const int cx = 1 + m.margin + m.tileSize / 2;
+        const int cy = DesignTokens::SpaceM + rowHeight2 / 2;
+        const QColor base = pal.color(QPalette::Base);
+        bool blended = false;
+        for (int dy = -2; dy <= 6 && !blended; ++dy) {
+            for (int dx = -2; dx <= 2; ++dx) {
+                const QColor c = image.pixelColor(cx + dx, cy + dy);
+                if (qAbs(c.red() - base.red()) > 6 || qAbs(c.green() - base.green()) > 6
+                    || qAbs(c.blue() - base.blue()) > 6)
+                    blended = true;
+            }
+        }
+        QVERIFY2(blended, "unselected icon tile not painted over Base");
+    }
+
+    const DesignTokens::RowMetrics metrics =
+        DesignTokens::rowMetrics(DesignTokens::RowPaddingComfortable);
+    QCOMPARE(metrics.contentLeft(0), metrics.margin + metrics.tileSize + metrics.margin);
+    const int rowHeight = metrics.sizeHint(QFontMetrics(preview.font()), 0).height();
+    const int hintHeight = QFontMetrics(QFont(preview.font())).height();
+    QVERIFY(preview.sizeHint().height() >= DesignTokens::SpaceM * 2 + rowHeight * 2);
+    QVERIFY(hintHeight > 0);
+    // Sample rows stay readable by derivation, on the live palette too.
+    QVERIFY(TextAppearance::contrastRatio(DesignTokens::rowAccent(pal),
+                                          pal.color(QPalette::Highlight))
+            >= TextAppearance::kTextContrastRatio);
+    preview.close();
 }
 
 void TestUiDesign::densityFloorsKeepTouchTargets()

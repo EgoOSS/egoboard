@@ -73,7 +73,14 @@ if(EGOBOARD_HAVE_ZIP_BACKUPS)
     target_link_libraries(tst_backupservice PRIVATE PkgConfig::LIBZIP)
 endif()
 egoboard_add_test(tst_transforms)
-egoboard_add_test(tst_snippets)
+# Snippet storage logic stays in egoboard_core; the dialog checks below drive
+# the real SnippetDialog (polished shell heights + preview/create flow),
+# so this target is a widget test. QTEST_MAIN in the .cpp runs offscreen.
+add_executable(tst_snippets tst_snippets.cpp ../src/app/ui/SnippetDialog.cpp ../src/app/HotkeyManager.cpp)
+target_include_directories(tst_snippets PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_link_libraries(tst_snippets PRIVATE egoboard::core egoboard_support Qt6::Gui Qt6::Widgets Qt6::Test KF6::ConfigCore KF6::ConfigWidgets KF6::GlobalAccel KF6::XmlGui)
+target_compile_options(tst_snippets PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME tst_snippets COMMAND tst_snippets)
 egoboard_add_test(tst_encryption)
 target_sources(tst_encryption PRIVATE ../src/app/EncryptionManager.cpp)
 target_include_directories(tst_encryption PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src)
@@ -193,9 +200,14 @@ add_test(NAME tst_paletteui COMMAND tst_paletteui)
 # timeline geometry must not drift. Headless, offscreen, same pattern as tst_paletteui.
 # The UI sources under test live in egoboard_support (compiled once), so this
 # target only adds its own test translation unit.
-add_executable(tst_uidesign tst_uidesign.cpp)
+add_executable(tst_uidesign tst_uidesign.cpp
+    ../src/app/ui/AppearancePreview.cpp
+    ../src/app/ui/DashboardDialog.cpp
+    ../src/app/ui/DashboardStats.cpp
+    ../src/app/ui/SnippetDialog.cpp
+    ../src/app/HotkeyManager.cpp)
 target_include_directories(tst_uidesign PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)
-target_link_libraries(tst_uidesign PRIVATE egoboard::core egoboard_support Qt6::Widgets Qt6::Sql Qt6::Concurrent Qt6::Test KF6::ConfigCore KF6::ConfigWidgets)
+target_link_libraries(tst_uidesign PRIVATE egoboard::core egoboard_support Qt6::Widgets Qt6::Sql Qt6::Concurrent Qt6::Test KF6::ConfigCore KF6::ConfigWidgets KF6::GlobalAccel KF6::XmlGui)
 target_compile_options(tst_uidesign PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_uidesign COMMAND tst_uidesign)
 

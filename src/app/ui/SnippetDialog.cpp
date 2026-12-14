@@ -284,7 +284,12 @@ void SnippetDialog::onCreate()
 
 void SnippetDialog::onUpdate()
 {
-    if (m_currentId == 0) {
+    // reload() clears the list, which fires currentRowChanged -> 
+    // onSelectionChanged() and zeroes m_currentId. Remember the row (and its
+    // form values) so the save can re-select it below; without this the form
+    // is cleared by that first selection change.
+    const qint64 savedId = m_currentId;
+    if (savedId == 0) {
         onCreate();
         return;
     }
@@ -294,18 +299,22 @@ void SnippetDialog::onUpdate()
         QMessageBox::warning(this, tr("Snippet"), tr("Name and template are required."));
         return;
     }
-    if (!m_manager->updateSnippet(m_currentId, name, tmpl, shortcutText())) {
+    if (!m_manager->updateSnippet(savedId, name, tmpl, shortcutText())) {
         QMessageBox::warning(this, tr("Snippet"), tr("Update failed."));
         return;
     }
     reload();
+    // Re-select the saved row and reload its form from storage. Blocking the
+    // row change keeps onSelectionChanged() out; without this the form is
+    // cleared by reload() and Copy Expanded reports an empty preview.
     for (int i = 0; i < m_list->count(); ++i) {
-        if (m_list->item(i)->data(Qt::UserRole).toLongLong() == m_currentId) {
+        if (m_list->item(i)->data(Qt::UserRole).toLongLong() == savedId) {
             QSignalBlocker b(m_list);
             m_list->setCurrentRow(i);
             break;
         }
     }
+    onSelectionChanged();
 }
 
 void SnippetDialog::onDelete()
