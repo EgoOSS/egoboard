@@ -1,5 +1,8 @@
 #include "ShortcutCheatsheet.h"
 
+#include "DesignTokens.h"
+#include "UiHelpers.h"
+
 #include <QDialogButtonBox>
 #include <QFontDatabase>
 #include <QHeaderView>
@@ -103,6 +106,7 @@ ShortcutCheatsheet::ShortcutCheatsheet(const QList<Section> &sections, QWidget *
     setWindowTitle(tr("Keyboard shortcuts"));
     setAccessibleName(tr("Keyboard shortcuts"));
     auto *layout = new QVBoxLayout(this);
+    UiHelpers::styleDialog(this);
 
     int totalRows = 0;
     for (const Section &section : sections)
@@ -120,6 +124,7 @@ ShortcutCheatsheet::ShortcutCheatsheet(const QList<Section> &sections, QWidget *
     m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     m_table->verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    UiHelpers::styleReferenceTable(m_table);
 
     const QFont keysFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     int row = 0;
@@ -155,6 +160,7 @@ ShortcutCheatsheet::ShortcutCheatsheet(const QList<Section> &sections, QWidget *
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    UiHelpers::styleDialogButtons(buttons);
     layout->addWidget(buttons);
     resize(520, 480);
 }

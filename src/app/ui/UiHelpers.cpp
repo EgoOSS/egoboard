@@ -30,6 +30,7 @@
 #include <QRegularExpression>
 #include <QScroller>
 #include <QStyle>
+#include <QTableWidget>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -512,6 +513,24 @@ void UiHelpers::styleFocusRing(QWidget *widget)
         QStringLiteral("QWidget#%1:focus { border: %2px solid palette(highlight); }")
             .arg(widget->objectName())
             .arg(DesignTokens::FocusRingWidth));
+}
+
+void UiHelpers::styleReferenceTable(QTableWidget *table)
+{
+    if (!table)
+        return;
+    // Palette surfaces only: alternate Base/Window read as one sheet, and the
+    // Highlight selection keeps rows readable without a custom stylesheet that
+    // would fight the scheme. Padding and radius come from the tokens.
+    table->setStyleSheet(
+        QStringLiteral("QTableWidget { border: none; background: palette(base); "
+                       "gridline-color: transparent; }"
+                       "QTableWidget::item { padding: %1px %2px; }"
+                       "QTableWidget::item:selected { background: palette(highlight); "
+                       "color: palette(highlighted-text); }")
+            .arg(DesignTokens::SpaceXs)
+            .arg(DesignTokens::SpaceM));
+    table->setAlternatingRowColors(true);
 }
 
 bool UiHelpers::shouldBlurPreview(bool valid, bool privacyBlur, bool sensitive,

@@ -60,6 +60,7 @@
 #include <QScroller>
 #include <QSignalSpy>
 #include <QStackedWidget>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTreeView>
@@ -143,6 +144,7 @@ private slots:
     void dialogPolishReachesGroupsSettingsAndPreviewDialogs();
     void polishedDialogsConstructAndPaintOffscreen();
     void appearancePreviewPaintsLiveTileAccentAndRows();
+    void referenceTableAndDashboardHeightsFollowTokens();
     void timelineHeightFollowsTheFont();
     void popupElevationAndShadowAreShared();
     void searchFieldMeetsTheTouchFloor();
@@ -2391,6 +2393,20 @@ void TestUiDesign::aboutInfoCarriesVersionCommitLicenseAndLocalNote()
     QVERIFY(info.paragraphs.at(0).contains(QStringLiteral("clipboard"), Qt::CaseInsensitive));
     QVERIFY(info.paragraphs.at(1).contains(QStringLiteral("MIT")));
     QVERIFY(info.paragraphs.at(2).contains(QStringLiteral("telemetry")));
+}
+
+void TestUiDesign::referenceTableAndDashboardHeightsFollowTokens()
+{
+    QTableWidget table(2, 2);
+    UiHelpers::styleReferenceTable(&table);
+    QVERIFY(table.alternatingRowColors());
+    const QString sheet = table.styleSheet();
+    QVERIFY(sheet.contains(QStringLiteral("palette(base)")));
+    QVERIFY(sheet.contains(QStringLiteral("palette(highlight)")));
+    QVERIFY(DesignTokens::DashboardActivityMinHeight > DesignTokens::TouchTargetCompact);
+    QVERIFY(DesignTokens::DashboardChartMinHeight > DesignTokens::TouchTargetCompact);
+    QCOMPARE(DesignTokens::DashboardActivityMinHeight, 120);
+    QCOMPARE(DesignTokens::DashboardChartMinHeight, 110);
 }
 
 QTEST_MAIN(TestUiDesign)

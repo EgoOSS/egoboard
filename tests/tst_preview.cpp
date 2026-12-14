@@ -8,6 +8,7 @@
 #include <QtTest>
 
 #include "ClipboardRecord.h"
+#include "DesignTokens.h"
 #include "PreviewPane.h"
 #include "SettingsManager.h"
 
@@ -19,6 +20,9 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QPlainTextEdit>
+#include <QPushButton>
+#include <QSlider>
+#include <QToolButton>
 #include <QStackedWidget>
 #include <QTextBlock>
 #include <QTextBrowser>
@@ -77,6 +81,7 @@ private slots:
     void filesAndMissingPayloadStayTextual();
     void toggleAppliesLiveWithoutChangingStoredData();
     void sensitiveBlurStaysIndependent();
+    void previewButtonsReachTouchFloor();
 
 private:
     QTemporaryDir m_tempDir;
@@ -268,6 +273,23 @@ void TestPreview::sensitiveBlurStaysIndependent()
     // Turning text-only mode off must not drop the sensitive blur.
     settings.setPreviewPlainTextOnly(false);
     QTRY_VERIFY(blurred());
+}
+
+void TestPreview::previewButtonsReachTouchFloor()
+{
+    // Every header, transform and image control sits on the shared 32 px
+    // floor, including the ones that only appear while editing/transforming.
+    PreviewPane pane;
+    pane.resize(560, 420);
+    pane.show();
+    QTest::qWait(20);
+    for (QToolButton *button : pane.findChildren<QToolButton *>())
+        QVERIFY2(button->minimumHeight() >= DesignTokens::TouchTargetCompact,
+                 qPrintable(button->text()));
+    bool hasZoomSlider = false;
+    for (QSlider *slider : pane.findChildren<QSlider *>())
+        hasZoomSlider = hasZoomSlider || slider->accessibleName() == QStringLiteral("Image zoom");
+    QVERIFY(hasZoomSlider);
 }
 
 QTEST_MAIN(TestPreview)

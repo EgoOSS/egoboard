@@ -243,18 +243,21 @@ void PreviewPane::buildHeaderBar()
     bar->addWidget(m_editBtn);
 
     m_saveEditBtn = new QToolButton(m_headerBar);
+    m_saveEditBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_saveEditBtn->setText(tr("Save"));
     m_saveEditBtn->setVisible(false);
     connect(m_saveEditBtn, &QToolButton::clicked, this, [this] { saveEdit(); });
     bar->addWidget(m_saveEditBtn);
 
     m_cancelEditBtn = new QToolButton(m_headerBar);
+    m_cancelEditBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_cancelEditBtn->setText(tr("Cancel"));
     m_cancelEditBtn->setVisible(false);
     connect(m_cancelEditBtn, &QToolButton::clicked, this, [this] { setEditing(false); });
     bar->addWidget(m_cancelEditBtn);
 
     m_closeBtn = new QToolButton(m_headerBar);
+    m_closeBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_closeBtn->setText(tr("Close"));
     m_closeBtn->setIcon(QIcon::fromTheme(QStringLiteral("window-close")));
     m_closeBtn->setVisible(false); // drawer mode enables it
@@ -281,6 +284,7 @@ void PreviewPane::buildTransformBar()
     bar->addWidget(m_transformBtn);
 
     m_copyResultBtn = new QToolButton(m_transformBar);
+    m_copyResultBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_copyResultBtn->setText(tr("Copy Result"));
     m_copyResultBtn->setToolTip(tr("Copy transformed text to clipboard"));
     m_copyResultBtn->setVisible(false);
@@ -294,6 +298,7 @@ void PreviewPane::buildTransformBar()
     bar->addWidget(m_copyResultBtn);
 
     m_revertBtn = new QToolButton(m_transformBar);
+    m_revertBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_revertBtn->setText(tr("Revert"));
     m_revertBtn->setToolTip(tr("Show original text"));
     m_revertBtn->setVisible(false);
@@ -493,6 +498,8 @@ QWidget *PreviewPane::pageImage()
                             DesignTokens::SpaceS, DesignTokens::SpaceXs);
     bar->setSpacing(DesignTokens::SpaceS);
     auto *zoomOut = new QToolButton(m_imageBar);
+    zoomOut->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    zoomOut->setMinimumWidth(DesignTokens::TouchTargetCompact);
     zoomOut->setText(QStringLiteral("−"));
     zoomOut->setToolTip(tr("Zoom out"));
     connect(zoomOut, &QToolButton::clicked, this, [this] {
@@ -511,6 +518,8 @@ QWidget *PreviewPane::pageImage()
     });
     bar->addWidget(m_zoomSlider, 1);
     auto *zoomIn = new QToolButton(m_imageBar);
+    zoomIn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    zoomIn->setMinimumWidth(DesignTokens::TouchTargetCompact);
     zoomIn->setText(QStringLiteral("+"));
     zoomIn->setToolTip(tr("Zoom in"));
     connect(zoomIn, &QToolButton::clicked, this, [this] {
@@ -520,6 +529,7 @@ QWidget *PreviewPane::pageImage()
     });
     bar->addWidget(zoomIn);
     m_zoomFitBtn = new QToolButton(m_imageBar);
+    m_zoomFitBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_zoomFitBtn->setText(tr("Fit"));
     m_zoomFitBtn->setCheckable(true);
     m_zoomFitBtn->setChecked(true);
@@ -624,7 +634,8 @@ void PreviewPane::updateBlurOverlay()
                              : tr("Blurred — hover or focus to reveal"));
     // Overlay the stack area; hover/focus hides it (eventFilter below).
     m_blurLabel->setParent(m_stack);
-    m_blurLabel->setGeometry(m_stack->rect().adjusted(8, 8, -8, -8));
+    m_blurLabel->setGeometry(m_stack->rect().adjusted(DesignTokens::SpaceM, DesignTokens::SpaceM,
+                                                     -DesignTokens::SpaceM, -DesignTokens::SpaceM));
     m_blurLabel->setStyleSheet(QStringLiteral("background: palette(window); "
                                               "border: 1px solid palette(mid); border-radius: %1px;")
                                    .arg(DesignTokens::RadiusL));
@@ -768,7 +779,8 @@ void PreviewPane::resizeEvent(QResizeEvent *event)
     if (m_zoom <= 0.0 && m_stack && m_stack->currentWidget() == m_imagePage)
         updateImageView();
     if (m_blurLabel && m_blurLabel->isVisible() && m_stack)
-        m_blurLabel->setGeometry(m_stack->rect().adjusted(8, 8, -8, -8));
+        m_blurLabel->setGeometry(m_stack->rect().adjusted(DesignTokens::SpaceM, DesignTokens::SpaceM,
+                                                         -DesignTokens::SpaceM, -DesignTokens::SpaceM));
     if (m_skeletonOverlay && m_skeletonOverlay->isVisible() && m_stack)
         m_skeletonOverlay->setGeometry(m_stack->rect());
 }

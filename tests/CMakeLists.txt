@@ -246,7 +246,7 @@ add_test(NAME tst_traycycle COMMAND tst_traycycle)
 # Shortcut cheatsheet (? in the main window): static content, offscreen-safe
 add_executable(tst_cheatsheet tst_cheatsheet.cpp ../src/app/ui/ShortcutCheatsheet.cpp)
 target_include_directories(tst_cheatsheet PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui ${CMAKE_CURRENT_SOURCE_DIR}/../src/core)
-target_link_libraries(tst_cheatsheet PRIVATE Qt6::Widgets Qt6::Test)
+target_link_libraries(tst_cheatsheet PRIVATE egoboard_support Qt6::Widgets Qt6::Test)
 target_compile_options(tst_cheatsheet PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_cheatsheet COMMAND tst_cheatsheet)
 

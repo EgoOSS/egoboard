@@ -2,6 +2,12 @@
 
 #include "ShortcutCheatsheet.h"
 
+#include "DesignTokens.h"
+#include "UiHelpers.h"
+
+#include <QAbstractButton>
+#include <QDialogButtonBox>
+#include <QLayout>
 #include <QTableWidget>
 
 class TestCheatsheet : public QObject
@@ -11,6 +17,7 @@ class TestCheatsheet : public QObject
 private slots:
     void defaultSectionsCoverEveryArea();
     void dialogBuildsAllRows();
+    void dialogShellPolishMatchesMainWindow();
     void keyboardNavigatesEveryShortcutRow();
 };
 
@@ -101,6 +108,25 @@ void TestCheatsheet::keyboardNavigatesEveryShortcutRow()
             break;
     }
     QCOMPARE(visited, shortcutRows);
+    dialog.close();
+}
+
+void TestCheatsheet::dialogShellPolishMatchesMainWindow()
+{
+    ShortcutCheatsheet dialog(ShortcutCheatsheet::defaultSections());
+    dialog.show();
+    QTest::qWait(20);
+    QVERIFY(dialog.layout());
+    QCOMPARE(dialog.layout()->contentsMargins().left(), DesignTokens::WindowMargin);
+    QTableWidget *table = dialog.findChild<QTableWidget *>();
+    QVERIFY(table);
+    QVERIFY(table->alternatingRowColors());
+    QVERIFY(table->styleSheet().contains(QStringLiteral("palette(base)")));
+    auto *box = dialog.findChild<QDialogButtonBox *>();
+    QVERIFY(box);
+    for (QAbstractButton *button : box->buttons())
+        QVERIFY2(button->minimumHeight() >= DesignTokens::TouchTargetCompact,
+                 qPrintable(button->text()));
     dialog.close();
 }
 

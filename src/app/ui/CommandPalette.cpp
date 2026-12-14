@@ -56,6 +56,17 @@ public:
 
         const bool selected = option.state & QStyle::State_Selected;
         painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        // Same selected-row accent as the history list, so the current entry
+        // reads the same way in both surfaces.
+        if (selected) {
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(DesignTokens::rowAccent(option.palette));
+            painter->drawRoundedRect(
+                QRect(option.rect.left(), option.rect.top() + DesignTokens::SpaceS,
+                      DesignTokens::RowAccentWidth, option.rect.height() - 2 * DesignTokens::SpaceS),
+                DesignTokens::RadiusS, DesignTokens::RadiusS);
+        }
         const int left = option.rect.left() + DesignTokens::SpaceM;
         const int top = option.rect.top();
         const int height = option.rect.height();
@@ -69,11 +80,21 @@ public:
             iconName = QStringLiteral("text-html");
         else if (type == int(ContentType::Files))
             iconName = QStringLiteral("folder");
+        // One quiet tile behind the type icon, as in EntryDelegate, so the
+        // glyph reads as one unit with the row at every selection state.
+        const QRect tile(left, top + (height - DesignTokens::IconTileSize) / 2,
+                         DesignTokens::IconTileSize, DesignTokens::IconTileSize);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(DesignTokens::iconTileFill(option.palette, selected));
+        painter->drawRoundedRect(tile, DesignTokens::RadiusL, DesignTokens::RadiusL);
         QIcon::fromTheme(iconName).paint(
-            painter, QRect(left, top + (height - DesignTokens::IconM) / 2, DesignTokens::IconM,
-                           DesignTokens::IconM));
+            painter,
+            QRect(tile.center().x() - DesignTokens::IconM / 2,
+                  tile.center().y() - DesignTokens::IconM / 2, DesignTokens::IconM,
+                  DesignTokens::IconM),
+            Qt::AlignCenter);
 
-        const int textLeft = left + DesignTokens::IconM + DesignTokens::SpaceM;
+        const int textLeft = left + DesignTokens::IconTileSize + DesignTokens::SpaceM;
         const int textWidth = option.rect.right() - DesignTokens::SpaceM - textLeft;
         const QColor titleColor = DesignTokens::previewTextColor(option.palette, selected, true);
         const QColor metaColor = DesignTokens::metaTextColor(option.palette, selected, true);

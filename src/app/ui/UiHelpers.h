@@ -16,6 +16,7 @@ class QAbstractScrollArea;
 class QBoxLayout;
 class QDialog;
 class QDialogButtonBox;
+class QTableWidget;
 class QWidget;
 
 // Small shared building blocks for the widgets: one look for the muted hint
@@ -115,6 +116,11 @@ void ensureControlHeight(QWidget *widget);
 // uses the Highlight role at the token width; a theme switch repaints it
 // because the stylesheet reads the palette.
 void styleFocusRing(QWidget *widget);
+
+// One reference-table style (shortcut cheatsheet): alternating row surfaces
+// from the palette, no grid lines, token padding, so section titles and
+// shortcut rows scan as one sheet on every scheme.
+void styleReferenceTable(QTableWidget *table);
 
 // R6 screencast auto-blur: the payload hides while the screen is shared (any
 // entry) or, as before, for sensitive entries behind the privacy-blur

@@ -36,7 +36,7 @@ DashboardBarChart::DashboardBarChart(QWidget *parent)
     : QWidget(parent)
 {
     setFocusPolicy(Qt::StrongFocus); // Tab reaches the chart, arrows move
-    setMinimumHeight(120);
+    setMinimumHeight(DesignTokens::DashboardActivityMinHeight);
 }
 
 void DashboardBarChart::setBars(const QVector<QPair<QString, int>> &bars)
@@ -393,7 +393,7 @@ void DashboardPanel::rebuild()
             bars.append({typeLabel(type), m_stats.countForType(static_cast<ContentType>(type))});
         }
         m_typeChart = new DashboardBarChart(m_content);
-        m_typeChart->setMinimumHeight(110);
+        m_typeChart->setMinimumHeight(DesignTokens::DashboardChartMinHeight);
         m_typeChart->setBars(bars);
         addSection(typeTitle(), tr("Entry counts by content type."), m_typeChart,
                    tr("Entries by type chart"));
@@ -434,7 +434,7 @@ void DashboardPanel::rebuild()
         for (int i = 0; i < 4; ++i)
             bars.append({sizeBucketLabel(i), m_stats.sizeBuckets.value(i, 0)});
         m_sizeChart = new DashboardBarChart(m_content);
-        m_sizeChart->setMinimumHeight(110);
+        m_sizeChart->setMinimumHeight(DesignTokens::DashboardChartMinHeight);
         m_sizeChart->setBars(bars);
         addSection(sizeTitle(), tr("Entry counts by stored size."), m_sizeChart,
                    tr("Entries by size chart"));

@@ -311,6 +311,12 @@ inline int timelineHeightForFont(const QFontMetrics &metrics)
     return qMax(44, qRound(metrics.height() * 2.6));
 }
 
+// Dashboard chart floors: the activity chart needs room for the value labels
+// over its tallest bar; the type/size charts are shorter two-axis summaries.
+// Both stay above the compact touch target so the focusable chart is tappable.
+inline constexpr int DashboardActivityMinHeight = 120;
+inline constexpr int DashboardChartMinHeight = 110;
+
 // --- row colors --------------------------------------------------------------
 
 inline QColor previewTextColor(const QPalette &palette, bool selected, bool enabled)

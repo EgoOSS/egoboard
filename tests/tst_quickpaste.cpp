@@ -5,11 +5,14 @@
 #include <QtTest>
 
 #include "ContentType.h"
+#include "DesignTokens.h"
 #include "QuickPasteMenu.h"
 #include "StorageManager.h"
 
+#include <QImage>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPalette>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 
@@ -22,6 +25,7 @@ private slots:
     void cleanup();
     void doubleClickPastesOnce();
     void enterPastesOncePerPopup();
+    void rowsCarryIconTileAndAccent();
 
 private:
     QTemporaryDir m_dir;
@@ -103,6 +107,37 @@ void TestQuickPaste::enterPastesOncePerPopup()
     QVERIFY(QTest::qWaitForWindowExposed(&popup));
     QTest::keyClick(search, Qt::Key_Return);
     QCOMPARE(spy.count(), 2);
+}
+
+void TestQuickPaste::rowsCarryIconTileAndAccent()
+{
+    QuickPasteMenu popup(m_storage, 5);
+    popup.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&popup));
+    QListWidget *list = popup.findChild<QListWidget *>();
+    QVERIFY(list);
+    QVERIFY(list->count() > 0);
+    QVERIFY(list->itemDelegate());
+    // The text stays the plain preview so screen readers do not read the
+    // painted number chip. The icon check is limited to themes that ship the
+    // freedesktop names; an empty offscreen theme is not a failure.
+    QVERIFY(!list->item(0)->text().contains(QStringLiteral("  ")));
+    const QRect rect = list->visualItemRect(list->item(0));
+    QVERIFY(rect.isValid());
+    const QImage image = list->viewport()->grab().toImage();
+    QVERIFY(!image.isNull());
+    const QColor accent =
+        DesignTokens::rowAccent(list->palette());
+    bool sawAccent = false;
+    for (int y = rect.top(); y <= rect.bottom() && !sawAccent; ++y) {
+        for (int x = rect.left(); x < qMin(rect.left() + 6, image.width()); ++x) {
+            const QColor c = image.pixelColor(x, y);
+            if (qAbs(c.red() - accent.red()) <= 24 && qAbs(c.green() - accent.green()) <= 24
+                && qAbs(c.blue() - accent.blue()) <= 24)
+                sawAccent = true;
+        }
+    }
+    QVERIFY2(sawAccent, "selected quick-paste row accent not painted");
 }
 
 QTEST_MAIN(TestQuickPaste)

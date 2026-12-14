@@ -144,7 +144,8 @@ void FirstRunTour::updateStep()
         || !m_back || !m_next)
         return;
     const Step &step = m_steps.at(m_index);
-    m_icon->setPixmap(QIcon::fromTheme(step.iconName).pixmap(32, 32));
+    m_icon->setPixmap(QIcon::fromTheme(step.iconName).pixmap(DesignTokens::IconXl,
+                                                           DesignTokens::IconXl));
     m_title->setText(step.title);
     m_body->setText(step.body);
     m_hint->setText(step.hint);
