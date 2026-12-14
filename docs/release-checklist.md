@@ -186,8 +186,8 @@ the session and each result when a Plasma X11 desktop is available.
   `EGOBOARD_APPIMAGETOOL_SHA256` and `EGOBOARD_APPIMAGE_RUNTIME_SHA256`.
   Publish the `.AppImage.sha256` and detached `.sig` with the image. On a clean
   verification host, substitute the produced image filename in
-  `sha256sum -c Egoboard-0.2.1-x86_64.AppImage.sha256` and
-  `gpg --verify Egoboard-0.2.1-x86_64.AppImage.sig Egoboard-0.2.1-x86_64.AppImage`;
+  `sha256sum -c Egoboard-0.3.0-x86_64.AppImage.sha256` and
+  `gpg --verify Egoboard-0.3.0-x86_64.AppImage.sig Egoboard-0.3.0-x86_64.AppImage`;
   confirm the signing-key fingerprint via a separately trusted channel before
   accepting it. Record the host
   distribution/image digest and package snapshot because Qt/KF6 build packages

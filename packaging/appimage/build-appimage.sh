@@ -14,7 +14,7 @@ APPDIR="${EGOBOARD_APPIMAGE_APPDIR:-${BUILD_DIR}/AppDir}"
 OUTPUT_DIR="${EGOBOARD_APPIMAGE_OUTPUT_DIR:-${ROOT_DIR}/dist}"
 TOOLS_DIR="${ROOT_DIR}/packaging/appimage/tools"
 
-VERSION="0.2.1"
+VERSION="0.3.0"
 APPIMAGETOOL_VERSION="1.9.1"
 APPIMAGE_RUNTIME_VERSION="20251108"
 RELEASE_BUILD="${EGOBOARD_RELEASE_BUILD:-0}"
@@ -311,7 +311,15 @@ copy_plugin_dir() {
 }
 
 copy_plugin_dir "platforms"
-copy_plugin_dir "sqldrivers"
+# Only the SQLite driver is used. Copying every sqldrivers plugin also pulls in
+# optional client libraries (e.g. Firebird's libfbclient) that may be absent on
+# the build host, which makes dependency bundling fail hard.
+if [ -d "${QT_PLUGIN_SRC}/sqldrivers" ]; then
+    mkdir -p "${QT_DEST_PLUGINS}/sqldrivers"
+    if [ -f "${QT_PLUGIN_SRC}/sqldrivers/libqsqlite.so" ]; then
+        cp -a "${QT_PLUGIN_SRC}/sqldrivers/libqsqlite.so" "${QT_DEST_PLUGINS}/sqldrivers/"
+    fi
+fi
 copy_plugin_dir "wayland-shell-integration"
 copy_plugin_dir "wayland-decoration-client"
 copy_plugin_dir "wayland-graphics-integration-client"
