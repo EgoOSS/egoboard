@@ -70,6 +70,7 @@ QList<ShortcutCheatsheet::Section> ShortcutCheatsheet::defaultSections()
              {QStringLiteral("Enter"), tr("Paste the selected entry")},
              {QStringLiteral("Delete"), tr("Move the selected entries to the trash")},
              {QStringLiteral("Esc"), tr("Clear search, then filters, then close")},
+             {QStringLiteral("Enter/Space"), tr("On a focused filter chip: remove that one filter")},
              {QStringLiteral("?"), tr("This cheatsheet")},
          }},
         {tr("Quick-paste popup"),

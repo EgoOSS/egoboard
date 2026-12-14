@@ -19,6 +19,7 @@
 #include <QGraphicsDropShadowEffect>
 #include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
@@ -93,6 +94,37 @@ private:
         own.setColor(QPalette::WindowText, dim);
         setPalette(own);
     }
+};
+
+// One active-filter chip: the focus stop itself. Enter/Space run the same
+// clear callback as the × button (one action, mouse and keyboard agree);
+// any other key keeps the normal widget handling, so Tab still moves on.
+class ChipWidget : public QWidget {
+public:
+    ChipWidget(const std::function<void()> &onClose, QWidget *parent = nullptr)
+        : QWidget(parent), m_onClose(onClose)
+    {
+    }
+
+protected:
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        switch (event->key()) {
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+        case Qt::Key_Space:
+            event->accept();
+            if (m_onClose)
+                m_onClose();
+            return;
+        default:
+            QWidget::keyPressEvent(event);
+            break;
+        }
+    }
+
+private:
+    std::function<void()> m_onClose;
 };
 
 bool g_reduceMotion = false;
@@ -339,7 +371,10 @@ void UiHelpers::applySidebarMode(QListWidget *sidebar, QBoxLayout *content, bool
 QWidget *UiHelpers::makeChip(const QString &label, const QString &accessibleName, QWidget *parent,
                              const std::function<void()> &onClose)
 {
-    auto *chip = new QWidget(parent);
+    // Keyboard first: Enter/Space on the focused chip clear this one filter,
+    // the same action as the × button. The close button stays NoFocus, so
+    // Tab gives one stop per chip and no second stop with no visible ring.
+    auto *chip = new ChipWidget(onClose, parent);
     chip->setAccessibleName(accessibleName.isEmpty() ? label : accessibleName);
     chip->setFocusPolicy(Qt::StrongFocus);
     // Not a full accessible button container: the close button carries the

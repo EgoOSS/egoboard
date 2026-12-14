@@ -80,8 +80,10 @@ bool settingQueryMatches(const QStringList &texts, const QString &query);
 int firstSettingMatchRow(const QList<QStringList> &pages, const QString &query);
 
 // One active-filter chip (U6): horizontal pill with label + close button. The
-// close callback fires on click; the whole chip is keyboard-focusable with an
-// accessible name. Palette- and font-relative, no fixed point size.
+// close callback fires on click, and on Enter/Space while the chip has
+// keyboard focus (one action for mouse and keyboard; the × stays NoFocus so
+// each chip is one Tab stop). The chip carries an accessible name.
+// Palette- and font-relative, no fixed point size.
 QWidget *makeChip(const QString &label, const QString &accessibleName, QWidget *parent,
                   const std::function<void()> &onClose);
 

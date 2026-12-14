@@ -145,6 +145,7 @@ private slots:
     void polishedDialogsConstructAndPaintOffscreen();
     void appearancePreviewPaintsLiveTileAccentAndRows();
     void referenceTableAndDashboardHeightsFollowTokens();
+    void filterChipEnterSpaceClearThisFilter();
     void timelineHeightFollowsTheFont();
     void popupElevationAndShadowAreShared();
     void searchFieldMeetsTheTouchFloor();
@@ -2407,6 +2408,35 @@ void TestUiDesign::referenceTableAndDashboardHeightsFollowTokens()
     QVERIFY(DesignTokens::DashboardChartMinHeight > DesignTokens::TouchTargetCompact);
     QCOMPARE(DesignTokens::DashboardActivityMinHeight, 120);
     QCOMPARE(DesignTokens::DashboardChartMinHeight, 110);
+}
+
+void TestUiDesign::filterChipEnterSpaceClearThisFilter()
+{
+    // Keyboard-first decision (2026-12-14): Enter and Space on the focused
+    // chip run the same clear callback as the x button; other keys do not.
+    // The x button stays NoFocus, so one Tab stop per chip is unchanged.
+    QWidget parent;
+    parent.resize(400, 120);
+    parent.show();
+    QTest::qWait(20);
+    int clears = 0;
+    QWidget *chip = UiHelpers::makeChip(QStringLiteral("type:text"), QStringLiteral("Type filter"),
+                                        &parent, [&clears] { ++clears; });
+    QVERIFY(chip);
+    chip->show();
+    chip->setFocus();
+    QVERIFY(chip->hasFocus());
+    QTest::keyClick(chip, Qt::Key_Return);
+    QCOMPARE(clears, 1);
+    QTest::keyClick(chip, Qt::Key_Enter);
+    QCOMPARE(clears, 2);
+    QTest::keyClick(chip, Qt::Key_Space);
+    QCOMPARE(clears, 3);
+    QTest::keyClick(chip, Qt::Key_A);
+    QCOMPARE(clears, 3);
+    const QList<QPushButton *> closeButtons = chip->findChildren<QPushButton *>();
+    QVERIFY(!closeButtons.isEmpty());
+    QCOMPARE(closeButtons.first()->focusPolicy(), Qt::NoFocus);
 }
 
 QTEST_MAIN(TestUiDesign)
