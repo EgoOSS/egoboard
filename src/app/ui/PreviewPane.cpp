@@ -129,8 +129,8 @@ PreviewPane::PreviewPane(QWidget *parent)
     connect(m_metaLabel, &QLabel::linkActivated, this, [this](const QString &link) {
         confirmAndOpenExternalUrl(this, QUrl(link));
     });
-    m_metaLabel->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceXs,
-                                    DesignTokens::SpaceM, DesignTokens::SpaceXs);
+    m_metaLabel->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceS,
+                                    DesignTokens::SpaceM, DesignTokens::SpaceS);
     layout->addWidget(m_metaLabel);
 
     // U11 skeleton overlay: covers the stack while content loads.
@@ -160,12 +160,18 @@ void PreviewPane::buildHeaderBar()
     // R2: header with copy/pin/source/close + text tools (wrap/edit). Close is
     // shown by the owner (drawer mode); inline here it stays hidden.
     m_headerBar = new QWidget(this);
+    // The header is a bar of its own: a bottom rule separates the actions
+    // from the payload so the eye finds Copy/Pin without scanning the text.
+    m_headerBar->setObjectName(QStringLiteral("previewHeaderBar"));
+    m_headerBar->setStyleSheet(
+        QStringLiteral("QWidget#previewHeaderBar { border-bottom: 1px solid palette(mid); }"));
     auto *bar = new QHBoxLayout(m_headerBar);
-    bar->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceXs,
-                            DesignTokens::SpaceS, DesignTokens::SpaceXs);
+    bar->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceS,
+                            DesignTokens::SpaceM, DesignTokens::SpaceS);
     bar->setSpacing(DesignTokens::SpaceS);
 
     m_copyBtn = new QToolButton(m_headerBar);
+    m_copyBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_copyBtn->setText(tr("Copy"));
     m_copyBtn->setIcon(QIcon::fromTheme(QStringLiteral("edit-copy")));
     m_copyBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -182,6 +188,7 @@ void PreviewPane::buildHeaderBar()
     bar->addWidget(m_copyBtn);
 
     m_pinBtn = new QToolButton(m_headerBar);
+    m_pinBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_pinBtn->setText(tr("Pin"));
     m_pinBtn->setIcon(QIcon::fromTheme(QStringLiteral("bookmarks")));
     m_pinBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -197,6 +204,7 @@ void PreviewPane::buildHeaderBar()
     bar->addWidget(m_sourceLabel, 1);
 
     m_wrapBtn = new QToolButton(m_headerBar);
+    m_wrapBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_wrapBtn->setText(tr("Wrap"));
     m_wrapBtn->setCheckable(true);
     m_wrapBtn->setChecked(true);
@@ -207,6 +215,7 @@ void PreviewPane::buildHeaderBar()
     });
     bar->addWidget(m_wrapBtn);
     m_revealRichBtn = new QToolButton(m_headerBar);
+    m_revealRichBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_revealRichBtn->setText(tr("Show formatted"));
     m_revealRichBtn->setCheckable(true);
     m_revealRichBtn->setChecked(false);
@@ -227,24 +236,28 @@ void PreviewPane::buildHeaderBar()
     bar->addWidget(m_revealRichBtn);
 
     m_editBtn = new QToolButton(m_headerBar);
+    m_editBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_editBtn->setText(tr("Edit"));
     m_editBtn->setToolTip(tr("Fix typos before pasting (re-hashes on save)"));
     connect(m_editBtn, &QToolButton::clicked, this, [this] { setEditing(true); });
     bar->addWidget(m_editBtn);
 
     m_saveEditBtn = new QToolButton(m_headerBar);
+    m_saveEditBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_saveEditBtn->setText(tr("Save"));
     m_saveEditBtn->setVisible(false);
     connect(m_saveEditBtn, &QToolButton::clicked, this, [this] { saveEdit(); });
     bar->addWidget(m_saveEditBtn);
 
     m_cancelEditBtn = new QToolButton(m_headerBar);
+    m_cancelEditBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_cancelEditBtn->setText(tr("Cancel"));
     m_cancelEditBtn->setVisible(false);
     connect(m_cancelEditBtn, &QToolButton::clicked, this, [this] { setEditing(false); });
     bar->addWidget(m_cancelEditBtn);
 
     m_closeBtn = new QToolButton(m_headerBar);
+    m_closeBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_closeBtn->setText(tr("Close"));
     m_closeBtn->setIcon(QIcon::fromTheme(QStringLiteral("window-close")));
     m_closeBtn->setVisible(false); // drawer mode enables it
@@ -258,11 +271,12 @@ void PreviewPane::buildTransformBar()
 {
     m_transformBar = new QWidget(this);
     auto *bar = new QHBoxLayout(m_transformBar);
-    bar->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceXs,
-                            DesignTokens::SpaceS, DesignTokens::SpaceXs);
+    bar->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceS,
+                            DesignTokens::SpaceM, DesignTokens::SpaceS);
     bar->setSpacing(DesignTokens::SpaceS);
 
     m_transformBtn = new QToolButton(m_transformBar);
+    m_transformBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_transformBtn->setText(tr("Transform ▾"));
     m_transformBtn->setPopupMode(QToolButton::InstantPopup);
     m_transformBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
@@ -270,6 +284,7 @@ void PreviewPane::buildTransformBar()
     bar->addWidget(m_transformBtn);
 
     m_copyResultBtn = new QToolButton(m_transformBar);
+    m_copyResultBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_copyResultBtn->setText(tr("Copy Result"));
     m_copyResultBtn->setToolTip(tr("Copy transformed text to clipboard"));
     m_copyResultBtn->setVisible(false);
@@ -283,6 +298,7 @@ void PreviewPane::buildTransformBar()
     bar->addWidget(m_copyResultBtn);
 
     m_revertBtn = new QToolButton(m_transformBar);
+    m_revertBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_revertBtn->setText(tr("Revert"));
     m_revertBtn->setToolTip(tr("Show original text"));
     m_revertBtn->setVisible(false);
@@ -482,6 +498,8 @@ QWidget *PreviewPane::pageImage()
                             DesignTokens::SpaceS, DesignTokens::SpaceXs);
     bar->setSpacing(DesignTokens::SpaceS);
     auto *zoomOut = new QToolButton(m_imageBar);
+    zoomOut->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    zoomOut->setMinimumWidth(DesignTokens::TouchTargetCompact);
     zoomOut->setText(QStringLiteral("−"));
     zoomOut->setToolTip(tr("Zoom out"));
     connect(zoomOut, &QToolButton::clicked, this, [this] {
@@ -500,6 +518,8 @@ QWidget *PreviewPane::pageImage()
     });
     bar->addWidget(m_zoomSlider, 1);
     auto *zoomIn = new QToolButton(m_imageBar);
+    zoomIn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    zoomIn->setMinimumWidth(DesignTokens::TouchTargetCompact);
     zoomIn->setText(QStringLiteral("+"));
     zoomIn->setToolTip(tr("Zoom in"));
     connect(zoomIn, &QToolButton::clicked, this, [this] {
@@ -509,6 +529,7 @@ QWidget *PreviewPane::pageImage()
     });
     bar->addWidget(zoomIn);
     m_zoomFitBtn = new QToolButton(m_imageBar);
+    m_zoomFitBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_zoomFitBtn->setText(tr("Fit"));
     m_zoomFitBtn->setCheckable(true);
     m_zoomFitBtn->setChecked(true);
@@ -578,11 +599,26 @@ void PreviewPane::setScreencastActive(bool active)
 void PreviewPane::setSettingsManager(SettingsManager *mgr)
 {
     if (m_settings)
-        disconnect(m_settings, &SettingsManager::changed, this, &PreviewPane::updateBlurOverlay);
+        disconnect(m_settings, &SettingsManager::changed, this, nullptr);
     m_settings = mgr;
-    if (m_settings)
-        connect(m_settings, &SettingsManager::changed, this, &PreviewPane::updateBlurOverlay);
+    if (m_settings) {
+        connect(m_settings, &SettingsManager::changed, this, [this] {
+            updateBlurOverlay();
+            reapplyPreviewSettings();
+        });
+    }
 }
+void PreviewPane::reapplyPreviewSettings()
+{
+    if (!m_current.isValid() || m_editing || m_isTransformed)
+        return;
+    const bool plainOnly = !m_settings || m_settings->previewPlainTextOnly();
+    if (plainOnly == m_renderedPlainTextOnly)
+        return;
+    const ClipboardRecord current = m_current;
+    showRecord(current);
+}
+
 void PreviewPane::updateBlurOverlay()
 {    const bool blur = UiHelpers::shouldBlurPreview(
         m_current.isValid(), m_settings ? m_settings->privacyBlur() : false,
@@ -598,7 +634,8 @@ void PreviewPane::updateBlurOverlay()
                              : tr("Blurred — hover or focus to reveal"));
     // Overlay the stack area; hover/focus hides it (eventFilter below).
     m_blurLabel->setParent(m_stack);
-    m_blurLabel->setGeometry(m_stack->rect().adjusted(8, 8, -8, -8));
+    m_blurLabel->setGeometry(m_stack->rect().adjusted(DesignTokens::SpaceM, DesignTokens::SpaceM,
+                                                     -DesignTokens::SpaceM, -DesignTokens::SpaceM));
     m_blurLabel->setStyleSheet(QStringLiteral("background: palette(window); "
                                               "border: 1px solid palette(mid); border-radius: %1px;")
                                    .arg(DesignTokens::RadiusL));
@@ -742,7 +779,8 @@ void PreviewPane::resizeEvent(QResizeEvent *event)
     if (m_zoom <= 0.0 && m_stack && m_stack->currentWidget() == m_imagePage)
         updateImageView();
     if (m_blurLabel && m_blurLabel->isVisible() && m_stack)
-        m_blurLabel->setGeometry(m_stack->rect().adjusted(8, 8, -8, -8));
+        m_blurLabel->setGeometry(m_stack->rect().adjusted(DesignTokens::SpaceM, DesignTokens::SpaceM,
+                                                         -DesignTokens::SpaceM, -DesignTokens::SpaceM));
     if (m_skeletonOverlay && m_skeletonOverlay->isVisible() && m_stack)
         m_skeletonOverlay->setGeometry(m_stack->rect());
 }
@@ -786,6 +824,10 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
         setEditing(false);
     m_isTransformed = false;
     m_current = record;
+    // P9-30: plain-text-only previews are the default; every branch below
+    // reads this once so a settings change re-renders deterministically.
+    const bool plainOnly = !m_settings || m_settings->previewPlainTextOnly();
+    m_renderedPlainTextOnly = plainOnly;
     m_originalText = record.textData.isEmpty() ? record.preview : record.textData;
     m_copyResultBtn->setVisible(false);
     m_revertBtn->setVisible(false);
@@ -833,7 +875,10 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
     switch (record.type) {
     case ContentType::Text: {
         QString display = record.textData;
-        const bool codeEnabled = !m_settings || m_settings->previewCodeHighlight();
+        // Text-only mode suppresses syntax colours, links and swatches: the
+        // preview must be plain text, not rendered extras.
+        const bool codeEnabled =
+            !plainOnly && (!m_settings || m_settings->previewCodeHighlight());
         const auto rawMode = CodePreviewHighlighter::detect(display);
         const auto mode = codeEnabled ? rawMode : CodePreviewHighlighter::Mode::Plain;
         if (mode == CodePreviewHighlighter::Mode::Json) {
@@ -848,8 +893,9 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
         applySearchHighlights();
         m_stack->setCurrentWidget(m_textEdit->parentWidget());
         {
-            const bool linkify = !m_settings || m_settings->previewLinkify();
-            const bool swatches = !m_settings || m_settings->previewColorSwatches();
+            const bool linkify = !plainOnly && (!m_settings || m_settings->previewLinkify());
+            const bool swatches =
+                !plainOnly && (!m_settings || m_settings->previewColorSwatches());
             if (linkify) {
                 const auto urls = extractUrls(display);
                 if (!urls.isEmpty()) {
@@ -875,7 +921,6 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
         break;
     }
     case ContentType::RichText: {
-        const bool plainOnly = !m_settings || m_settings->previewPlainTextOnly();
         if (plainOnly) {
             QTextDocument doc;
             doc.setHtml(record.textData);
@@ -913,6 +958,21 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
             m_zoomFitBtn->setText(tr("Fit"));
         }
         updateImageView();
+        if (plainOnly) {
+            // P9-30: no image widget in text-only mode. Show the OCR text when
+            // it exists; otherwise a plain type/size summary.
+            QString body = tr("Image · %1 × %2 px · %3")
+                               .arg(image.width())
+                               .arg(image.height())
+                               .arg(UiHelpers::humanSize(record.sizeBytes));
+            body += QLatin1String("\n\n");
+            body += record.ocrText.trimmed().isEmpty()
+                        ? tr("No OCR text for this image.")
+                        : tr("OCR text:\n%1").arg(record.ocrText);
+            m_textEdit->setPlainText(body);
+            m_stack->setCurrentWidget(m_textEdit->parentWidget());
+            break;
+        }
         // U13: OCR footer via the pure helper — stored text wins, otherwise the
         // line names the state (processing vs. tesseract missing with install hint).
         extraMeta += UiHelpers::ocrMetaSuffix(record.hasBlob, record.ocrText,

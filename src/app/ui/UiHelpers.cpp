@@ -10,6 +10,8 @@
 #include <QApplication>
 #include <QBoxLayout>
 #include <QCoreApplication>
+#include <QDialogButtonBox>
+#include <QDialog>
 #include <QEvent>
 #include <QFont>
 #include <QFrame>
@@ -17,6 +19,7 @@
 #include <QGraphicsDropShadowEffect>
 #include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
@@ -28,23 +31,26 @@
 #include <QRegularExpression>
 #include <QScroller>
 #include <QStyle>
+#include <QTableWidget>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
 
 namespace {
 
-// Hint label: subdued color role and one point below the application font.
+// Hint label: subdued color and one point below the application font.
 // The font is re-derived on every application-font change, so the "Text size"
 // accessibility setting moves hints too (a stylesheet's `font-size: 11px`
-// could not).
+// could not). The color is the contrast-checked dim text color, not a raw
+// QPalette::Mid: some schemes leave that role almost invisible.
 class HintLabel : public QLabel {
 public:
     explicit HintLabel(QWidget *parent = nullptr)
         : QLabel(parent)
     {
         setWordWrap(true);
-        setForegroundRole(QPalette::Mid);
+        setForegroundRole(QPalette::WindowText);
+        applyColor();
         applyFont();
     }
 
@@ -52,8 +58,20 @@ protected:
     void changeEvent(QEvent *event) override
     {
         QLabel::changeEvent(event);
-        if (event->type() == QEvent::ApplicationFontChange || event->type() == QEvent::FontChange)
+        switch (event->type()) {
+        case QEvent::ApplicationFontChange:
+        case QEvent::FontChange:
             applyFont();
+            break;
+        case QEvent::ApplicationPaletteChange:
+            // The application palette is the source; re-derive the dim color
+            // from it so a theme switch moves hints with everything else.
+            applyColor();
+            applyFont();
+            break;
+        default:
+            break;
+        }
     }
 
 private:
@@ -63,6 +81,50 @@ private:
         if (font() != target)
             setFont(target);
     }
+
+    void applyColor()
+    {
+        const QPalette app = QApplication::palette();
+        // Hints are drawn on the window surface; keep the scheme's subdued
+        // role but hold it to the dim-text floor.
+        const QColor dim = TextAppearance::ensureContrast(
+            app.color(QPalette::Mid), app.color(QPalette::Window),
+            TextAppearance::kDimTextContrastRatio);
+        QPalette own = app;
+        own.setColor(QPalette::WindowText, dim);
+        setPalette(own);
+    }
+};
+
+// One active-filter chip: the focus stop itself. Enter/Space run the same
+// clear callback as the × button (one action, mouse and keyboard agree);
+// any other key keeps the normal widget handling, so Tab still moves on.
+class ChipWidget : public QWidget {
+public:
+    ChipWidget(const std::function<void()> &onClose, QWidget *parent = nullptr)
+        : QWidget(parent), m_onClose(onClose)
+    {
+    }
+
+protected:
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        switch (event->key()) {
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+        case Qt::Key_Space:
+            event->accept();
+            if (m_onClose)
+                m_onClose();
+            return;
+        default:
+            QWidget::keyPressEvent(event);
+            break;
+        }
+    }
+
+private:
+    std::function<void()> m_onClose;
 };
 
 bool g_reduceMotion = false;
@@ -199,7 +261,17 @@ void UiHelpers::styleSearchField(QLineEdit *field)
         qMax(DesignTokens::TouchTargetCompact,
              qMax(DesignTokens::IconL + 2 * DesignTokens::SpaceXs,
                   metrics.height() + 2 * DesignTokens::SpaceXs)));
-    field->setTextMargins(DesignTokens::SpaceS, 0, DesignTokens::SpaceS, 0);
+    field->setTextMargins(DesignTokens::SpaceM, 0, DesignTokens::SpaceM, 0);
+    // One rounded field surface shared by the main window search, the
+    // command palette and the settings search. Palette roles only, so the
+    // border, text and placeholder keep the scheme's contrast.
+    field->setStyleSheet(
+        QStringLiteral("QLineEdit { background: palette(base); border: 1px solid palette(mid); "
+                       "border-radius: %1px; padding: %2px %3px; selection-background-color: "
+                       "palette(highlight); selection-color: palette(highlighted-text); }")
+            .arg(DesignTokens::RadiusL)
+            .arg(DesignTokens::SpaceXs)
+            .arg(DesignTokens::SpaceM));
 }
 
 QFrame *UiHelpers::makeCard(QWidget *parent)
@@ -207,7 +279,7 @@ QFrame *UiHelpers::makeCard(QWidget *parent)
     auto *card = new QFrame(parent);
     card->setStyleSheet(QStringLiteral("QFrame { background: palette(window); "
                                        "border: 1px solid palette(mid); border-radius: %1px; }")
-                            .arg(DesignTokens::RadiusL));
+                            .arg(DesignTokens::RadiusXl));
     card->setGraphicsEffect(cardShadow(card, false));
     return card;
 }
@@ -217,7 +289,7 @@ QFrame *UiHelpers::makePopupPanel(QWidget *parent)
     auto *card = new QFrame(parent);
     card->setStyleSheet(QStringLiteral("QFrame { background: palette(window); "
                                        "border: 1px solid palette(mid); border-radius: %1px; }")
-                            .arg(DesignTokens::RadiusL));
+                            .arg(DesignTokens::RadiusXl));
     card->setGraphicsEffect(cardShadow(card, true));
     return card;
 }
@@ -237,11 +309,12 @@ namespace {
 QString itemListStyle()
 {
     return QStringLiteral("QListWidget, QListView { border: none; background: transparent; }"
-                          "QListWidget::item, QListView::item { padding: %1px 2px; border-radius: %2px; "
-                          "min-height: %3px; }"
+                          "QListWidget::item, QListView::item { padding: %1px %2px; border-radius: %3px; "
+                          "min-height: %4px; }"
                           "QListWidget::item:selected, QListView::item:selected { "
                           "background: palette(highlight); color: palette(highlighted-text); }")
         .arg(DesignTokens::SpaceXs)
+        .arg(DesignTokens::SpaceS)
         .arg(DesignTokens::RadiusL)
         .arg(DesignTokens::TouchTargetCompact - 2 * DesignTokens::SpaceXs);
 }
@@ -298,8 +371,12 @@ void UiHelpers::applySidebarMode(QListWidget *sidebar, QBoxLayout *content, bool
 QWidget *UiHelpers::makeChip(const QString &label, const QString &accessibleName, QWidget *parent,
                              const std::function<void()> &onClose)
 {
-    auto *chip = new QWidget(parent);
+    // Keyboard first: Enter/Space on the focused chip clear this one filter,
+    // the same action as the × button. The close button stays NoFocus, so
+    // Tab gives one stop per chip and no second stop with no visible ring.
+    auto *chip = new ChipWidget(onClose, parent);
     chip->setAccessibleName(accessibleName.isEmpty() ? label : accessibleName);
+    chip->setFocusPolicy(Qt::StrongFocus);
     // Not a full accessible button container: the close button carries the
     // action, the label carries the reading.
     auto *layout = new QHBoxLayout(chip);
@@ -318,6 +395,7 @@ QWidget *UiHelpers::makeChip(const QString &label, const QString &accessibleName
     close->setAccessibleName(QObject::tr("Remove filter %1").arg(label));
     close->setToolTip(close->accessibleName());
     close->setCursor(Qt::PointingHandCursor);
+    close->setFocusPolicy(Qt::NoFocus); // one tab stop per chip: the container
     QObject::connect(close, &QPushButton::clicked, chip, [onClose] {
         if (onClose)
             onClose();
@@ -326,7 +404,8 @@ QWidget *UiHelpers::makeChip(const QString &label, const QString &accessibleName
 
     // Pill outline, palette-relative so every scheme keeps the border visible.
     chip->setStyleSheet(QStringLiteral("QWidget { background: palette(button); "
-                                       "border: 1px solid palette(mid); border-radius: %1px; }")
+                                       "border: 1px solid palette(mid); border-radius: %1px; }"
+                                       "QWidget:focus { border: 2px solid palette(highlight); }")
                             .arg(DesignTokens::RadiusL));
     chip->setMinimumHeight(DesignTokens::TouchTargetCompact);
     return chip;
@@ -348,7 +427,7 @@ QWidget *UiHelpers::makeEmptyState(const QString &iconName, const QString &title
         auto *icon = new QLabel(box);
         const QIcon theme = QIcon::fromTheme(iconName);
         if (!theme.isNull())
-            icon->setPixmap(theme.pixmap(DesignTokens::IconL, DesignTokens::IconL));
+            icon->setPixmap(theme.pixmap(DesignTokens::IconXl, DesignTokens::IconXl));
         icon->setAlignment(Qt::AlignCenter);
         icon->setAccessibleName(title);
         layout->addWidget(icon);
@@ -413,7 +492,7 @@ QWidget *UiHelpers::makeToast(const QString &message, QWidget *parent,
 
     toast->setStyleSheet(QStringLiteral("QWidget { background: palette(window); "
                                         "border: 1px solid palette(mid); border-radius: %1px; }")
-                             .arg(DesignTokens::RadiusL));
+                             .arg(DesignTokens::RadiusXl));
     toast->setGraphicsEffect(cardShadow(toast, true));
     toast->setMaximumWidth(DesignTokens::ToastMaxWidth);
 
@@ -429,6 +508,64 @@ void UiHelpers::ensureTouchTarget(QWidget *widget, const QString &density)
     const int floor = DesignTokens::rowMinHeightForDensity(density);
     if (widget->minimumHeight() < floor)
         widget->setMinimumHeight(floor);
+}
+
+
+void UiHelpers::styleDialog(QDialog *dialog)
+{
+    if (!dialog || !dialog->layout())
+        return;
+    QBoxLayout *layout = qobject_cast<QBoxLayout *>(dialog->layout());
+    if (!layout)
+        return;
+    layout->setContentsMargins(DesignTokens::WindowMargin, DesignTokens::WindowMargin,
+                               DesignTokens::WindowMargin, DesignTokens::WindowMargin);
+    layout->setSpacing(DesignTokens::SectionSpacing);
+}
+
+void UiHelpers::styleDialogButtons(QDialogButtonBox *buttons)
+{
+    if (!buttons)
+        return;
+    for (QAbstractButton *button : buttons->buttons())
+        ensureControlHeight(button);
+}
+
+void UiHelpers::ensureControlHeight(QWidget *widget)
+{
+    if (widget && widget->minimumHeight() < DesignTokens::TouchTargetCompact)
+        widget->setMinimumHeight(DesignTokens::TouchTargetCompact);
+}
+
+void UiHelpers::styleFocusRing(QWidget *widget)
+{
+    if (!widget)
+        return;
+    widget->setFocusPolicy(Qt::StrongFocus);
+    if (widget->objectName().isEmpty())
+        widget->setObjectName(QStringLiteral("focusRingTarget"));
+    widget->setStyleSheet(
+        QStringLiteral("QWidget#%1:focus { border: %2px solid palette(highlight); }")
+            .arg(widget->objectName())
+            .arg(DesignTokens::FocusRingWidth));
+}
+
+void UiHelpers::styleReferenceTable(QTableWidget *table)
+{
+    if (!table)
+        return;
+    // Palette surfaces only: alternate Base/Window read as one sheet, and the
+    // Highlight selection keeps rows readable without a custom stylesheet that
+    // would fight the scheme. Padding and radius come from the tokens.
+    table->setStyleSheet(
+        QStringLiteral("QTableWidget { border: none; background: palette(base); "
+                       "gridline-color: transparent; }"
+                       "QTableWidget::item { padding: %1px %2px; }"
+                       "QTableWidget::item:selected { background: palette(highlight); "
+                       "color: palette(highlighted-text); }")
+            .arg(DesignTokens::SpaceXs)
+            .arg(DesignTokens::SpaceM));
+    table->setAlternatingRowColors(true);
 }
 
 bool UiHelpers::shouldBlurPreview(bool valid, bool privacyBlur, bool sensitive,

@@ -1,8 +1,19 @@
 #include <QtTest>
+#include "SnippetDialog.h"
 #include "SnippetManager.h"
+#include "DesignTokens.h"
+#include "UiHelpers.h"
 #include "StorageManager.h"
 #include <QRegularExpression>
 #include <QTemporaryDir>
+#include <QDialogButtonBox>
+#include <QBoxLayout>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QSignalSpy>
+#include <KKeySequenceWidget>
 #include <QRandomGenerator>
 
 class TestSnippets : public QObject {
@@ -16,8 +27,11 @@ private slots:
     void expandSnippet();
     void validatesWritesAndEmitsChanges();
     void preservesUnknownPlaceholders();
+    void doesNotRescanClipboardText();
     void enforcesTemplateAndOutputCaps();
     void cleanupTestCase();
+    void dialogPolishHeightsAndShell();
+    void dialogCreatePreviewAndInsertFlow();
 
 private:
     QTemporaryDir m_dir;
@@ -129,6 +143,19 @@ void TestSnippets::preservesUnknownPlaceholders()
              QStringLiteral("literal text"));
 }
 
+void TestSnippets::doesNotRescanClipboardText()
+{
+    // The clipboard payload is user content: a placeholder-looking string in
+    // it must pass through untouched, not expand as if it were template text.
+    QCOMPARE(SnippetManager::expand(QStringLiteral("{{clipboard}}"), QStringLiteral("{{date}}")),
+             QStringLiteral("{{date}}"));
+    QCOMPARE(SnippetManager::expand(QStringLiteral("[{{text}}]"), QStringLiteral("{{selection}}")),
+             QStringLiteral("[{{selection}}]"));
+    // A template with only literal braces is returned unchanged.
+    QCOMPARE(SnippetManager::expand(QStringLiteral("literal {{clipboard}}"), QStringLiteral("{{ts}}")),
+             QStringLiteral("literal {{ts}}"));
+}
+
 void TestSnippets::enforcesTemplateAndOutputCaps()
 {
     // Template cap: create/update refuse templates above 64 kB.
@@ -146,5 +173,121 @@ void TestSnippets::enforcesTemplateAndOutputCaps()
     QCOMPARE(out.size(), SnippetManager::kMaxExpandedChars);
 }
 
-QTEST_GUILESS_MAIN(TestSnippets)
+namespace {
+QPushButton *buttonByText(QWidget *root, const QString &needle)
+{
+    for (QPushButton *button : root->findChildren<QPushButton *>()) {
+        if (button->text().contains(needle, Qt::CaseInsensitive))
+            return button;
+    }
+    return nullptr;
+}
+QPlainTextEdit *editableTemplate(QWidget *root)
+{
+    for (QPlainTextEdit *edit : root->findChildren<QPlainTextEdit *>()) {
+        if (!edit->isReadOnly())
+            return edit;
+    }
+    return nullptr;
+}
+QPlainTextEdit *readOnlyPreview(QWidget *root)
+{
+    for (QPlainTextEdit *edit : root->findChildren<QPlainTextEdit *>()) {
+        if (edit->isReadOnly())
+            return edit;
+    }
+    return nullptr;
+}
+} // namespace
+
+void TestSnippets::dialogPolishHeightsAndShell()
+{
+    // The polished dialog shell: shared window margin/section gap and the
+    // 32 px floor on every form control and button (UiHelpers helpers).
+    SnippetDialog dialog(m_mgr, QStringLiteral("WORLD"));
+    dialog.resize(780, 480);
+    dialog.show();
+    QVERIFY(dialog.layout());
+    QCOMPARE(dialog.layout()->contentsMargins().left(), DesignTokens::WindowMargin);
+    QCOMPARE(dialog.layout()->contentsMargins().top(), DesignTokens::WindowMargin);
+    auto *box = qobject_cast<QBoxLayout *>(dialog.layout());
+    QVERIFY(box);
+    QCOMPARE(box->spacing(), DesignTokens::SectionSpacing);
+
+    for (const QString &label :
+         {QStringLiteral("Create"), QStringLiteral("Save"), QStringLiteral("Delete"),
+          QStringLiteral("Copy Expanded")}) {
+        QPushButton *button = buttonByText(&dialog, label);
+        QVERIFY2(button, qPrintable(label));
+        QVERIFY2(button->minimumHeight() >= DesignTokens::TouchTargetCompact,
+                 qPrintable(label));
+    }
+    for (QAbstractButton *button :
+         dialog.findChild<QDialogButtonBox *>()->buttons())
+        QVERIFY(button->minimumHeight() >= DesignTokens::TouchTargetCompact);
+
+    auto *name = dialog.findChild<QLineEdit *>();
+    QVERIFY(name);
+    QVERIFY(name->minimumHeight() >= DesignTokens::TouchTargetCompact);
+    auto *shortcut = dialog.findChild<KKeySequenceWidget *>();
+    QVERIFY(shortcut);
+    QVERIFY(shortcut->minimumHeight() >= DesignTokens::TouchTargetCompact);
+    QVERIFY(editableTemplate(&dialog));
+    QVERIFY(readOnlyPreview(&dialog));
+    QVERIFY(readOnlyPreview(&dialog)->isReadOnly());
+    dialog.close();
+}
+
+void TestSnippets::dialogCreatePreviewAndInsertFlow()
+{
+    // Same entry path as the app: fill the form, preview follows the
+    // template ({{clipboard}} expanded), Create stores the snippet, Save
+    // updates it, and Copy Expanded emits the expanded text.
+    SnippetDialog dialog(m_mgr, QStringLiteral("WORLD"));
+    dialog.show();
+    auto *name = dialog.findChild<QLineEdit *>();
+    auto *tmpl = editableTemplate(&dialog);
+    auto *preview = readOnlyPreview(&dialog);
+    QVERIFY(name && tmpl && preview);
+
+    name->setText(QStringLiteral("greet"));
+    tmpl->setPlainText(QStringLiteral("hi {{clipboard}}"));
+    QCOMPARE(preview->toPlainText(), QStringLiteral("hi WORLD"));
+
+    QPushButton *create = buttonByText(&dialog, QStringLiteral("Create"));
+    QVERIFY(create);
+    create->click();
+    QCOMPARE(m_mgr->snippets().size(), 1);
+    QCOMPARE(m_mgr->snippets().first().name, QStringLiteral("greet"));
+    QCOMPARE(m_mgr->snippets().first().templateText, QStringLiteral("hi {{clipboard}}"));
+    auto *list = dialog.findChild<QListWidget *>();
+    QVERIFY(list);
+    QCOMPARE(list->count(), 1);
+
+    name->setText(QStringLiteral("greet2"));
+    tmpl->setPlainText(QStringLiteral("yo {{clipboard}}"));
+    QCOMPARE(preview->toPlainText(), QStringLiteral("yo WORLD"));
+    QPushButton *save = buttonByText(&dialog, QStringLiteral("Save"));
+    QVERIFY(save);
+    save->click();
+    QCOMPARE(m_mgr->snippets().size(), 1);
+    QCOMPARE(m_mgr->snippets().first().name, QStringLiteral("greet2"));
+
+    QSignalSpy spy(&dialog, &SnippetDialog::insertRequested);
+    QPushButton *copy = buttonByText(&dialog, QStringLiteral("Copy Expanded"));
+    QVERIFY(copy);
+    copy->click();
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.first().at(0).toString(), QStringLiteral("yo WORLD"));
+    dialog.close();
+    // The stored row survives the dialog: a fresh dialog over the same
+    // manager lists it (reload path, not just in-memory state).
+    SnippetDialog again(m_mgr);
+    auto *againList = again.findChild<QListWidget *>();
+    QVERIFY(againList);
+    QCOMPARE(againList->count(), 1);
+    dialog.close();
+}
+
+QTEST_MAIN(TestSnippets)
 #include "tst_snippets.moc"

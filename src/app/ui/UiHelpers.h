@@ -14,6 +14,9 @@ class QListView;
 class QListWidget;
 class QAbstractScrollArea;
 class QBoxLayout;
+class QDialog;
+class QDialogButtonBox;
+class QTableWidget;
 class QWidget;
 
 // Small shared building blocks for the widgets: one look for the muted hint
@@ -77,8 +80,10 @@ bool settingQueryMatches(const QStringList &texts, const QString &query);
 int firstSettingMatchRow(const QList<QStringList> &pages, const QString &query);
 
 // One active-filter chip (U6): horizontal pill with label + close button. The
-// close callback fires on click; the whole chip is keyboard-focusable with an
-// accessible name. Palette- and font-relative, no fixed point size.
+// close callback fires on click, and on Enter/Space while the chip has
+// keyboard focus (one action for mouse and keyboard; the × stays NoFocus so
+// each chip is one Tab stop). The chip carries an accessible name.
+// Palette- and font-relative, no fixed point size.
 QWidget *makeChip(const QString &label, const QString &accessibleName, QWidget *parent,
                   const std::function<void()> &onClose);
 
@@ -96,6 +101,28 @@ QWidget *makeToast(const QString &message, QWidget *parent, const QString &actio
 // Minimum interactive height for a widget under a density (U5): never below
 // the touch floor so compact rows stay tappable.
 void ensureTouchTarget(QWidget *widget, const QString &density);
+
+// Shared dialog polish (main-window pass extended to the dialogs): one outer
+// margin and section gap on the dialog's top layout, and the compact touch
+// floor on every button in a button box. Behaviour, order and signals stay
+// with the caller; these only set geometry.
+void styleDialog(QDialog *dialog);
+void styleDialogButtons(QDialogButtonBox *buttons);
+
+// One 32 px floor for the controls that sit in dialog rows (combos, spins,
+// edits, dates and plain buttons). Keeps the row the same height as the
+// main-window header controls.
+void ensureControlHeight(QWidget *widget);
+
+// Visible keyboard focus for a control that Qt paints no ring on. The ring
+// uses the Highlight role at the token width; a theme switch repaints it
+// because the stylesheet reads the palette.
+void styleFocusRing(QWidget *widget);
+
+// One reference-table style (shortcut cheatsheet): alternating row surfaces
+// from the palette, no grid lines, token padding, so section titles and
+// shortcut rows scan as one sheet on every scheme.
+void styleReferenceTable(QTableWidget *table);
 
 // R6 screencast auto-blur: the payload hides while the screen is shared (any
 // entry) or, as before, for sensitive entries behind the privacy-blur

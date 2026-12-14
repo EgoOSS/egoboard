@@ -89,13 +89,36 @@ using UiHelpers::makeStatusPanel;
 // Wide-mode icon sidebar width: SettingsStructure::kSidebarWideWidth, shared
 // by the factory clamp and the responsive restore path below.
 
-// Every page scrolls the same way, whatever its content height.
+// Every page scrolls the same way, whatever its content height. P9-29: the
+// page also reflows to the viewport width (long option labels wrap, form rows
+// stack), so no page needs a horizontal scrollbar at any supported width.
 QWidget *makeScrollable(QWidget *page)
 {
+    // Same shell spacing as the main window: one outer margin and one gap
+    // between the page sections, so every page starts at the same inset.
+    if (auto *pageLayout = qobject_cast<QVBoxLayout *>(page->layout())) {
+        pageLayout->setContentsMargins(DesignTokens::WindowMargin, DesignTokens::WindowMargin,
+                                       DesignTokens::WindowMargin, DesignTokens::WindowMargin);
+        pageLayout->setSpacing(DesignTokens::SectionSpacing);
+    }
+    // One tappable height for the controls in the rows (combos, spins, edits,
+    // buttons), including the per-page reset buttons. Checkboxes and radios
+    // keep their size-hint height: their label is the target.
+    for (QPushButton *button : page->findChildren<QPushButton *>())
+        UiHelpers::ensureControlHeight(button);
+    for (QComboBox *combo : page->findChildren<QComboBox *>())
+        UiHelpers::ensureControlHeight(combo);
+    for (QSpinBox *spin : page->findChildren<QSpinBox *>())
+        UiHelpers::ensureControlHeight(spin);
+    for (QLineEdit *edit : page->findChildren<QLineEdit *>())
+        UiHelpers::ensureControlHeight(edit);
+    for (QFormLayout *form : page->findChildren<QFormLayout *>())
+        form->setSpacing(DesignTokens::SectionSpacing);
     auto *scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
     scroll->setWidget(page);
     scroll->setFrameShape(QFrame::NoFrame);
+    SettingsStructure::installResponsiveReflow(page);
     return scroll;
 }
 
@@ -191,6 +214,7 @@ SettingsDialog::SettingsDialog(ApplicationContext &context, QWidget *parent)
     setMinimumSize(560, 420); // narrow windows compress instead of clipping (R1)
 
     auto *layout = new QVBoxLayout(this);
+    UiHelpers::styleDialog(this);
 
     // U14 search box: filters the sidebar pages below; matching knobs on the
     // visible page are bolded. Same search-field look as the main window.
@@ -272,6 +296,7 @@ SettingsDialog::SettingsDialog(ApplicationContext &context, QWidget *parent)
     connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this,
             &SettingsDialog::save);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    UiHelpers::styleDialogButtons(buttons);
     layout->addWidget(buttons);
 
     load();
@@ -445,10 +470,10 @@ QWidget *SettingsDialog::buildGeneralPage()
     auto *generalResetRow = new QHBoxLayout();
     auto *generalResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
                                             tr("Reset this page to defaults"), page);
-    generalResetBtn->setToolTip(tr("Restores startup, tray, appearance and pasting options to their defaults. History data is kept."));
+    generalResetBtn->setToolTip(tr("Restores startup, tray and pasting options to their defaults. Appearance and history data are kept."));
     generalResetBtn->setAccessibleName(tr("Reset General page to defaults"));
     generalResetBtn->setAccessibleDescription(
-        tr("Restores startup, tray, appearance and pasting options to their defaults."));
+        tr("Restores startup, tray and pasting options to their defaults. Appearance and history data are kept."));
     connect(generalResetBtn, &QPushButton::clicked, this, [this] {
         resetPageToDefaults(SettingsManager::SettingsPage::General);
     });
@@ -564,18 +589,18 @@ QWidget *SettingsDialog::buildAppearancePage()
     m_privacyBlur = new QCheckBox(tr("Blur sensitive previews until hovered"), appearanceBox);
     m_privacyBlur->setToolTip(tr("Sensitive entries stay blurred in the preview until hovered or focused."));
     appearanceLayout->addWidget(m_privacyBlur);
-    m_previewPlainTextOnly = new QCheckBox(tr("Preview rich entries as plain text by default"), appearanceBox);
-    m_previewPlainTextOnly->setToolTip(tr("Shows HTML entries as plain text in the preview; use the toolbar affordance to reveal the formatted content."));
-    appearanceLayout->addWidget(m_previewPlainTextOnly);
     appearanceLayout->addWidget(makeHint(tr("Color themes are the KDE color schemes (<code>color-schemes</code> dirs) and icon themes installed on this system; System follows whichever Plasma has active. Themes preview live and apply on OK/Apply; text size and colors take effect as you change them. Text colors marked \"contrast-checked\" keep the scheme's color but raise it until it is readable."), appearanceBox));
     layout->addWidget(appearanceBox);
 
     auto *appearanceResetRow = new QHBoxLayout();
     auto *appearanceResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
                                             tr("Reset this page to defaults"), page);
+    appearanceResetBtn->setToolTip(tr("Restores theme, text size, text colors, density, timestamps and row options to their defaults. History data is kept."));
     appearanceResetBtn->setAccessibleName(tr("Reset Appearance page to defaults"));
+    appearanceResetBtn->setAccessibleDescription(
+        tr("Restores theme, text size, text colors, density, timestamps and row options to their defaults."));
     connect(appearanceResetBtn, &QPushButton::clicked, this, [this] {
-        resetPageToDefaults(SettingsManager::SettingsPage::General);
+        resetPageToDefaults(SettingsManager::SettingsPage::Appearance);
     });
     appearanceResetRow->addWidget(appearanceResetBtn);
     appearanceResetRow->addStretch(1);
@@ -758,6 +783,9 @@ QWidget *SettingsDialog::buildPrivacyPage()
     const QStringList allKinds = SensitiveDataDetector::allKinds();
     for (const QString &kind : allKinds) {
         auto *box = new QCheckBox(kind, privacyBox);
+        // The kind name is stored as data: the visible label may be wrapped
+        // across lines by the responsive reflow (P9-29).
+        box->setProperty("sensitiveKind", kind);
         box->setToolTip(kind);
         kindRow->addWidget(box);
         m_redactKindBoxes.append(box);
@@ -777,7 +805,7 @@ QWidget *SettingsDialog::buildPrivacyPage()
         QStringList enabled;
         for (QCheckBox *box : m_redactKindBoxes)
             if (box->isChecked())
-                enabled << box->text();
+                enabled << box->property("sensitiveKind").toString();
         const auto result = SensitiveDataDetector::redact(sample, enabled);
         QString html = QStringLiteral("<b style='%1'>Result:</b><br/><pre>%2</pre>")
                            .arg(UiHelpers::positiveStyle(), result.text.toHtmlEscaped());
@@ -1092,11 +1120,14 @@ QWidget *SettingsDialog::buildSearchPreviewPage()
     m_previewCode = new QCheckBox(tr("Syntax highlight code (JSON/XML/generic)"), previewBox);
     m_previewLinks = new QCheckBox(tr("Linkify URLs (🔗 clickable)"), previewBox);
     m_previewColors = new QCheckBox(tr("Show color swatches for #RRGGBB (🎨)"), previewBox);
+    m_previewPlainTextOnly = new QCheckBox(tr("Plain-text-only previews (default)"), previewBox);
+    m_previewPlainTextOnly->setToolTip(tr("Text and HTML entries render as plain text, images as an OCR or size summary, and files as a text list. Use “Show formatted” on an HTML entry to reveal it. Stored data and paste output never change."));
     m_timelineEnabled = new QCheckBox(tr("Show timeline strip (14-day histogram above the list)"), previewBox);
     m_timelineEnabled->setToolTip(tr("Thin histogram above the list — click a bar to filter that day. Hiding it leaves more room for the list."));
     previewLayout->addWidget(m_previewCode);
     previewLayout->addWidget(m_previewLinks);
     previewLayout->addWidget(m_previewColors);
+    previewLayout->addWidget(m_previewPlainTextOnly);
     previewLayout->addWidget(m_timelineEnabled);
     // The sample swatch uses the scheme's own accent instead of a fixed red,
     // so it demonstrates the palette on whatever theme is loaded.
@@ -2152,7 +2183,10 @@ QWidget *SettingsDialog::buildHotkeysPage()
 
     auto *paletteKey = new QLabel(QStringLiteral("Ctrl+K"), hotkeyBox);
     paletteKey->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    paletteKey->setStyleSheet(QStringLiteral("font-family: monospace; background: palette(midlight); padding: 2px 6px; border-radius: 4px;"));
+    paletteKey->setStyleSheet(QStringLiteral("font-family: monospace; background: palette(midlight); padding: %1px %2px; border-radius: %3px;")
+                                   .arg(DesignTokens::SpaceXs)
+                                   .arg(DesignTokens::SpaceS)
+                                   .arg(DesignTokens::RadiusM));
     hotkeyForm->addRow(tr("Command palette (in-app):"), paletteKey);
 
     auto *resetKeys = new QPushButton(tr("Reset to defaults (Meta+V quick paste / Meta+Shift+V window / Meta+Shift+D / Meta+Shift+P pause)"), hotkeyBox);
@@ -2543,7 +2577,8 @@ void SettingsDialog::refreshDiagnostics()
         // Show immediately without kwin probe, then fetch async
         QString details = QStringLiteral("QPA: <b>%1</b> · Qt %2<br/>").arg(QGuiApplication::platformName().toHtmlEscaped(), QString::fromUtf8(qVersion()));
         details += QStringLiteral("DB: <code>%1</code>").arg(m_ctx.storage()->databasePath().toHtmlEscaped());
-        details += QStringLiteral("<br/><span style='color:palette(mid);'>checking KWin…</span>");
+        details += QStringLiteral("<br/><span style='color:%1;'>checking KWin…</span>")
+                         .arg(UiHelpers::mutedColor().name());
         m_platformDetails->setText(details);
         // U19: snapshot GUI-owned values before dispatching — the worker only
         // runs the external kwin probe and never touches StorageManager off-thread.
@@ -2626,7 +2661,7 @@ void SettingsDialog::refreshDiagnostics()
         diag += SettingsStructure::diagnosticsLines(diagnostics).join(QLatin1Char('\n'))
             + QLatin1Char('\n');
         diag += QStringLiteral("Encryption: %1 enabled=%2 sqlcipher=%3 cipher=%4\n").arg(EncryptionManager{}.walletStatusText(), m_ctx.settings()->encryptionEnabled() ? QStringLiteral("yes") : QStringLiteral("no"), m_ctx.storage()->isSqlCipherAvailable() ? QStringLiteral("yes") : QStringLiteral("no"), m_ctx.storage()->cipherVersion());
-        diag += QStringLiteral("Preview: codeHighlight=%1 linkify=%2 colorSwatches=%3\n").arg(m_ctx.settings()->previewCodeHighlight() ? QStringLiteral("on") : QStringLiteral("off")).arg(m_ctx.settings()->previewLinkify() ? QStringLiteral("on") : QStringLiteral("off")).arg(m_ctx.settings()->previewColorSwatches() ? QStringLiteral("on") : QStringLiteral("off"));
+        diag += QStringLiteral("Preview: codeHighlight=%1 linkify=%2 colorSwatches=%3 plainTextOnly=%4\n").arg(m_ctx.settings()->previewCodeHighlight() ? QStringLiteral("on") : QStringLiteral("off")).arg(m_ctx.settings()->previewLinkify() ? QStringLiteral("on") : QStringLiteral("off")).arg(m_ctx.settings()->previewColorSwatches() ? QStringLiteral("on") : QStringLiteral("off")).arg(m_ctx.settings()->previewPlainTextOnly() ? QStringLiteral("on") : QStringLiteral("off"));
         // Which theme is stored, which file it comes from, and which icon theme
         // Qt actually has active (the fallback covers icons a theme lacks).
         const QString schemePath = ColorSchemeIndex::filePath(m_ctx.settings()->theme());
@@ -2865,7 +2900,7 @@ void SettingsDialog::load()
     const QStringList redactKinds = m_ctx.settings()->redactKinds();
     for (QCheckBox *box : m_redactKindBoxes)
         if (box)
-            box->setChecked(redactKinds.contains(box->text()));
+            box->setChecked(redactKinds.contains(box->property("sensitiveKind").toString()));
     updateRedactUi();
     m_expireRules = m_ctx.settings()->expireRules();
     refreshExpireList();
@@ -3009,7 +3044,7 @@ void SettingsDialog::save()
     QStringList redactKinds;
     for (QCheckBox *box : m_redactKindBoxes)
         if (box && box->isChecked())
-            redactKinds << box->text();
+            redactKinds << box->property("sensitiveKind").toString();
     m_ctx.settings()->setRedactKinds(redactKinds);
     m_ctx.settings()->setExpireRules(m_expireRules);
     if (m_customPatterns) {

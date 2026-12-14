@@ -331,6 +331,7 @@ public:
     // former is not shown as knobs, the latter needs its confirm + rekey flow.
     enum class SettingsPage {
         General,
+        Appearance,
         Capture,
         Privacy,
         History,

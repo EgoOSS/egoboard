@@ -31,6 +31,7 @@ SnippetDialog::SnippetDialog(SnippetManager *manager, const QString &clipboardTe
     resize(780, 480);
     setMinimumSize(480, 360); // narrow windows stack instead of clipping (R1)
     auto *layout = new QVBoxLayout(this);
+    UiHelpers::styleDialog(this);
 
     m_splitter = new QSplitter(Qt::Horizontal, this);
     // Children stay whole: a pane collapsed to zero width has no way back.
@@ -82,6 +83,12 @@ SnippetDialog::SnippetDialog(SnippetManager *manager, const QString &clipboardTe
     auto *deleteBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-delete")), tr("Delete"), right);
     auto *insertBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-paste")), tr("Copy Expanded"), right);
     insertBtn->setToolTip(tr("Expand with current clipboard and copy to clipboard"));
+    UiHelpers::ensureControlHeight(createBtn);
+    UiHelpers::ensureControlHeight(updateBtn);
+    UiHelpers::ensureControlHeight(deleteBtn);
+    UiHelpers::ensureControlHeight(insertBtn);
+    UiHelpers::ensureControlHeight(m_name);
+    UiHelpers::ensureControlHeight(m_shortcut);
     // Fix: capture text before emitting
     btnRow->addWidget(createBtn);
     btnRow->addWidget(updateBtn);
@@ -104,6 +111,7 @@ SnippetDialog::SnippetDialog(SnippetManager *manager, const QString &clipboardTe
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    UiHelpers::styleDialogButtons(buttons);
     layout->addWidget(buttons);
 
     connect(m_list, &QListWidget::currentRowChanged, this, [this](int){ onSelectionChanged(); });
@@ -276,7 +284,12 @@ void SnippetDialog::onCreate()
 
 void SnippetDialog::onUpdate()
 {
-    if (m_currentId == 0) {
+    // reload() clears the list, which fires currentRowChanged -> 
+    // onSelectionChanged() and zeroes m_currentId. Remember the row (and its
+    // form values) so the save can re-select it below; without this the form
+    // is cleared by that first selection change.
+    const qint64 savedId = m_currentId;
+    if (savedId == 0) {
         onCreate();
         return;
     }
@@ -286,18 +299,22 @@ void SnippetDialog::onUpdate()
         QMessageBox::warning(this, tr("Snippet"), tr("Name and template are required."));
         return;
     }
-    if (!m_manager->updateSnippet(m_currentId, name, tmpl, shortcutText())) {
+    if (!m_manager->updateSnippet(savedId, name, tmpl, shortcutText())) {
         QMessageBox::warning(this, tr("Snippet"), tr("Update failed."));
         return;
     }
     reload();
+    // Re-select the saved row and reload its form from storage. Blocking the
+    // row change keeps onSelectionChanged() out; without this the form is
+    // cleared by reload() and Copy Expanded reports an empty preview.
     for (int i = 0; i < m_list->count(); ++i) {
-        if (m_list->item(i)->data(Qt::UserRole).toLongLong() == m_currentId) {
+        if (m_list->item(i)->data(Qt::UserRole).toLongLong() == savedId) {
             QSignalBlocker b(m_list);
             m_list->setCurrentRow(i);
             break;
         }
     }
+    onSelectionChanged();
 }
 
 void SnippetDialog::onDelete()

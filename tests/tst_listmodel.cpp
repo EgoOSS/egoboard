@@ -28,6 +28,7 @@ private slots:
     void invalidIndexesAndParentsAreSafe();
     void initialPageLoadedSignalReportsEmptiness();
     void incrementalSignalsPatchTheWindow();
+    void touchingEntryOutsideWindowReloadsToTop();
     void accessibleRolesDescribeEntry();
     void fakeSeamPaginationAndFiltering();
     void fakeSeamDedupAndLiveUpdates();
@@ -394,6 +395,35 @@ void TestListModel::incrementalSignalsPatchTheWindow()
     // Full resets (import, clear) still reload from page one.
     m_storage->clearHistory(true);
     QCOMPARE(model.rowCount(), 0);
+}
+
+void TestListModel::touchingEntryOutsideWindowReloadsToTop()
+{
+    // Fill more than one page so an old entry stays outside the loaded window.
+    const int total = ClipboardListModel::kPageSize + 50;
+    qint64 oldestId = 0;
+    for (int i = 0; i < total; ++i) {
+        const qint64 id = m_storage->insertOrUpdate(makeRecord(
+            QByteArray::number(i), QStringLiteral("item-%1").arg(i), 1000 + i));
+        if (i == 0)
+            oldestId = id;
+    }
+
+    ClipboardListModel model(m_storage);
+    model.refresh();
+    QCOMPARE(model.rowCount(), ClipboardListModel::kPageSize);
+    QCOMPARE(model.rowForId(oldestId), -1); // beyond the first page
+
+    QSignalSpy resetSpy(&model, &QAbstractItemModel::modelReset);
+    // A dedup touch (same hash, newer timestamp) moves the entry to the top.
+    m_storage->insertOrUpdate(
+        makeRecord(QByteArrayLiteral("0"), QStringLiteral("item-0 again"), 900000));
+
+    // The model reloads so the now-newest entry is visible at row 0.
+    QCOMPARE(resetSpy.count(), 1);
+    QCOMPARE(model.idAt(0), oldestId);
+    QCOMPARE(model.recordAt(0).preview, QStringLiteral("item-0 again"));
+    QVERIFY(model.rowCount() >= 1);
 }
 
 void TestListModel::accessibleRolesDescribeEntry()

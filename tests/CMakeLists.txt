@@ -73,11 +73,21 @@ if(EGOBOARD_HAVE_ZIP_BACKUPS)
     target_link_libraries(tst_backupservice PRIVATE PkgConfig::LIBZIP)
 endif()
 egoboard_add_test(tst_transforms)
-egoboard_add_test(tst_snippets)
+# Snippet storage logic stays in egoboard_core; the dialog checks below drive
+# the real SnippetDialog (polished shell heights + preview/create flow),
+# so this target is a widget test. QTEST_MAIN in the .cpp runs offscreen.
+add_executable(tst_snippets tst_snippets.cpp ../src/app/ui/SnippetDialog.cpp ../src/app/HotkeyManager.cpp)
+target_include_directories(tst_snippets PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_link_libraries(tst_snippets PRIVATE egoboard::core egoboard_support Qt6::Gui Qt6::Widgets Qt6::Test KF6::ConfigCore KF6::ConfigWidgets KF6::GlobalAccel KF6::XmlGui)
+target_compile_options(tst_snippets PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME tst_snippets COMMAND tst_snippets)
 egoboard_add_test(tst_encryption)
 target_sources(tst_encryption PRIVATE ../src/app/EncryptionManager.cpp)
 target_include_directories(tst_encryption PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 egoboard_add_test(tst_searchengine)
+# P10-34: locale search matrix (tr-TR, de-DE, ja-JP) against the shipped FTS5
+# tokenizer. Known gaps carry QEXPECT_FAIL, so a fix fails this test as XPASS.
+egoboard_add_test(tst_searchlocales)
 egoboard_add_test(tst_listmodel)
 
 # Speed tests: QBENCHMARK instructions on the capture/search/bulk hot paths
@@ -188,18 +198,45 @@ add_test(NAME tst_paletteui COMMAND tst_paletteui)
 # Design polish (Track M): the colors the delegate, palette, timeline and code
 # highlighter derive must stay readable on every installed scheme, and the row /
 # timeline geometry must not drift. Headless, offscreen, same pattern as tst_paletteui.
+# The UI sources under test live in egoboard_support (compiled once), so this
+# target only adds its own test translation unit.
 add_executable(tst_uidesign tst_uidesign.cpp
-    ../src/app/ui/EntryDelegate.cpp
-    ../src/app/ui/GroupsDock.cpp
-    ../src/app/ui/TimelineStrip.cpp
-    ../src/app/ui/SettingsStructure.cpp
-    ../src/app/ui/ExportImportDialogs.cpp)
+    ../src/app/ui/AppearancePreview.cpp
+    ../src/app/ui/DashboardDialog.cpp
+    ../src/app/ui/DashboardStats.cpp
+    ../src/app/ui/SnippetDialog.cpp
+    ../src/app/HotkeyManager.cpp)
 target_include_directories(tst_uidesign PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)
-target_link_libraries(tst_uidesign PRIVATE egoboard::core egoboard_support Qt6::Widgets Qt6::Sql Qt6::Concurrent Qt6::Test KF6::ConfigCore KF6::ConfigWidgets)
+target_link_libraries(tst_uidesign PRIVATE egoboard::core egoboard_support Qt6::Widgets Qt6::Sql Qt6::Concurrent Qt6::Test KF6::ConfigCore KF6::ConfigWidgets KF6::GlobalAccel KF6::XmlGui)
 target_compile_options(tst_uidesign PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_uidesign COMMAND tst_uidesign)
 
-# Wheel-over-tray-icon state machine (header-only, so no extra sources)
+# P9-31: X11-only evidence (tracking, capture seam, paste focus guard, XTest).
+# Skips on offscreen; scripts/check-x11.sh runs it on Xvfb + a window manager.
+add_executable(tst_x11 tst_x11.cpp
+    ../src/app/AutoPaster.cpp
+    ../src/app/PortalPaster.cpp
+    ../src/app/X11ActiveWindowTracker.cpp)
+target_include_directories(tst_x11 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src/app)
+target_link_libraries(tst_x11 PRIVATE egoboard::core egoboard_support Qt6::Gui Qt6::Widgets Qt6::DBus Qt6::Test KF6::ConfigCore KF6::Notifications KF6::WindowSystem)
+target_compile_options(tst_x11 PRIVATE -Wall -Wextra -Wpedantic)
+if(EGOBOARD_HAVE_XTEST)
+    target_compile_definitions(tst_x11 PRIVATE EGOBOARD_HAVE_XTEST=1)
+    target_include_directories(tst_x11 PRIVATE ${X11_INCLUDE_DIR})
+    target_link_libraries(tst_x11 PRIVATE ${X11_Xtst_LIB} ${X11_LIBRARIES})
+endif()
+add_test(NAME tst_x11 COMMAND tst_x11)
+
+# P9-30: plain-text-only preview rendering per content type, live toggle, blur.
+add_executable(tst_preview tst_preview.cpp
+    ../src/app/ui/PreviewPane.cpp
+    ../src/app/OcrWorker.cpp)
+target_include_directories(tst_preview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui)
+target_link_libraries(tst_preview PRIVATE egoboard_support Qt6::Widgets Qt6::Sql Qt6::Concurrent Qt6::Test KF6::ConfigCore KF6::ConfigWidgets)
+target_compile_options(tst_preview PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME tst_preview COMMAND tst_preview)
+
+# Wheel-over-tray-icon icon state machine (header-only, so no extra sources)
 add_executable(tst_traycycle tst_traycycle.cpp)
 target_include_directories(tst_traycycle PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/core)
 target_link_libraries(tst_traycycle PRIVATE Qt6::Core Qt6::Test)
@@ -209,9 +246,29 @@ add_test(NAME tst_traycycle COMMAND tst_traycycle)
 # Shortcut cheatsheet (? in the main window): static content, offscreen-safe
 add_executable(tst_cheatsheet tst_cheatsheet.cpp ../src/app/ui/ShortcutCheatsheet.cpp)
 target_include_directories(tst_cheatsheet PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui ${CMAKE_CURRENT_SOURCE_DIR}/../src/core)
-target_link_libraries(tst_cheatsheet PRIVATE Qt6::Widgets Qt6::Test)
+target_link_libraries(tst_cheatsheet PRIVATE egoboard_support Qt6::Widgets Qt6::Test)
 target_compile_options(tst_cheatsheet PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_cheatsheet COMMAND tst_cheatsheet)
+
+# P9-28: transform chain dialog keyboard-only add/remove/reorder, focus return.
+# No ScriptActionManager: the built-in transform path is what is under test.
+add_executable(tst_chaindialog tst_chaindialog.cpp)
+target_include_directories(tst_chaindialog PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_link_libraries(tst_chaindialog PRIVATE egoboard_support Qt6::Widgets Qt6::Test)
+target_compile_options(tst_chaindialog PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME tst_chaindialog COMMAND tst_chaindialog)
+
+# P9-28: quick-paste activation is exactly-once for mouse and keyboard. The
+# popup is shown offscreen; layer-shell stays unavailable, which only selects
+# the plain move() placement path (the list is what the test drives).
+add_executable(tst_quickpaste tst_quickpaste.cpp
+    ../src/app/ui/QuickPasteMenu.cpp
+    ../src/app/KWinCursorTracker.cpp
+    ../src/app/LayerShellHelper.cpp)
+target_include_directories(tst_quickpaste PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src ${CMAKE_BINARY_DIR}/generated)
+target_link_libraries(tst_quickpaste PRIVATE egoboard::core egoboard_support Qt6::Widgets Qt6::DBus Qt6::Test)
+target_compile_options(tst_quickpaste PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME tst_quickpaste COMMAND tst_quickpaste)
 
 # First-run tour (U15): data-only steps + offscreen navigation, same pattern
 add_executable(tst_tour tst_tour.cpp)

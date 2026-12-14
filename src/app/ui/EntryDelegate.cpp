@@ -217,15 +217,33 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     if (hovered && !selected && enabled)
         painter->fillRect(option.rect, DesignTokens::hoverBackground(option.palette));
 
+    // Selected row: a slim accent bar on the left edge marks the current
+    // entry without relying on the selection fill alone.
+    if (selected && enabled) {
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(DesignTokens::rowAccent(option.palette));
+        painter->drawRoundedRect(QRect(option.rect.left(), option.rect.top() + DesignTokens::SpaceS,
+                                       DesignTokens::RowAccentWidth,
+                                       option.rect.height() - 2 * DesignTokens::SpaceS),
+                                 DesignTokens::RadiusS, DesignTokens::RadiusS);
+    }
+
     const DesignTokens::RowMetrics metrics = DesignTokens::rowMetrics(m_rowPadding);
     const int left = option.rect.left();
     const int top = option.rect.top();
 
-    // Type icon.
+    // Type icon, in a quiet tile so the glyph reads as one unit with the row.
     const QIcon icon =
         QIcon::fromTheme(typeIconName(index.data(ClipboardListModel::TypeRole).toInt()));
-    icon.paint(painter, QRect(left + metrics.margin, top + (option.rect.height() - metrics.iconSize) / 2,
-                              metrics.iconSize, metrics.iconSize),
+    const QRect tile(left + metrics.margin,
+                     top + (option.rect.height() - DesignTokens::IconTileSize) / 2,
+                     DesignTokens::IconTileSize, DesignTokens::IconTileSize);
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(DesignTokens::iconTileFill(option.palette, selected));
+    painter->drawRoundedRect(tile, DesignTokens::RadiusL, DesignTokens::RadiusL);
+    icon.paint(painter,
+               QRect(tile.center().x() - metrics.iconSize / 2,
+                     tile.center().y() - metrics.iconSize / 2, metrics.iconSize, metrics.iconSize),
                Qt::AlignCenter, enabled ? QIcon::Normal : QIcon::Disabled);
 
     // Right-hand badges.

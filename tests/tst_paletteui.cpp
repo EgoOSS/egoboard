@@ -2,11 +2,13 @@
 
 #include "ClipboardRecord.h"
 #include "CommandPalette.h"
+#include "DesignTokens.h"
 #include "ScriptActionManager.h"
 #include "SnippetManager.h"
 #include "StorageManager.h"
 
 #include <QDateTime>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
@@ -37,6 +39,7 @@ private slots:
     void emptyInputShowsRecentSearchesAndCommands();
     void ghostSuffixIsTheCompletableRemainder();
     void historyRowsCarryTypeAndSource();
+    void historyRowsPaintTileAndAccent();
 
 private:
     QModelIndex firstRow() const;
@@ -362,6 +365,42 @@ void TestPaletteUi::historyRowsCarryTypeAndSource()
     QCOMPARE(row.data(Qt::UserRole + 2).toInt(), int(ContentType::Image));
     QCOMPARE(row.data(Qt::UserRole + 3).toString(), QStringLiteral("Spectacle"));
     QVERIFY(row.data(Qt::UserRole + 1).toLongLong() > 0);
+}
+
+void TestPaletteUi::historyRowsPaintTileAndAccent()
+{
+    ClipboardRecord record;
+    record.type = ContentType::Image;
+    record.hash = QByteArrayLiteral("hash-tile");
+    record.textData = QStringLiteral("tile-probe");
+    record.preview = QStringLiteral("tile-probe");
+    record.sourceApp = QStringLiteral("Spectacle");
+    record.timestamp = QDateTime::currentMSecsSinceEpoch();
+    record.sizeBytes = 42;
+    m_storage->insertOrUpdate(record);
+    m_palette->setRecentSearches({});
+    m_palette->setRecentCommands({});
+    m_palette->openPalette();
+    type(QStringLiteral("tile-probe"));
+    QVERIFY(m_list->model()->rowCount() >= 1);
+    m_list->show();
+    QTest::qWait(30);
+    const QRect rect = m_list->visualRect(firstRow());
+    QVERIFY(rect.isValid());
+    const QImage image = m_list->viewport()->grab().toImage();
+    QVERIFY(!image.isNull());
+    const QPalette pal = m_list->palette();
+    const QColor accent = DesignTokens::rowAccent(pal);
+    bool sawAccent = false;
+    for (int y = rect.top(); y <= rect.bottom() && !sawAccent; ++y) {
+        for (int x = rect.left(); x < qMin(rect.left() + 6, image.width()); ++x) {
+            const QColor c = image.pixelColor(x, y);
+            if (qAbs(c.red() - accent.red()) <= 24 && qAbs(c.green() - accent.green()) <= 24
+                && qAbs(c.blue() - accent.blue()) <= 24)
+                sawAccent = true;
+        }
+    }
+    QVERIFY2(sawAccent, "selected palette row accent not painted");
 }
 
 QTEST_MAIN(TestPaletteUi)

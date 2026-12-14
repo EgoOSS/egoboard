@@ -1321,6 +1321,14 @@ void SettingsManager::resetPageToDefaults(SettingsPage page)
         setNotificationsEnabled(true);
         setCaptureSoundEnabled(true);
         setCaptureNotificationEnabled(true);
+        setCloseAfterPaste(true);
+        setBumpOnPaste(true);
+        setPasteAsPlainText(false);
+        setPortalPasteEnabled(false);
+        break;
+    case SettingsPage::Appearance:
+        // P9-29: the appearance knobs have their own page, so they reset with
+        // it and no longer ride along with General.
         setTheme(QStringLiteral("system"));
         setIconTheme(QStringLiteral("system"));
         setFontPointDelta(0);
@@ -1335,10 +1343,6 @@ void SettingsManager::resetPageToDefaults(SettingsPage page)
         setShowEntryIndex(false);
         setShowUseCountBadge(false);
         setPrivacyBlur(false);
-        setCloseAfterPaste(true);
-        setBumpOnPaste(true);
-        setPasteAsPlainText(false);
-        setPortalPasteEnabled(false);
         break;
     case SettingsPage::Capture:
         setMonitorPrimarySelection(false);
@@ -1370,6 +1374,7 @@ void SettingsManager::resetPageToDefaults(SettingsPage page)
         setPreviewCodeHighlight(true);
         setPreviewLinkify(true);
         setPreviewColorSwatches(true);
+        setPreviewPlainTextOnly(true);
         setTimelineEnabled(true);
         setOcrEnabled(true);
         setOcrLanguage(QStringLiteral("eng"));
@@ -1636,6 +1641,7 @@ QJsonObject SettingsManager::exportToJson() const
     root.insert(QStringLiteral("previewCodeHighlight"), previewCodeHighlight());
     root.insert(QStringLiteral("previewLinkify"), previewLinkify());
     root.insert(QStringLiteral("previewColorSwatches"), previewColorSwatches());
+    root.insert(QStringLiteral("previewPlainTextOnly"), previewPlainTextOnly());
     // Automation
     root.insert(QStringLiteral("disabledScripts"), stringListToJson(disabledScripts()));
     root.insert(QStringLiteral("hiddenTransforms"), stringListToJson(hiddenTransforms()));

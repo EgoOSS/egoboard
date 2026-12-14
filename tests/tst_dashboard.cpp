@@ -19,6 +19,9 @@
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QListWidget>
+#include <QPushButton>
+#include <QDialogButtonBox>
+#include <QBoxLayout>
 #include <QTemporaryDir>
 
 #include "StorageManager.h"
@@ -63,6 +66,7 @@ private slots:
     void dashboardCommandParsesAndResolves();
     void contrastHoldsOverInstalledSchemes();
     void aggregatesStayBounded();
+    void dialogShellPolishMatchesMainWindow();
 };
 
 void TestDashboard::aggregatesFixtureCountsByDayAppTypeAndSize()
@@ -337,6 +341,54 @@ void TestDashboard::aggregatesStayBounded()
     const qint64 elapsed = timer.elapsed();
     QCOMPARE(stats.totalEntries, qint64(2000));
     QVERIFY2(elapsed < 500, qPrintable(QStringLiteral("aggregates took %1 ms").arg(elapsed)));
+}
+
+void TestDashboard::dialogShellPolishMatchesMainWindow()
+{
+    // The polished shell reaches the dialog and its panel: the same outer
+    // margin and section gap as the main window, and the 32 px floor on
+    // Refresh and the button box (UiHelpers::styleDialog*).
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    StorageManager storage(dir.filePath(QStringLiteral("dashboard-polish.db")));
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    QVERIFY(storage.insertOrUpdate(makeDashboardRecord(QByteArrayLiteral("dp-1"), ContentType::Text,
+                                                       QStringLiteral("firefox"), now, 120))
+            != 0);
+
+    DashboardDialog dialog(&storage);
+    dialog.show();
+    QTest::qWait(20);
+    QVERIFY(dialog.layout());
+    QCOMPARE(dialog.layout()->contentsMargins().left(), DesignTokens::WindowMargin);
+    QCOMPARE(dialog.layout()->contentsMargins().top(), DesignTokens::WindowMargin);
+    auto *box = qobject_cast<QBoxLayout *>(dialog.layout());
+    QVERIFY(box);
+    QCOMPARE(box->spacing(), DesignTokens::SectionSpacing);
+
+    auto *panel = dialog.findChild<DashboardPanel *>();
+    QVERIFY(panel);
+    QVERIFY(panel->layout());
+    QCOMPARE(panel->layout()->contentsMargins().left(), DesignTokens::WindowMargin);
+    auto *panelBox = qobject_cast<QBoxLayout *>(panel->layout());
+    QVERIFY(panelBox);
+    QCOMPARE(panelBox->spacing(), DesignTokens::SectionSpacing);
+
+    QPushButton *refresh = nullptr;
+    for (QPushButton *button : dialog.findChildren<QPushButton *>()) {
+        if (button->text().contains(QStringLiteral("Refresh"), Qt::CaseInsensitive))
+            refresh = button;
+        QVERIFY2(button->minimumHeight() >= DesignTokens::TouchTargetCompact,
+                 qPrintable(button->text()));
+    }
+    QVERIFY(refresh);
+    QVERIFY(!refresh->accessibleName().isEmpty());
+    auto *buttons = dialog.findChild<QDialogButtonBox *>();
+    QVERIFY(buttons);
+    for (QAbstractButton *button : buttons->buttons())
+        QVERIFY(button->minimumHeight() >= DesignTokens::TouchTargetCompact);
+    QCOMPARE(dialog.stats().totalEntries, qint64(1));
+    dialog.close();
 }
 
 QTEST_MAIN(TestDashboard)

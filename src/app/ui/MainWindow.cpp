@@ -163,18 +163,19 @@ void MainWindow::buildUi()
     m_central = central;
     auto *layout = new QVBoxLayout(central);
     m_centralLayout = layout;
-    layout->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceS,
-                               DesignTokens::SpaceS, DesignTokens::SpaceS);
-    layout->setSpacing(DesignTokens::SpaceXs);
+    layout->setContentsMargins(DesignTokens::WindowMargin, DesignTokens::WindowMargin,
+                               DesignTokens::WindowMargin, DesignTokens::WindowMargin);
+    layout->setSpacing(DesignTokens::SectionSpacing);
 
     // --- filter bar: search row + collapsible filter row (U2) ----------------
     m_filterWidget = new QWidget(central);
     auto *filterStack = new QVBoxLayout(m_filterWidget);
     filterStack->setContentsMargins(0, 0, 0, 0);
-    filterStack->setSpacing(DesignTokens::SpaceXs);
+    filterStack->setSpacing(DesignTokens::SpaceS);
 
     auto *searchRow = new QHBoxLayout();
     searchRow->setContentsMargins(0, 0, 0, 0);
+    searchRow->setSpacing(DesignTokens::SpaceS);
 
     m_search = new QLineEdit(m_filterWidget);
     m_search->setPlaceholderText(tr("Search history…  •  app:firefox  has:ocr  -word  OR  /regex/"));
@@ -213,6 +214,8 @@ void MainWindow::buildUi()
     m_filtersButton->setToolTip(tr("Show or hide type, date, source, tag and sort filters"));
     m_filtersButton->setAccessibleName(tr("Filter options"));
     m_filtersButton->setAccessibleDescription(m_filtersButton->toolTip());
+    m_filtersButton->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    m_filtersButton->setCursor(Qt::PointingHandCursor);
     searchRow->addWidget(m_filtersButton);
 
     // Saved searches ("smart folders"): apply or store the current filter.
@@ -241,6 +244,7 @@ void MainWindow::buildUi()
 
     const auto comboPolicy = [](QComboBox *combo) {
         combo->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Fixed);
+        combo->setMinimumHeight(DesignTokens::TouchTargetCompact);
         combo->setMinimumContentsLength(8);
         combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     };
@@ -326,6 +330,7 @@ void MainWindow::buildUi()
     m_timelineCombo->setAccessibleName(tr("Filter by day"));
     m_timelineCombo->setAccessibleDescription(
         tr("Condensed timeline: pick a day to filter the history"));
+    m_timelineCombo->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_timelineCombo->hide();
     layout->addWidget(m_timelineCombo);
     connect(m_timelineCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
@@ -410,8 +415,11 @@ void MainWindow::buildUi()
     // R2: bulk-action bar for multi-select (hidden unless >1 row selected).
     m_bulkBar = new QWidget(central);
     auto *bulkLayout = new QHBoxLayout(m_bulkBar);
-    bulkLayout->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceXs,
-                                   DesignTokens::SpaceS, DesignTokens::SpaceXs);
+    m_bulkBar->setStyleSheet(QStringLiteral("QWidget { background: palette(window); "
+                                            "border: 1px solid palette(mid); border-radius: %1px; }")
+                                 .arg(DesignTokens::RadiusXl));
+    bulkLayout->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceS,
+                                   DesignTokens::SpaceM, DesignTokens::SpaceS);
     bulkLayout->setSpacing(DesignTokens::SpaceS);
     m_bulkCount = new QLabel(m_bulkBar);
     m_bulkCount->setAccessibleName(tr("Selected entries count"));
@@ -451,6 +459,8 @@ void MainWindow::buildUi()
     // --- actions ------------------------------------------------------------
     m_toolbar = addToolBar(tr("Toolbar"));
     m_toolbar->setMovable(false);
+    m_toolbar->setIconSize(QSize(DesignTokens::IconM, DesignTokens::IconM));
+    m_toolbar->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_toolbar->setToolButtonStyle(m_ctx.settings()->toolbarIconOnly()
                                       ? Qt::ToolButtonIconOnly
                                       : Qt::ToolButtonTextBesideIcon);

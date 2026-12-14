@@ -53,10 +53,11 @@ void ClipboardListModel::onEntryTouched(qint64 id)
         return;
     const int row = rowForId(id);
     if (row < 0) {
-        // The entry is not in the loaded window; a filtered view may now
-        // include it, so reload there and leave the plain view alone.
-        if (!m_filter.isTrivial())
-            refresh();
+        // The entry is outside the loaded window. A touch makes it the newest
+        // row, so it belongs at the top now: reload from page 1. Leaving the
+        // plain view alone here dropped the touch silently, and the entry
+        // stayed invisible until the next reload.
+        refresh();
         return;
     }
     if (m_filter.sortMode != FilterSpec::SortMode::Newest) {

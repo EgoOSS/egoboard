@@ -83,6 +83,12 @@ void AppearancePreview::paintEvent(QPaintEvent *)
             painter.setPen(Qt::NoPen);
             painter.setBrush(pal.color(QPalette::Highlight));
             painter.drawRect(QRect(1, top, width() - 2, rowHeight));
+            // Same selected-row accent as the live list (EntryDelegate).
+            painter.setBrush(DesignTokens::rowAccent(pal));
+            painter.drawRoundedRect(
+                QRect(1, top + DesignTokens::SpaceS, DesignTokens::RowAccentWidth,
+                      rowHeight - 2 * DesignTokens::SpaceS),
+                DesignTokens::RadiusS, DesignTokens::RadiusS);
         } else if (hovered) {
             painter.setPen(Qt::NoPen);
             painter.setBrush(DesignTokens::hoverBackground(pal));
@@ -91,11 +97,18 @@ void AppearancePreview::paintEvent(QPaintEvent *)
         const QColor titleColor = DesignTokens::previewTextColor(pal, selected, true);
         const QColor metaColor = DesignTokens::metaTextColor(pal, selected, true);
 
-        const int left = 1 + metrics.margin;
+        // Same icon tile as the live list: glyph centred in metrics.tileSize.
+        const QRect tile(1 + metrics.margin, top + (rowHeight - metrics.tileSize) / 2,
+                          metrics.tileSize, metrics.tileSize);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(DesignTokens::iconTileFill(pal, selected));
+        painter.drawRoundedRect(tile, DesignTokens::RadiusL, DesignTokens::RadiusL);
         const QIcon icon = QIcon::fromTheme(iconName);
         icon.paint(&painter,
-                   QRect(left, top + (rowHeight - metrics.iconSize) / 2, metrics.iconSize,
-                         metrics.iconSize));
+                   QRect(tile.center().x() - metrics.iconSize / 2,
+                         tile.center().y() - metrics.iconSize / 2, metrics.iconSize,
+                         metrics.iconSize),
+                   Qt::AlignCenter);
 
         const int textLeft = metrics.contentLeft(1);
         QFont titleFont = font();

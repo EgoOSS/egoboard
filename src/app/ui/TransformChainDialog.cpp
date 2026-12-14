@@ -6,6 +6,7 @@
 
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
 #include <QPlainTextEdit>
@@ -23,6 +24,7 @@ TransformChainDialog::TransformChainDialog(const QString &inputText, ScriptActio
     setMinimumSize(560, 400); // narrow windows compress instead of clipping (R1)
 
     auto *layout = new QVBoxLayout(this);
+    UiHelpers::styleDialog(this);
     auto *splitter = new QSplitter(Qt::Horizontal, this);
 
     // Available
@@ -30,6 +32,10 @@ TransformChainDialog::TransformChainDialog(const QString &inputText, ScriptActio
     auto *leftLay = new QVBoxLayout(left);
     leftLay->addWidget(new QLabel(tr("Available transforms (double-click to add):"), left));
     m_available = new QListWidget(left);
+    m_available->setObjectName(QStringLiteral("availableTransforms"));
+    m_available->setAccessibleName(tr("Available transforms"));
+    m_available->setAccessibleDescription(
+        tr("Press Enter to add the highlighted transform to the chain"));
     UiHelpers::styleItemList(m_available);
     leftLay->addWidget(m_available, 1);
 
@@ -38,14 +44,28 @@ TransformChainDialog::TransformChainDialog(const QString &inputText, ScriptActio
     auto *midLay = new QVBoxLayout(mid);
     midLay->addWidget(new QLabel(tr("Chain (in order):"), mid));
     m_chain = new QListWidget(mid);
+    m_chain->setObjectName(QStringLiteral("transformChain"));
+    m_chain->setAccessibleName(tr("Transform chain"));
+    m_chain->setAccessibleDescription(
+        tr("Applied top to bottom; Delete removes, Alt+Up and Alt+Down reorder"));
     UiHelpers::styleItemList(m_chain);
     m_chain->setDragDropMode(QAbstractItemView::InternalMove);
+    // The chain list owns the keyboard reorder/remove keys (see eventFilter).
+    m_chain->installEventFilter(this);
     midLay->addWidget(m_chain, 1);
     auto *upDown = new QHBoxLayout();
     auto *upBtn = new QPushButton(tr("↑ Up"), mid);
     auto *downBtn = new QPushButton(tr("↓ Down"), mid);
     auto *removeBtn = new QPushButton(tr("Remove"), mid);
     auto *clearBtn = new QPushButton(tr("Clear"), mid);
+    UiHelpers::ensureControlHeight(upBtn);
+    UiHelpers::ensureControlHeight(downBtn);
+    UiHelpers::ensureControlHeight(removeBtn);
+    UiHelpers::ensureControlHeight(clearBtn);
+    upBtn->setAccessibleName(tr("Move the selected transform up"));
+    downBtn->setAccessibleName(tr("Move the selected transform down"));
+    removeBtn->setAccessibleName(tr("Remove the selected transform"));
+    clearBtn->setAccessibleName(tr("Clear the transform chain"));
     upDown->addWidget(upBtn);
     upDown->addWidget(downBtn);
     upDown->addWidget(removeBtn);
@@ -73,8 +93,9 @@ TransformChainDialog::TransformChainDialog(const QString &inputText, ScriptActio
     layout->addWidget(m_error);
 
     auto *hint = UiHelpers::makeHint(
-        tr("Chain is applied left→right. JSON transforms, Base64, URL encode etc. Scripts from "
-           "<code>~/.local/share/egoboard/actions/*.js</code> are listed under <i>Scripts</i> if present."),
+        tr("Chain is applied top→bottom. Enter adds the highlighted transform, Delete removes the "
+           "selected one, Alt+Up / Alt+Down reorder it. Scripts from "
+           "<code>~/.local/share/egoboard/actions/*.js</code> are listed as [JS] rows if present."),
         this);
     layout->addWidget(hint);
 
@@ -83,6 +104,7 @@ TransformChainDialog::TransformChainDialog(const QString &inputText, ScriptActio
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    UiHelpers::styleDialogButtons(buttons);
 
     // Populate available
     for (const auto &d : TransformEngine::allDescriptors()) {
@@ -113,28 +135,21 @@ TransformChainDialog::TransformChainDialog(const QString &inputText, ScriptActio
         auto *ni = new QListWidgetItem(it->text(), m_chain);
         ni->setData(Qt::UserRole, name);
         ni->setData(Qt::UserRole + 1, kind);
+        // Adding is a repeat action: the keyboard stays in the list to add more.
+        m_available->setFocus(Qt::OtherFocusReason);
         rebuildPreview();
     });
     connect(m_chain, &QListWidget::itemActivated, this, [this](QListWidgetItem *it){
-        if (!it) return;
-        const int row = m_chain->row(it);
-        delete it;
-        if (m_chain->count() > 0)
-            m_chain->setCurrentRow(qMin(row, m_chain->count() - 1));
-        rebuildPreview();
+        Q_UNUSED(it)
+        removeCurrent();
     });
     connect(m_chain->model(), &QAbstractItemModel::rowsMoved, this, [this](){ rebuildPreview(); });
     connect(upBtn, &QPushButton::clicked, this, &TransformChainDialog::moveUp);
     connect(downBtn, &QPushButton::clicked, this, &TransformChainDialog::moveDown);
-    connect(removeBtn, &QPushButton::clicked, this, [this]{
-        const int row = m_chain->currentRow();
-        delete m_chain->currentItem();
-        if (m_chain->count() > 0)
-            m_chain->setCurrentRow(qMin(row, m_chain->count() - 1));
-        rebuildPreview();
-    });
+    connect(removeBtn, &QPushButton::clicked, this, &TransformChainDialog::removeCurrent);
     connect(clearBtn, &QPushButton::clicked, this, [this]{
         m_chain->clear();
+        m_chain->setFocus(Qt::OtherFocusReason);
         rebuildPreview();
     });
 
@@ -148,6 +163,9 @@ void TransformChainDialog::moveUp()
     auto *it = m_chain->takeItem(row);
     m_chain->insertItem(row - 1, it);
     m_chain->setCurrentRow(row - 1);
+    // Both the buttons and Alt+Up land here: the chain list keeps the focus so
+    // repeated keyboard reorders need no tabbing back.
+    m_chain->setFocus(Qt::OtherFocusReason);
     rebuildPreview();
 }
 
@@ -158,7 +176,48 @@ void TransformChainDialog::moveDown()
     auto *it = m_chain->takeItem(row);
     m_chain->insertItem(row + 1, it);
     m_chain->setCurrentRow(row + 1);
+    m_chain->setFocus(Qt::OtherFocusReason);
     rebuildPreview();
+}
+
+void TransformChainDialog::removeCurrent()
+{
+    const int row = m_chain->currentRow();
+    if (row < 0 || row >= m_chain->count())
+        return;
+    delete m_chain->takeItem(row);
+    if (m_chain->count() > 0)
+        m_chain->setCurrentRow(qMin(row, m_chain->count() - 1));
+    m_chain->setFocus(Qt::OtherFocusReason);
+    rebuildPreview();
+}
+
+bool TransformChainDialog::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_chain && event->type() == QEvent::KeyPress) {
+        auto *keyEvent = static_cast<QKeyEvent *>(event);
+        switch (keyEvent->key()) {
+        case Qt::Key_Delete:
+        case Qt::Key_Backspace:
+            removeCurrent();
+            return true;
+        case Qt::Key_Up:
+            if (keyEvent->modifiers() & Qt::AltModifier) {
+                moveUp();
+                return true;
+            }
+            break;
+        case Qt::Key_Down:
+            if (keyEvent->modifiers() & Qt::AltModifier) {
+                moveDown();
+                return true;
+            }
+            break;
+        default:
+            break;
+        }
+    }
+    return QDialog::eventFilter(watched, event);
 }
 
 void TransformChainDialog::rebuildPreview()

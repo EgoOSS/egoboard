@@ -64,6 +64,10 @@ private:
     void applySearchHighlights();
     void updateImageView();
     void updateBlurOverlay();
+    // P9-30: re-render the current entry when the plain-text-only setting
+    // changes while a preview is open, without disturbing an edit or a
+    // transformed view.
+    void reapplyPreviewSettings();
     void setEditing(bool editing);
     void saveEdit();
 
@@ -110,6 +114,9 @@ private:
     ClipboardRecord m_current;
     QString m_originalText;
     bool m_isTransformed = false;
+    // P9-30: the plain-text-only mode used for the last render, so a settings
+    // change re-renders only when this mode actually flipped.
+    bool m_renderedPlainTextOnly = true;
     bool m_screencastActive = false; // R6: blur everything while sharing
     ScriptActionManager *m_scripts = nullptr;
     SettingsManager *m_settings = nullptr;

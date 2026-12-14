@@ -11,16 +11,128 @@
 #include "../LayerShellHelper.h"
 #include "../SettingsManager.h"
 
+#include <QApplication>
 #include <QDateTime>
 #include <QFrame>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPainter>
+#include <QPalette>
 #include <QScreen>
+#include <QStyledItemDelegate>
+#include <QStyle>
+#include <QStyleOptionViewItem>
 #include <QTimer>
 #include <QVBoxLayout>
+
+namespace {
+
+// One quick-paste row: number chip, type icon in a tile, title and meta.
+// The number and icon stay apart so the row scans as "1 · text · …" at a
+// glance; the selected row carries the same accent bar as the history list.
+class QuickPasteDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        const QFontMetrics metrics(option.font);
+        const int padding = DesignTokens::RowPaddingCompact;
+        return QSize(option.rect.width(),
+                     metrics.height() * 2 + 2 * padding + DesignTokens::SpaceXs);
+    }
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option,
+               const QModelIndex &index) const override
+    {
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
+        opt.text.clear();
+        opt.icon = QIcon();
+        QStyle *style = opt.widget ? opt.widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, opt.widget);
+        const bool selected = option.state & QStyle::State_Selected;
+        if (selected) {
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(DesignTokens::rowAccent(option.palette));
+            painter->drawRoundedRect(
+                QRect(option.rect.left(), option.rect.top() + DesignTokens::SpaceS,
+                      DesignTokens::RowAccentWidth,
+                      option.rect.height() - 2 * DesignTokens::SpaceS),
+                DesignTokens::RadiusS, DesignTokens::RadiusS);
+        }
+        const int left = option.rect.left() + DesignTokens::SpaceM;
+        const int top = option.rect.top();
+        const int height = option.rect.height();
+        const QFontMetrics metrics(option.font);
+        const QString number = QString::number(index.row() + 1);
+        painter->setPen(DesignTokens::previewTextColor(option.palette, selected, true));
+        painter->setFont(option.font);
+        const int numberWidth = metrics.horizontalAdvance(number) + 2 * DesignTokens::SpaceS;
+        const QRect numberRect(left, top + (height - metrics.height()) / 2, numberWidth,
+                               metrics.height());
+        painter->drawText(numberRect, Qt::AlignCenter, number);
+        const QRect tile(left + numberWidth + DesignTokens::SpaceS,
+                         top + (height - DesignTokens::IconTileSize) / 2,
+                         DesignTokens::IconTileSize, DesignTokens::IconTileSize);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(DesignTokens::iconTileFill(option.palette, selected));
+        painter->drawRoundedRect(tile, DesignTokens::RadiusL, DesignTokens::RadiusL);
+        const QIcon icon = index.data(Qt::DecorationRole).value<QIcon>();
+        if (!icon.isNull())
+            icon.paint(painter,
+                       QRect(tile.center().x() - DesignTokens::IconM / 2,
+                             tile.center().y() - DesignTokens::IconM / 2, DesignTokens::IconM,
+                             DesignTokens::IconM),
+                       Qt::AlignCenter);
+        const QString title = index.data(Qt::DisplayRole).toString();
+        const QStringList lines = title.split(QLatin1Char('\n'));
+        const QString firstLine = lines.isEmpty() ? QString() : lines.first();
+        const int textLeft = tile.right() + DesignTokens::SpaceM;
+        const int textWidth = option.rect.right() - DesignTokens::SpaceM - textLeft;
+        QFont titleFont = option.font;
+        titleFont.setWeight(QFont::DemiBold);
+        painter->setFont(titleFont);
+        painter->setPen(DesignTokens::previewTextColor(option.palette, selected, true));
+        painter->drawText(QRect(textLeft, top + DesignTokens::RowPaddingCompact, textWidth,
+                                metrics.height()),
+                          Qt::AlignVCenter | Qt::AlignLeft,
+                          metrics.elidedText(firstLine, Qt::ElideRight, qMax(0, textWidth)));
+        if (lines.size() > 1) {
+            painter->setFont(option.font);
+            painter->setPen(DesignTokens::metaTextColor(option.palette, selected, true));
+            painter->drawText(QRect(textLeft,
+                                    top + DesignTokens::RowPaddingCompact + metrics.height() + 2,
+                                    textWidth, metrics.height()),
+                              Qt::AlignVCenter | Qt::AlignLeft,
+                              metrics.elidedText(lines.at(1), Qt::ElideRight, qMax(0, textWidth)));
+        }
+        painter->restore();
+    }
+};
+
+QString typeIconName(ContentType type)
+{
+    switch (type) {
+    case ContentType::Image:
+        return QStringLiteral("image-x-generic");
+    case ContentType::RichText:
+        return QStringLiteral("text-html");
+    case ContentType::Files:
+        return QStringLiteral("folder");
+    case ContentType::Text:
+    default:
+        return QStringLiteral("text-x-generic");
+    }
+}
+
+} // namespace
 
 QuickPasteMenu::QuickPasteMenu(StorageManager *storage, int itemCount, QWidget *parent)
     : QWidget(parent, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint)
@@ -61,6 +173,7 @@ QuickPasteMenu::QuickPasteMenu(StorageManager *storage, int itemCount, QWidget *
     m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_list->setAccessibleName(tr("Quick paste entries"));
     m_list->setAccessibleDescription(tr("Recent entries; click, press 1-9, or Enter to paste"));
+    m_list->setItemDelegate(new QuickPasteDelegate(m_list));
     UiHelpers::styleItemList(m_list);
     layout->addWidget(m_list, 1);
 
@@ -208,8 +321,11 @@ void QuickPasteMenu::refreshList()
     for (int i = 0; i < m_rows.size(); ++i) {
         const ClipboardRecord &record = m_rows.at(i);
         auto *item = new QListWidgetItem(m_list);
-        QString title = QStringLiteral("%1  %2").arg(i + 1).arg(
-            record.preview.isEmpty() ? tr("—") : record.preview);
+        // The delegate paints the number and the tile, so the item text stays
+        // the plain preview (accessible) instead of a "1  text" prefix.
+        item->setIcon(QIcon::fromTheme(typeIconName(record.type)));
+        const QString preview = record.preview.isEmpty() ? tr("—") : record.preview;
+        QString title = preview;
         if (m_twoLine) {
             title = metrics.elidedText(title, Qt::ElideRight, 420);
             item->setText(title + QLatin1Char('\n') + metaLine(record));

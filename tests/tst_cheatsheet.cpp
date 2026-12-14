@@ -2,6 +2,12 @@
 
 #include "ShortcutCheatsheet.h"
 
+#include "DesignTokens.h"
+#include "UiHelpers.h"
+
+#include <QAbstractButton>
+#include <QDialogButtonBox>
+#include <QLayout>
 #include <QTableWidget>
 
 class TestCheatsheet : public QObject
@@ -11,6 +17,8 @@ class TestCheatsheet : public QObject
 private slots:
     void defaultSectionsCoverEveryArea();
     void dialogBuildsAllRows();
+    void dialogShellPolishMatchesMainWindow();
+    void keyboardNavigatesEveryShortcutRow();
 };
 
 void TestCheatsheet::defaultSectionsCoverEveryArea()
@@ -63,6 +71,62 @@ void TestCheatsheet::dialogBuildsAllRows()
     QCOMPARE(tables.size(), 1);
     QCOMPARE(tables.first()->rowCount(), expected);
     QVERIFY(!tables.first()->accessibleName().isEmpty());
+    dialog.close();
+}
+
+void TestCheatsheet::keyboardNavigatesEveryShortcutRow()
+{
+    const QList<ShortcutCheatsheet::Section> sections = ShortcutCheatsheet::defaultSections();
+    int shortcutRows = 0;
+    for (const auto &section : sections)
+        shortcutRows += section.rows.size();
+
+    ShortcutCheatsheet dialog(sections);
+    dialog.show();
+    QTest::qWait(20);
+    QTableWidget *table = dialog.findChild<QTableWidget *>();
+    QVERIFY(table);
+    // The table is the dialog's keyboard entry point, so arrow keys work
+    // without tabbing first.
+    QCOMPARE(dialog.focusProxy(), table);
+    QVERIFY(table->currentRow() >= 0);
+
+    // Every stop is a shortcut row: the section titles are skipped.
+    QVERIFY(table->item(table->currentRow(), 0)->flags() & Qt::ItemIsSelectable);
+    int visited = 0;
+    int guard = table->rowCount() + 1;
+    while (guard-- > 0) {
+        QTableWidgetItem *keys = table->item(table->currentRow(), 0);
+        QVERIFY(keys);
+        QVERIFY2(keys->flags() & Qt::ItemIsSelectable,
+                 qPrintable(QStringLiteral("stopped on a section title: %1").arg(keys->text())));
+        QVERIFY(!keys->text().isEmpty());
+        ++visited;
+        const int rowBefore = table->currentRow();
+        QTest::keyClick(table, Qt::Key_Down);
+        if (table->currentRow() == rowBefore)
+            break;
+    }
+    QCOMPARE(visited, shortcutRows);
+    dialog.close();
+}
+
+void TestCheatsheet::dialogShellPolishMatchesMainWindow()
+{
+    ShortcutCheatsheet dialog(ShortcutCheatsheet::defaultSections());
+    dialog.show();
+    QTest::qWait(20);
+    QVERIFY(dialog.layout());
+    QCOMPARE(dialog.layout()->contentsMargins().left(), DesignTokens::WindowMargin);
+    QTableWidget *table = dialog.findChild<QTableWidget *>();
+    QVERIFY(table);
+    QVERIFY(table->alternatingRowColors());
+    QVERIFY(table->styleSheet().contains(QStringLiteral("palette(base)")));
+    auto *box = dialog.findChild<QDialogButtonBox *>();
+    QVERIFY(box);
+    for (QAbstractButton *button : box->buttons())
+        QVERIFY2(button->minimumHeight() >= DesignTokens::TouchTargetCompact,
+                 qPrintable(button->text()));
     dialog.close();
 }
 

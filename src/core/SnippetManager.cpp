@@ -118,50 +118,45 @@ QString SnippetManager::expand(const QString &tmpl, const QString &clipboardText
     const QString datetime = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
     const QString ts = QString::number(QDateTime::currentMSecsSinceEpoch());
 
-    // Support {{clipboard}}, {{text}}, {{selection}} as aliases; also {{date}}, {{time}}, {{datetime}}, {{timestamp}}, {{ts}}
-    // We also support whitespace inside braces: {{ clipboard }}.
-    // Use regex to be safe for future extensions; fallback to simple replace for speed on trivial templates.
-    QString out = tmpl;
-    // Fast path: direct replacements for the common forms (no regex overhead for most snippet)
-    out.replace(QStringLiteral("{{clipboard}}"), clipboardText);
-    out.replace(QStringLiteral("{{text}}"), clipboardText);
-    out.replace(QStringLiteral("{{selection}}"), clipboardText);
-    out.replace(QStringLiteral("{{date}}"), date);
-    out.replace(QStringLiteral("{{time}}"), time);
-    out.replace(QStringLiteral("{{datetime}}"), datetime);
-    out.replace(QStringLiteral("{{timestamp}}"), ts);
-    out.replace(QStringLiteral("{{ts}}"), ts);
-
-    // Regex for whitespace variants and case where clipboard alias appears with spaces
-    // e.g. {{ clipboard }}, {{ DATE }} — we normalize to lower for those.
+    // Support {{clipboard}}, {{text}}, {{selection}} as aliases; also {{date}}, {{time}}, {{datetime}}, {{timestamp}}, {{ts}}.
+    // Whitespace inside braces is accepted ({{ clipboard }}), and keys are
+    // case-insensitive ({{ DATE }}).
+    //
+    // One pass over the template only: the clipboard text is appended verbatim
+    // and never rescanned. Sequential QString::replace() calls would expand a
+    // placeholder that arrived inside the clipboard payload (copying the
+    // literal "{{date}}" would silently become today's date), which mutates
+    // user content the snippet must not touch.
     static const QRegularExpression re(QStringLiteral("\\{\\{\\s*(\\w+)\\s*\\}\\}"));
-    // Only run regex if there are still braces left
-    if (out.contains(QStringLiteral("{{"))) {
-        QString result;
-        result.reserve(out.size() * 2);
-        int lastPos = 0;
-        auto it = re.globalMatch(out);
-        while (it.hasNext()) {
-            const auto m = it.next();
-            result.append(out.mid(lastPos, m.capturedStart() - lastPos));
-            const QString key = m.captured(1).toLower();
-            if (key == QLatin1String("clipboard") || key == QLatin1String("text") || key == QLatin1String("selection"))
-                result.append(clipboardText);
-            else if (key == QLatin1String("date"))
-                result.append(date);
-            else if (key == QLatin1String("time"))
-                result.append(time);
-            else if (key == QLatin1String("datetime"))
-                result.append(datetime);
-            else if (key == QLatin1String("timestamp") || key == QLatin1String("ts"))
-                result.append(ts);
-            else
-                result.append(m.captured(0)); // unknown placeholder — keep as-is
-            lastPos = m.capturedEnd();
+    QString out;
+    out.reserve(tmpl.size() + clipboardText.size());
+    int lastPos = 0;
+    auto it = re.globalMatch(tmpl);
+    while (it.hasNext()) {
+        const auto m = it.next();
+        out.append(tmpl.mid(lastPos, m.capturedStart() - lastPos));
+        const QString key = m.captured(1).toLower();
+        if (key == QLatin1String("clipboard") || key == QLatin1String("text") || key == QLatin1String("selection"))
+            out.append(clipboardText);
+        else if (key == QLatin1String("date"))
+            out.append(date);
+        else if (key == QLatin1String("time"))
+            out.append(time);
+        else if (key == QLatin1String("datetime"))
+            out.append(datetime);
+        else if (key == QLatin1String("timestamp") || key == QLatin1String("ts"))
+            out.append(ts);
+        else
+            out.append(m.captured(0)); // unknown placeholder — keep as-is
+        lastPos = m.capturedEnd();
+        // Bound growth during the pass: a large clipboard repeated by many
+        // aliases must not build a giant intermediate string before the cap.
+        if (out.size() > kMaxExpandedChars) {
+            out.truncate(kMaxExpandedChars);
+            return out;
         }
-        result.append(out.mid(lastPos));
-        out = result;
     }
+    out.append(tmpl.mid(lastPos));
     return bounded(out);
 }
 

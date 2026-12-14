@@ -22,16 +22,31 @@ inline constexpr int SpaceXs = 4;
 inline constexpr int SpaceS = 6;
 inline constexpr int SpaceM = 8;
 inline constexpr int SpaceL = 12;
+inline constexpr int SpaceXl = 16;
+
+// Shell spacing: one outer margin and one gap between the window sections
+// (search, chips, timeline, list, bulk bar), so the top-to-bottom rhythm is
+// the same at every width instead of each layout picking its own inset.
+inline constexpr int WindowMargin = SpaceM;
+inline constexpr int SectionSpacing = SpaceM;
 
 // Corner radii.
 inline constexpr int RadiusS = 3;
 inline constexpr int RadiusM = 4;
 inline constexpr int RadiusL = 6;
+inline constexpr int RadiusXl = 8;
 
 // Icon sizes.
 inline constexpr int IconS = 16;
 inline constexpr int IconM = 18;
 inline constexpr int IconL = 22;
+inline constexpr int IconXl = 32;
+
+// History-row accents: the tile behind the type icon and the bar on the
+// selected row. The tile is larger than the icon so the glyph sits in a
+// calm rounded surface; the bar is narrower than the smallest spacing step.
+inline constexpr int IconTileSize = 30;
+inline constexpr int RowAccentWidth = 3;
 
 // Minimum interactive target (touch/mouse). Compact keeps 32 px, the WCAG
 // "pointer target spacing" floor (2.5.8) stays at 24 px, and the full
@@ -163,6 +178,7 @@ struct RowMetrics {
     int padding = RowPaddingComfortable; // vertical breathing room (density)
     int margin = SpaceM; // horizontal inset of the row content
     int iconSize = IconL; // content-type icon
+    int tileSize = IconTileSize; // tile behind the icon
     int badgeSize = IconS; // pin / sensitive badge
     int dotDiameter = 8; // group color dot
     int dotSpacing = SpaceXs; // gap between two dots
@@ -172,7 +188,7 @@ struct RowMetrics {
     int dotAdvance() const { return dotDiameter + dotSpacing; }
 
     // Left edge of the text block for a row starting at rowLeft.
-    int contentLeft(int rowLeft) const { return rowLeft + margin + iconSize + margin; }
+    int contentLeft(int rowLeft) const { return rowLeft + margin + tileSize + margin; }
 
     QSize sizeHint(const QFontMetrics &metrics, int width) const
     {
@@ -265,11 +281,41 @@ inline QColor toastBorder(const QPalette &palette)
     return palette.color(QPalette::Mid);
 }
 
+// Icon tile behind a row's type icon: a quiet raised surface derived from the
+// palette, so the icon reads as one unit with the row on every scheme.
+inline QColor iconTileFill(const QPalette &palette, bool selected)
+{
+    if (selected) {
+        QColor color = palette.color(QPalette::HighlightedText);
+        color.setAlpha(70);
+        return color;
+    }
+    QColor color = palette.color(QPalette::Highlight);
+    color.setAlpha(HoverAlpha);
+    return color;
+}
+
+// Selected-row accent bar: drawn on the highlight fill, so it uses the
+// highlighted-text color held to the text contrast floor against that fill
+// (the same derivation as selected row text).
+inline QColor rowAccent(const QPalette &palette)
+{
+    return TextAppearance::ensureContrast(
+        palette.color(QPalette::HighlightedText), palette.color(QPalette::Highlight),
+        TextAppearance::kTextContrastRatio);
+}
+
 // Timeline strip height follows the UI font (U5) instead of a fixed 48 px.
 inline int timelineHeightForFont(const QFontMetrics &metrics)
 {
     return qMax(44, qRound(metrics.height() * 2.6));
 }
+
+// Dashboard chart floors: the activity chart needs room for the value labels
+// over its tallest bar; the type/size charts are shorter two-axis summaries.
+// Both stay above the compact touch target so the focusable chart is tappable.
+inline constexpr int DashboardActivityMinHeight = 120;
+inline constexpr int DashboardChartMinHeight = 110;
 
 // --- row colors --------------------------------------------------------------
 
@@ -287,9 +333,17 @@ inline QColor metaTextColor(const QPalette &palette, bool selected, bool enabled
 {
     if (selected)
         return previewTextColor(palette, true, enabled);
-    // Secondary line: the palette's subdued role, which TextAppearance keeps
-    // above a readability floor on every surface it is drawn on.
-    return palette.color(enabled ? QPalette::Normal : QPalette::Disabled, QPalette::Mid);
+    if (!enabled)
+        // Disabled stays exactly as dim as the scheme drew it: dimmed is the point.
+        return palette.color(QPalette::Disabled, QPalette::Mid);
+    // Secondary line: the subdued role, pushed to the dim-text floor on both
+    // row surfaces (Base and AlternateBase). Read from the palette, not from a
+    // stylesheet, so the user's text-color override still reaches it.
+    const QColor mid = palette.color(QPalette::Mid);
+    return TextAppearance::ensureContrast(
+        TextAppearance::ensureContrast(mid, palette.color(QPalette::Base),
+                                       TextAppearance::kDimTextContrastRatio),
+        palette.color(QPalette::AlternateBase), TextAppearance::kDimTextContrastRatio);
 }
 
 inline QColor searchHighlightFill(const QPalette &palette, bool selected)
@@ -330,7 +384,15 @@ inline QColor timelineBarColor(const QPalette &palette, const TimelineBarState &
 
 inline QColor timelineCaptionColor(const QPalette &palette, bool selected)
 {
-    return palette.color(selected ? QPalette::Text : QPalette::Mid);
+    if (selected)
+        return palette.color(QPalette::Text);
+    // Day captions sit on Window (timeline strip) and Base (dashboard panel):
+    // hold the subdued role to the dim floor on both surfaces.
+    const QColor mid = palette.color(QPalette::Mid);
+    return TextAppearance::ensureContrast(
+        TextAppearance::ensureContrast(mid, palette.color(QPalette::Window),
+                                       TextAppearance::kDimTextContrastRatio),
+        palette.color(QPalette::Base), TextAppearance::kDimTextContrastRatio);
 }
 
 // Geometry of the 14-day histogram: shared by paintEvent and barIndexAt, so the

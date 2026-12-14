@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(egoboard
-    VERSION 0.2.1
+    VERSION 0.3.0
     DESCRIPTION "KDE Plasma clipboard history manager"
     LANGUAGES CXX C)
 
@@ -69,7 +69,7 @@ endif()
 
 # Human-facing release label. CMake's project VERSION remains numeric for
 # package tooling; the app and generated artifacts use this full label.
-set(EGOBOARD_VERSION "0.2.1")
+set(EGOBOARD_VERSION "0.3.0")
 
 # Embed the commit that produced this binary. Watch the active Git ref as a
 # configure dependency so a new commit refreshes the value on the next build.
@@ -246,6 +246,14 @@ add_library(egoboard_support STATIC
     src/app/ui/FirstRunTour.cpp
     src/app/ui/PaletteCommands.cpp
     src/app/ui/UiHelpers.cpp
+    # Widget sources linked by both the app and several test binaries; compiled
+    # once here instead of per target.
+    src/app/ui/EntryDelegate.cpp
+    src/app/ui/ExportImportDialogs.cpp
+    src/app/ui/GroupsDock.cpp
+    src/app/ui/SettingsStructure.cpp
+    src/app/ui/TimelineStrip.cpp
+    src/app/ui/TransformChainDialog.cpp
     src/core/GroupTreeModel.cpp)
 target_include_directories(egoboard_support PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -293,20 +301,14 @@ add_executable(egoboard
     src/app/ui/AppearancePreview.cpp
     src/app/CrashReport.cpp
     src/app/ui/DesignTokens.h
-    src/app/ui/EntryDelegate.cpp
     src/app/ui/PreviewPane.cpp
     src/app/ui/QuickPasteMenu.cpp
-    src/app/ui/GroupsDock.cpp
     src/app/ui/SettingsDialog.cpp
-    src/app/ui/ExportImportDialogs.cpp
     src/app/ui/CommandPalette.cpp
     src/app/ui/DashboardDialog.cpp
     src/app/ui/DashboardStats.cpp
-    src/app/ui/SettingsStructure.cpp
     src/app/ui/ShortcutCheatsheet.cpp
-    src/app/ui/TimelineStrip.cpp
     src/app/ui/SnippetDialog.cpp
-    src/app/ui/TransformChainDialog.cpp
     src/app/OcrWorker.cpp
     data/resources.qrc
 )

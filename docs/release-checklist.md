@@ -15,6 +15,12 @@ QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=100000  # budgets + baseline 
 QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=500000  # keyset + VACUUM scale proof (long run)
 ```
 
+Search locale matrix (P10-34): `ctest -R '^tst_searchlocales$'` runs inside the
+command above and prints the SQLite version, the live `entries_fts` DDL and one
+line per tr-TR/de-DE/ja-JP cell. An `XPASS` there means a tracked gap closed, so
+update `docs/p10-34-lexical-search.md` and the ROADMAP row with the same change.
+No manual step.
+
 Manual row the bench cannot cover: scroll FPS. With 50k+ entries loaded, hold
 `Down`/`Page Down` and flick the wheel through the list; scrolling stays smooth
 (no visible stutter) and the timeline strip keeps up. Frame rate needs a real
@@ -69,6 +75,27 @@ in force.
 - CopyQ import (P2-C): Settings ▸ Storage ▸ Import CopyQ… opens a `*.cpq`
   picker, shows the tab/item-count preview, then merges. An encrypted (v5)
   export is refused with the re-export hint; a damaged file changes nothing.
+
+### X11 evidence that runs headless (P9-31)
+
+`scripts/check-x11.sh` starts a throwaway Xvfb server plus xfwm4 and runs the
+smoke check and the X11-sensitive tests with `QT_QPA_PLATFORM=xcb`. It covers:
+`tst_x11` (active-window title and source process, clipboard capture with that
+source metadata, paste focus guard falling back to the manual notification,
+XTest availability), `tst_autopaster`, `tst_clipboardwatcher`,
+`tst_datacontrol`, `tst_preview`, `tst_settings`, `tst_uidesign`,
+`tst_storage`, `tst_backupservice`. Last run 2026-12-13 (Xvfb 1280x800x24,
+xfwm4, Qt 6.12.1 xcb): smoke OK, 7/7 + 2/2. The run also found and fixed a
+stale settings horizontal scrollbar that appeared only on xcb, because wrapped
+labels shrink the page only on the next layout turn. `kwin_x11` does not start
+under Xvfb on this host (undefined `ScreenLocker::KSldApp::lock` symbol), so
+xfwm4 supplies the EWMH window manager.
+
+This does not replace a Plasma X11 session. Still manual here: P2-B backup UI
+flow and encrypted restore, P4-12 layer-shell/theme-watcher rows, P7-16
+fractional-scale/touch/high-contrast rows, P9-19–P9-30 visual and AT rows,
+global shortcuts, tray, autostart, and an XTest paste into another app. Record
+the session and each result when a Plasma X11 desktop is available.
 
 ## 3. Plasma Wayland session
 
@@ -159,8 +186,8 @@ in force.
   `EGOBOARD_APPIMAGETOOL_SHA256` and `EGOBOARD_APPIMAGE_RUNTIME_SHA256`.
   Publish the `.AppImage.sha256` and detached `.sig` with the image. On a clean
   verification host, substitute the produced image filename in
-  `sha256sum -c Egoboard-0.2.1-x86_64.AppImage.sha256` and
-  `gpg --verify Egoboard-0.2.1-x86_64.AppImage.sig Egoboard-0.2.1-x86_64.AppImage`;
+  `sha256sum -c Egoboard-0.3.0-x86_64.AppImage.sha256` and
+  `gpg --verify Egoboard-0.3.0-x86_64.AppImage.sig Egoboard-0.3.0-x86_64.AppImage`;
   confirm the signing-key fingerprint via a separately trusted channel before
   accepting it. Record the host
   distribution/image digest and package snapshot because Qt/KF6 build packages
@@ -220,11 +247,17 @@ acceptance; record exact environment blockers rather than inferring success.
 - [ ] **P9-29 — Responsive settings and Appearance:** check every settings page
   at the minimum, 600/800/1366 px widths and 125%/150% scale; no page may show a
   horizontal scrollbar. Confirm Appearance is a separate sidebar section and
-  moved settings still search, save, reset and apply.
+  moved settings still search, save, reset and apply. (Automated:
+  `tst_uidesign` page-fit probe at those widths/100–150% text and
+  `tst_settings` page-scoped Appearance reset; the Wayland visual pass is the
+  open row.)
 - [ ] **P9-30 — Plain-text-only previews:** on a fresh profile, confirm the
   default-on mode shows text/HTML as plain text, images as OCR or a text
   summary, and files as a text list. Toggle it off and confirm existing
   previews return; verify sensitive blur and stored/pasted content are intact.
+  (Automated: `tst_preview` text/HTML/image/files/missing payloads, live toggle
+  and blur; `tst_settings` default-on + persistence + page-scoped reset; the
+  Wayland visual pass is the open row.)
 - [ ] **P9-31 — Deferred X11 review:** on Plasma X11, complete the deferred
   P2-B, P4-12, P7-16 and P9-19–P9-30 manual rows. Record the session and each
   result; retain current X11 behavior and do not infer parity from shared tests.

@@ -36,7 +36,7 @@ DashboardBarChart::DashboardBarChart(QWidget *parent)
     : QWidget(parent)
 {
     setFocusPolicy(Qt::StrongFocus); // Tab reaches the chart, arrows move
-    setMinimumHeight(120);
+    setMinimumHeight(DesignTokens::DashboardActivityMinHeight);
 }
 
 void DashboardBarChart::setBars(const QVector<QPair<QString, int>> &bars)
@@ -262,6 +262,9 @@ DashboardPanel::DashboardPanel(IClipboardStorage *storage, QWidget *parent)
         tr("Local-only aggregates over the clipboard history — no entry text is shown."));
 
     auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(DesignTokens::WindowMargin, DesignTokens::WindowMargin,
+                               DesignTokens::WindowMargin, DesignTokens::WindowMargin);
+    layout->setSpacing(DesignTokens::SectionSpacing);
 
     m_summary = new QLabel(this);
     m_summary->setTextFormat(Qt::PlainText);
@@ -390,7 +393,7 @@ void DashboardPanel::rebuild()
             bars.append({typeLabel(type), m_stats.countForType(static_cast<ContentType>(type))});
         }
         m_typeChart = new DashboardBarChart(m_content);
-        m_typeChart->setMinimumHeight(110);
+        m_typeChart->setMinimumHeight(DesignTokens::DashboardChartMinHeight);
         m_typeChart->setBars(bars);
         addSection(typeTitle(), tr("Entry counts by content type."), m_typeChart,
                    tr("Entries by type chart"));
@@ -431,7 +434,7 @@ void DashboardPanel::rebuild()
         for (int i = 0; i < 4; ++i)
             bars.append({sizeBucketLabel(i), m_stats.sizeBuckets.value(i, 0)});
         m_sizeChart = new DashboardBarChart(m_content);
-        m_sizeChart->setMinimumHeight(110);
+        m_sizeChart->setMinimumHeight(DesignTokens::DashboardChartMinHeight);
         m_sizeChart->setBars(bars);
         addSection(sizeTitle(), tr("Entry counts by stored size."), m_sizeChart,
                    tr("Entries by size chart"));
@@ -449,11 +452,13 @@ DashboardDialog::DashboardDialog(IClipboardStorage *storage, QWidget *parent)
         tr("Local-only aggregates over the clipboard history — no entry text is shown."));
 
     auto *layout = new QVBoxLayout(this);
+    UiHelpers::styleDialog(this);
     m_panel = new DashboardPanel(storage, this);
     layout->addWidget(m_panel, 1);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    UiHelpers::styleDialogButtons(buttons);
     layout->addWidget(buttons);
     resize(560, 620);
 }

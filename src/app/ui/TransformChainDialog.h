@@ -19,10 +19,15 @@ public:
 
     QString resultText() const;
 
+protected:
+    // Keyboard path for the chain list: Delete removes, Alt+Up/Alt+Down reorder.
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
     void rebuildPreview();
     void moveUp();
     void moveDown();
+    void removeCurrent();
 
     QString m_input;
     ScriptActionManager *m_scripts = nullptr;
