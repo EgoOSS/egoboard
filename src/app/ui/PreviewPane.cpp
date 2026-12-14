@@ -129,8 +129,8 @@ PreviewPane::PreviewPane(QWidget *parent)
     connect(m_metaLabel, &QLabel::linkActivated, this, [this](const QString &link) {
         confirmAndOpenExternalUrl(this, QUrl(link));
     });
-    m_metaLabel->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceXs,
-                                    DesignTokens::SpaceM, DesignTokens::SpaceXs);
+    m_metaLabel->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceS,
+                                    DesignTokens::SpaceM, DesignTokens::SpaceS);
     layout->addWidget(m_metaLabel);
 
     // U11 skeleton overlay: covers the stack while content loads.
@@ -160,12 +160,18 @@ void PreviewPane::buildHeaderBar()
     // R2: header with copy/pin/source/close + text tools (wrap/edit). Close is
     // shown by the owner (drawer mode); inline here it stays hidden.
     m_headerBar = new QWidget(this);
+    // The header is a bar of its own: a bottom rule separates the actions
+    // from the payload so the eye finds Copy/Pin without scanning the text.
+    m_headerBar->setObjectName(QStringLiteral("previewHeaderBar"));
+    m_headerBar->setStyleSheet(
+        QStringLiteral("QWidget#previewHeaderBar { border-bottom: 1px solid palette(mid); }"));
     auto *bar = new QHBoxLayout(m_headerBar);
-    bar->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceXs,
-                            DesignTokens::SpaceS, DesignTokens::SpaceXs);
+    bar->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceS,
+                            DesignTokens::SpaceM, DesignTokens::SpaceS);
     bar->setSpacing(DesignTokens::SpaceS);
 
     m_copyBtn = new QToolButton(m_headerBar);
+    m_copyBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_copyBtn->setText(tr("Copy"));
     m_copyBtn->setIcon(QIcon::fromTheme(QStringLiteral("edit-copy")));
     m_copyBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -182,6 +188,7 @@ void PreviewPane::buildHeaderBar()
     bar->addWidget(m_copyBtn);
 
     m_pinBtn = new QToolButton(m_headerBar);
+    m_pinBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_pinBtn->setText(tr("Pin"));
     m_pinBtn->setIcon(QIcon::fromTheme(QStringLiteral("bookmarks")));
     m_pinBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -197,6 +204,7 @@ void PreviewPane::buildHeaderBar()
     bar->addWidget(m_sourceLabel, 1);
 
     m_wrapBtn = new QToolButton(m_headerBar);
+    m_wrapBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_wrapBtn->setText(tr("Wrap"));
     m_wrapBtn->setCheckable(true);
     m_wrapBtn->setChecked(true);
@@ -207,6 +215,7 @@ void PreviewPane::buildHeaderBar()
     });
     bar->addWidget(m_wrapBtn);
     m_revealRichBtn = new QToolButton(m_headerBar);
+    m_revealRichBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_revealRichBtn->setText(tr("Show formatted"));
     m_revealRichBtn->setCheckable(true);
     m_revealRichBtn->setChecked(false);
@@ -227,6 +236,7 @@ void PreviewPane::buildHeaderBar()
     bar->addWidget(m_revealRichBtn);
 
     m_editBtn = new QToolButton(m_headerBar);
+    m_editBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_editBtn->setText(tr("Edit"));
     m_editBtn->setToolTip(tr("Fix typos before pasting (re-hashes on save)"));
     connect(m_editBtn, &QToolButton::clicked, this, [this] { setEditing(true); });
@@ -258,11 +268,12 @@ void PreviewPane::buildTransformBar()
 {
     m_transformBar = new QWidget(this);
     auto *bar = new QHBoxLayout(m_transformBar);
-    bar->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceXs,
-                            DesignTokens::SpaceS, DesignTokens::SpaceXs);
+    bar->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceS,
+                            DesignTokens::SpaceM, DesignTokens::SpaceS);
     bar->setSpacing(DesignTokens::SpaceS);
 
     m_transformBtn = new QToolButton(m_transformBar);
+    m_transformBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_transformBtn->setText(tr("Transform ▾"));
     m_transformBtn->setPopupMode(QToolButton::InstantPopup);
     m_transformBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);

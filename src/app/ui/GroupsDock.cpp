@@ -180,6 +180,7 @@ public:
         auto *nameRow = new QHBoxLayout();
         nameRow->addWidget(new QLabel(tr("Name:"), this));
         m_nameEdit = new QLineEdit(name, this);
+        UiHelpers::ensureControlHeight(m_nameEdit);
         m_nameEdit->setFocus();
         nameRow->addWidget(m_nameEdit, 1);
         layout->addLayout(nameRow);
@@ -187,6 +188,7 @@ public:
         auto *colorRow = new QHBoxLayout();
         colorRow->addWidget(new QLabel(tr("Color:"), this));
         auto *colorButton = new QPushButton(tr("Pick…"), this);
+        UiHelpers::ensureControlHeight(colorButton);
         m_color = color.isValid() ? color : QColor();
         updateColorButton(colorButton);
         connect(colorButton, &QPushButton::clicked, this, [this, colorButton] {
@@ -200,6 +202,7 @@ public:
         });
         colorRow->addWidget(colorButton);
         auto *clearColor = new QPushButton(tr("None"), this);
+        UiHelpers::ensureControlHeight(clearColor);
         connect(clearColor, &QPushButton::clicked, this, [this, colorButton] {
             m_color = QColor();
             updateColorButton(colorButton);
@@ -211,6 +214,7 @@ public:
         auto *iconRow = new QHBoxLayout();
         iconRow->addWidget(new QLabel(tr("Icon:"), this));
         m_iconCombo = new QComboBox(this);
+        UiHelpers::ensureControlHeight(m_iconCombo);
         m_iconCombo->setEditable(true);
         for (const char *preset : kIconPresets)
             m_iconCombo->addItem(QIcon::fromTheme(QString::fromLatin1(preset)),
@@ -223,6 +227,8 @@ public:
             new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
         connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+        UiHelpers::styleDialog(this);
+        UiHelpers::styleDialogButtons(buttons);
         layout->addWidget(buttons);
 
         connect(m_nameEdit, &QLineEdit::textChanged, this, [this, buttons](const QString &text) {
@@ -258,12 +264,13 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
 
     auto *container = new QWidget(this);
     auto *layout = new QVBoxLayout(container);
-    layout->setContentsMargins(DesignTokens::SpaceXs, DesignTokens::SpaceXs,
-                               DesignTokens::SpaceXs, DesignTokens::SpaceXs);
-    layout->setSpacing(DesignTokens::SpaceXs);
+    layout->setContentsMargins(DesignTokens::WindowMargin, DesignTokens::WindowMargin,
+                               DesignTokens::WindowMargin, DesignTokens::WindowMargin);
+    layout->setSpacing(DesignTokens::SectionSpacing);
 
     auto *toolbar = new QToolBar(container);
-    toolbar->setIconSize(QSize(16, 16));
+    toolbar->setIconSize(QSize(DesignTokens::IconM, DesignTokens::IconM));
+    toolbar->setMinimumHeight(DesignTokens::TouchTargetCompact);
     QAction *newAction = toolbar->addAction(QIcon::fromTheme(QStringLiteral("list-add")),
                                             tr("New group"));
     connect(newAction, &QAction::triggered, this, &GroupsDock::newGroup);
@@ -311,6 +318,7 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
     m_tree->viewport()->installEventFilter(this);
 
     m_showAllButton = new QPushButton(tr("Show all entries"), container);
+    UiHelpers::ensureControlHeight(m_showAllButton);
     m_showAllButton->setObjectName(QStringLiteral("showAllEntriesButton"));
     connect(m_showAllButton, &QPushButton::clicked, this, [this] { emit groupSelected(0); });
     layout->addWidget(m_showAllButton);

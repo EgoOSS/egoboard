@@ -94,6 +94,26 @@ using UiHelpers::makeStatusPanel;
 // stack), so no page needs a horizontal scrollbar at any supported width.
 QWidget *makeScrollable(QWidget *page)
 {
+    // Same shell spacing as the main window: one outer margin and one gap
+    // between the page sections, so every page starts at the same inset.
+    if (auto *pageLayout = qobject_cast<QVBoxLayout *>(page->layout())) {
+        pageLayout->setContentsMargins(DesignTokens::WindowMargin, DesignTokens::WindowMargin,
+                                       DesignTokens::WindowMargin, DesignTokens::WindowMargin);
+        pageLayout->setSpacing(DesignTokens::SectionSpacing);
+    }
+    // One tappable height for the controls in the rows (combos, spins, edits,
+    // buttons), including the per-page reset buttons. Checkboxes and radios
+    // keep their size-hint height: their label is the target.
+    for (QPushButton *button : page->findChildren<QPushButton *>())
+        UiHelpers::ensureControlHeight(button);
+    for (QComboBox *combo : page->findChildren<QComboBox *>())
+        UiHelpers::ensureControlHeight(combo);
+    for (QSpinBox *spin : page->findChildren<QSpinBox *>())
+        UiHelpers::ensureControlHeight(spin);
+    for (QLineEdit *edit : page->findChildren<QLineEdit *>())
+        UiHelpers::ensureControlHeight(edit);
+    for (QFormLayout *form : page->findChildren<QFormLayout *>())
+        form->setSpacing(DesignTokens::SectionSpacing);
     auto *scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
     scroll->setWidget(page);
@@ -194,6 +214,7 @@ SettingsDialog::SettingsDialog(ApplicationContext &context, QWidget *parent)
     setMinimumSize(560, 420); // narrow windows compress instead of clipping (R1)
 
     auto *layout = new QVBoxLayout(this);
+    UiHelpers::styleDialog(this);
 
     // U14 search box: filters the sidebar pages below; matching knobs on the
     // visible page are bolded. Same search-field look as the main window.
@@ -275,6 +296,7 @@ SettingsDialog::SettingsDialog(ApplicationContext &context, QWidget *parent)
     connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this,
             &SettingsDialog::save);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    UiHelpers::styleDialogButtons(buttons);
     layout->addWidget(buttons);
 
     load();
@@ -2161,7 +2183,10 @@ QWidget *SettingsDialog::buildHotkeysPage()
 
     auto *paletteKey = new QLabel(QStringLiteral("Ctrl+K"), hotkeyBox);
     paletteKey->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    paletteKey->setStyleSheet(QStringLiteral("font-family: monospace; background: palette(midlight); padding: 2px 6px; border-radius: 4px;"));
+    paletteKey->setStyleSheet(QStringLiteral("font-family: monospace; background: palette(midlight); padding: %1px %2px; border-radius: %3px;")
+                                   .arg(DesignTokens::SpaceXs)
+                                   .arg(DesignTokens::SpaceS)
+                                   .arg(DesignTokens::RadiusM));
     hotkeyForm->addRow(tr("Command palette (in-app):"), paletteKey);
 
     auto *resetKeys = new QPushButton(tr("Reset to defaults (Meta+V quick paste / Meta+Shift+V window / Meta+Shift+D / Meta+Shift+P pause)"), hotkeyBox);
@@ -2552,7 +2577,8 @@ void SettingsDialog::refreshDiagnostics()
         // Show immediately without kwin probe, then fetch async
         QString details = QStringLiteral("QPA: <b>%1</b> · Qt %2<br/>").arg(QGuiApplication::platformName().toHtmlEscaped(), QString::fromUtf8(qVersion()));
         details += QStringLiteral("DB: <code>%1</code>").arg(m_ctx.storage()->databasePath().toHtmlEscaped());
-        details += QStringLiteral("<br/><span style='color:palette(mid);'>checking KWin…</span>");
+        details += QStringLiteral("<br/><span style='color:%1;'>checking KWin…</span>")
+                         .arg(UiHelpers::mutedColor().name());
         m_platformDetails->setText(details);
         // U19: snapshot GUI-owned values before dispatching — the worker only
         // runs the external kwin probe and never touches StorageManager off-thread.

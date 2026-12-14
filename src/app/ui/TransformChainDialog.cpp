@@ -24,6 +24,7 @@ TransformChainDialog::TransformChainDialog(const QString &inputText, ScriptActio
     setMinimumSize(560, 400); // narrow windows compress instead of clipping (R1)
 
     auto *layout = new QVBoxLayout(this);
+    UiHelpers::styleDialog(this);
     auto *splitter = new QSplitter(Qt::Horizontal, this);
 
     // Available
@@ -57,6 +58,10 @@ TransformChainDialog::TransformChainDialog(const QString &inputText, ScriptActio
     auto *downBtn = new QPushButton(tr("↓ Down"), mid);
     auto *removeBtn = new QPushButton(tr("Remove"), mid);
     auto *clearBtn = new QPushButton(tr("Clear"), mid);
+    UiHelpers::ensureControlHeight(upBtn);
+    UiHelpers::ensureControlHeight(downBtn);
+    UiHelpers::ensureControlHeight(removeBtn);
+    UiHelpers::ensureControlHeight(clearBtn);
     upBtn->setAccessibleName(tr("Move the selected transform up"));
     downBtn->setAccessibleName(tr("Move the selected transform down"));
     removeBtn->setAccessibleName(tr("Remove the selected transform"));
@@ -99,6 +104,7 @@ TransformChainDialog::TransformChainDialog(const QString &inputText, ScriptActio
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    UiHelpers::styleDialogButtons(buttons);
 
     // Populate available
     for (const auto &d : TransformEngine::allDescriptors()) {

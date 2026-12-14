@@ -1,5 +1,6 @@
 #include "FirstRunTour.h"
 
+#include "DesignTokens.h"
 #include "UiHelpers.h"
 
 #include <QIcon>
@@ -57,6 +58,7 @@ FirstRunTour::FirstRunTour(const QList<Step> &steps, QWidget *parent)
     setAccessibleName(tr("Introduction tour"));
     setModal(true);
     auto *layout = new QVBoxLayout(this);
+    UiHelpers::styleDialog(this);
 
     auto *header = new QHBoxLayout();
     header->setContentsMargins(0, 0, 0, 0);
@@ -108,6 +110,9 @@ FirstRunTour::FirstRunTour(const QList<Step> &steps, QWidget *parent)
         else
             goToNext();
     });
+    UiHelpers::ensureControlHeight(m_skip);
+    UiHelpers::ensureControlHeight(m_back);
+    UiHelpers::ensureControlHeight(m_next);
     buttons->addWidget(m_next);
     layout->addLayout(buttons);
 

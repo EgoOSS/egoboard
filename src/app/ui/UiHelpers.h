@@ -14,6 +14,8 @@ class QListView;
 class QListWidget;
 class QAbstractScrollArea;
 class QBoxLayout;
+class QDialog;
+class QDialogButtonBox;
 class QWidget;
 
 // Small shared building blocks for the widgets: one look for the muted hint
@@ -96,6 +98,23 @@ QWidget *makeToast(const QString &message, QWidget *parent, const QString &actio
 // Minimum interactive height for a widget under a density (U5): never below
 // the touch floor so compact rows stay tappable.
 void ensureTouchTarget(QWidget *widget, const QString &density);
+
+// Shared dialog polish (main-window pass extended to the dialogs): one outer
+// margin and section gap on the dialog's top layout, and the compact touch
+// floor on every button in a button box. Behaviour, order and signals stay
+// with the caller; these only set geometry.
+void styleDialog(QDialog *dialog);
+void styleDialogButtons(QDialogButtonBox *buttons);
+
+// One 32 px floor for the controls that sit in dialog rows (combos, spins,
+// edits, dates and plain buttons). Keeps the row the same height as the
+// main-window header controls.
+void ensureControlHeight(QWidget *widget);
+
+// Visible keyboard focus for a control that Qt paints no ring on. The ring
+// uses the Highlight role at the token width; a theme switch repaints it
+// because the stylesheet reads the palette.
+void styleFocusRing(QWidget *widget);
 
 // R6 screencast auto-blur: the payload hides while the screen is shared (any
 // entry) or, as before, for sensitive entries behind the privacy-blur

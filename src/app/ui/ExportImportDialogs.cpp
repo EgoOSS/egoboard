@@ -2,6 +2,9 @@
 
 #include "BookmarkManager.h"
 
+#include "DesignTokens.h"
+#include "UiHelpers.h"
+
 #include <QBuffer>
 #include <QCheckBox>
 #include <QComboBox>
@@ -71,12 +74,15 @@ DateRangeDialog::DateRangeDialog(QWidget *parent)
     setWindowTitle(tr("Custom date range"));
 
     auto *layout = new QVBoxLayout(this);
+    UiHelpers::styleDialog(this);
     auto *form = new QFormLayout();
 
     m_from = new QDateEdit(QDate::currentDate().addDays(-7), this);
+    UiHelpers::ensureControlHeight(m_from);
     m_from->setCalendarPopup(true);
     m_from->setDisplayFormat(QStringLiteral("yyyy-MM-dd"));
     m_to = new QDateEdit(QDate::currentDate(), this);
+    UiHelpers::ensureControlHeight(m_to);
     m_to->setCalendarPopup(true);
     m_to->setDisplayFormat(QStringLiteral("yyyy-MM-dd"));
 
@@ -87,6 +93,7 @@ DateRangeDialog::DateRangeDialog(QWidget *parent)
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    UiHelpers::styleDialogButtons(buttons);
     layout->addWidget(buttons);
 }
 
@@ -107,6 +114,7 @@ ExportDialog::ExportDialog(BookmarkManager *bookmarks, QWidget *parent)
     setWindowTitle(tr("Export history"));
 
     auto *layout = new QVBoxLayout(this);
+    UiHelpers::styleDialog(this);
 
     auto *scopeBox = new QGroupBox(tr("What to export"), this);
     auto *scopeLayout = new QVBoxLayout(scopeBox);
@@ -117,6 +125,7 @@ ExportDialog::ExportDialog(BookmarkManager *bookmarks, QWidget *parent)
     m_groupCombo = new QComboBox(scopeBox);
     for (const BookmarkGroup &group : bookmarks->groups())
         m_groupCombo->addItem(group.name, group.id);
+    UiHelpers::ensureControlHeight(m_groupCombo);
     m_groupCombo->setEnabled(false);
     connect(m_groupRadio, &QRadioButton::toggled, m_groupCombo, &QComboBox::setEnabled);
     scopeLayout->addWidget(m_allRadio);
@@ -128,7 +137,9 @@ ExportDialog::ExportDialog(BookmarkManager *bookmarks, QWidget *parent)
     auto *pathRow = new QHBoxLayout();
     m_pathEdit = new QLineEdit(this);
     m_pathEdit->setPlaceholderText(tr("/path/to/egoboard-export.json"));
+    UiHelpers::ensureControlHeight(m_pathEdit);
     auto *browse = new QPushButton(tr("Browse…"), this);
+    UiHelpers::ensureControlHeight(browse);
     connect(browse, &QPushButton::clicked, this, &ExportDialog::pickPath);
     pathRow->addWidget(m_pathEdit, 1);
     pathRow->addWidget(browse);
@@ -137,6 +148,7 @@ ExportDialog::ExportDialog(BookmarkManager *bookmarks, QWidget *parent)
     auto *formatRow = new QHBoxLayout();
     formatRow->addWidget(new QLabel(tr("Format:"), this));
     m_formatCombo = new QComboBox(this);
+    UiHelpers::ensureControlHeight(m_formatCombo);
     m_formatCombo->addItem(tr("JSON — full backup, can be imported again"),
                            int(ExportImportManager::ExportFormat::Json));
     m_formatCombo->addItem(tr("Markdown — readable document"), int(ExportImportManager::ExportFormat::Markdown));
@@ -155,6 +167,7 @@ ExportDialog::ExportDialog(BookmarkManager *bookmarks, QWidget *parent)
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    UiHelpers::styleDialogButtons(buttons);
     layout->addWidget(buttons);
 }
 
@@ -225,11 +238,14 @@ ImportDialog::ImportDialog(QWidget *parent)
     setWindowTitle(tr("Import history"));
 
     auto *layout = new QVBoxLayout(this);
+    UiHelpers::styleDialog(this);
 
     auto *pathRow = new QHBoxLayout();
     m_pathEdit = new QLineEdit(this);
     m_pathEdit->setPlaceholderText(tr("/path/to/egoboard-export.json"));
+    UiHelpers::ensureControlHeight(m_pathEdit);
     auto *browse = new QPushButton(tr("Browse…"), this);
+    UiHelpers::ensureControlHeight(browse);
     connect(browse, &QPushButton::clicked, this, &ImportDialog::pickPath);
     pathRow->addWidget(m_pathEdit, 1);
     pathRow->addWidget(browse);
@@ -252,6 +268,7 @@ ImportDialog::ImportDialog(QWidget *parent)
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    UiHelpers::styleDialogButtons(buttons);
     layout->addWidget(buttons);
 }
 
@@ -286,6 +303,7 @@ CopyQImportDialog::CopyQImportDialog(const QString &filePath,
     setWindowTitle(tr("Import CopyQ export"));
 
     auto *layout = new QVBoxLayout(this);
+    UiHelpers::styleDialog(this);
     layout->addWidget(new QLabel(tr("File: %1").arg(QFileInfo(filePath).fileName()), this));
 
     auto *list = new QListWidget(this);
@@ -318,14 +336,17 @@ CopyQImportDialog::CopyQImportDialog(const QString &filePath,
     modeLayout->addWidget(m_overwriteRadio);
     modeLayout->addWidget(m_skipRadio);
     layout->addWidget(modeBox);
-    layout->addWidget(new QLabel(tr("Imports stay on this device. Sensitive-looking entries are "
+    auto *copyqNote = new QLabel(tr("Imports stay on this device. Sensitive-looking entries are "
                                     "flagged; encrypted CopyQ exports must be re-exported "
                                     "without a password first."),
-                                 this));
+                                 this);
+    copyqNote->setWordWrap(true);
+    layout->addWidget(copyqNote);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    UiHelpers::styleDialogButtons(buttons);
     layout->addWidget(buttons);
 }
 
@@ -344,6 +365,7 @@ RestoreBackupDialog::RestoreBackupDialog(const QStringList &backupPaths, QWidget
     setWindowTitle(tr("Restore from backup"));
 
     auto *layout = new QVBoxLayout(this);
+    UiHelpers::styleDialog(this);
 
     m_list = new QListWidget(this);
     m_list->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -388,13 +410,16 @@ RestoreBackupDialog::RestoreBackupDialog(const QStringList &backupPaths, QWidget
     connect(m_overwriteRadio, &QRadioButton::toggled, this,
             [updateSettingsAvailability] { updateSettingsAvailability(); });
     updateSettingsAvailability();
-    layout->addWidget(new QLabel(tr("Replacing cannot be undone. The current history and settings "
+    auto *restoreNote = new QLabel(tr("Replacing cannot be undone. The current history and settings "
                                     "are not backed up automatically before a restore."),
-                                 this));
+                                 this);
+    restoreNote->setWordWrap(true);
+    layout->addWidget(restoreNote);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    UiHelpers::styleDialogButtons(buttons);
     layout->addWidget(buttons);
 }
 
@@ -425,6 +450,7 @@ ImageExportDialog::ImageExportDialog(BookmarkManager *bookmarks, const QList<qin
     setWindowTitle(tr("Export images"));
 
     auto *layout = new QVBoxLayout(this);
+    UiHelpers::styleDialog(this);
 
     auto *scopeBox = new QGroupBox(tr("Which images"), this);
     auto *scopeLayout = new QVBoxLayout(scopeBox);
@@ -439,6 +465,7 @@ ImageExportDialog::ImageExportDialog(BookmarkManager *bookmarks, const QList<qin
     m_groupCombo = new QComboBox(scopeBox);
     for (const BookmarkGroup &group : bookmarks->groups())
         m_groupCombo->addItem(group.name, group.id);
+    UiHelpers::ensureControlHeight(m_groupCombo);
     m_groupCombo->setEnabled(false);
     connect(m_groupRadio, &QRadioButton::toggled, m_groupCombo, &QComboBox::setEnabled);
     scopeLayout->addWidget(m_selectionRadio);
@@ -453,6 +480,7 @@ ImageExportDialog::ImageExportDialog(BookmarkManager *bookmarks, const QList<qin
     folderRow->addWidget(new QLabel(tr("Folder:"), this));
     m_folderEdit = new QLineEdit(this);
     m_folderEdit->setPlaceholderText(tr("/path/to/egoboard-images"));
+    UiHelpers::ensureControlHeight(m_folderEdit);
     auto *browse = new QPushButton(QIcon::fromTheme(QStringLiteral("folder-open")),
                                    tr("Browse…"), this);
     connect(browse, &QPushButton::clicked, this, &ImageExportDialog::pickFolder);
@@ -482,6 +510,8 @@ ImageExportDialog::ImageExportDialog(BookmarkManager *bookmarks, const QList<qin
     formatRow->addWidget(m_formatCombo, 1);
     formatRow->addWidget(new QLabel(tr("Quality:"), this));
     m_qualitySpin = new QSpinBox(this);
+    UiHelpers::ensureControlHeight(m_qualitySpin);
+    UiHelpers::ensureControlHeight(m_formatCombo);
     m_qualitySpin->setRange(1, 100);
     m_qualitySpin->setValue(85);
     m_qualitySpin->setEnabled(false);
@@ -505,6 +535,7 @@ ImageExportDialog::ImageExportDialog(BookmarkManager *bookmarks, const QList<qin
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    UiHelpers::styleDialogButtons(buttons);
     layout->addWidget(buttons);
 
     // Default to the widest sensible scope: the selection when there is one,

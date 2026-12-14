@@ -262,6 +262,9 @@ DashboardPanel::DashboardPanel(IClipboardStorage *storage, QWidget *parent)
         tr("Local-only aggregates over the clipboard history — no entry text is shown."));
 
     auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(DesignTokens::WindowMargin, DesignTokens::WindowMargin,
+                               DesignTokens::WindowMargin, DesignTokens::WindowMargin);
+    layout->setSpacing(DesignTokens::SectionSpacing);
 
     m_summary = new QLabel(this);
     m_summary->setTextFormat(Qt::PlainText);
@@ -449,11 +452,13 @@ DashboardDialog::DashboardDialog(IClipboardStorage *storage, QWidget *parent)
         tr("Local-only aggregates over the clipboard history — no entry text is shown."));
 
     auto *layout = new QVBoxLayout(this);
+    UiHelpers::styleDialog(this);
     m_panel = new DashboardPanel(storage, this);
     layout->addWidget(m_panel, 1);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    UiHelpers::styleDialogButtons(buttons);
     layout->addWidget(buttons);
     resize(560, 620);
 }

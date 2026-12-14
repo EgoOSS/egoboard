@@ -10,6 +10,8 @@
 #include <QApplication>
 #include <QBoxLayout>
 #include <QCoreApplication>
+#include <QDialogButtonBox>
+#include <QDialog>
 #include <QEvent>
 #include <QFont>
 #include <QFrame>
@@ -226,7 +228,17 @@ void UiHelpers::styleSearchField(QLineEdit *field)
         qMax(DesignTokens::TouchTargetCompact,
              qMax(DesignTokens::IconL + 2 * DesignTokens::SpaceXs,
                   metrics.height() + 2 * DesignTokens::SpaceXs)));
-    field->setTextMargins(DesignTokens::SpaceS, 0, DesignTokens::SpaceS, 0);
+    field->setTextMargins(DesignTokens::SpaceM, 0, DesignTokens::SpaceM, 0);
+    // One rounded field surface shared by the main window search, the
+    // command palette and the settings search. Palette roles only, so the
+    // border, text and placeholder keep the scheme's contrast.
+    field->setStyleSheet(
+        QStringLiteral("QLineEdit { background: palette(base); border: 1px solid palette(mid); "
+                       "border-radius: %1px; padding: %2px %3px; selection-background-color: "
+                       "palette(highlight); selection-color: palette(highlighted-text); }")
+            .arg(DesignTokens::RadiusL)
+            .arg(DesignTokens::SpaceXs)
+            .arg(DesignTokens::SpaceM));
 }
 
 QFrame *UiHelpers::makeCard(QWidget *parent)
@@ -234,7 +246,7 @@ QFrame *UiHelpers::makeCard(QWidget *parent)
     auto *card = new QFrame(parent);
     card->setStyleSheet(QStringLiteral("QFrame { background: palette(window); "
                                        "border: 1px solid palette(mid); border-radius: %1px; }")
-                            .arg(DesignTokens::RadiusL));
+                            .arg(DesignTokens::RadiusXl));
     card->setGraphicsEffect(cardShadow(card, false));
     return card;
 }
@@ -244,7 +256,7 @@ QFrame *UiHelpers::makePopupPanel(QWidget *parent)
     auto *card = new QFrame(parent);
     card->setStyleSheet(QStringLiteral("QFrame { background: palette(window); "
                                        "border: 1px solid palette(mid); border-radius: %1px; }")
-                            .arg(DesignTokens::RadiusL));
+                            .arg(DesignTokens::RadiusXl));
     card->setGraphicsEffect(cardShadow(card, true));
     return card;
 }
@@ -264,11 +276,12 @@ namespace {
 QString itemListStyle()
 {
     return QStringLiteral("QListWidget, QListView { border: none; background: transparent; }"
-                          "QListWidget::item, QListView::item { padding: %1px 2px; border-radius: %2px; "
-                          "min-height: %3px; }"
+                          "QListWidget::item, QListView::item { padding: %1px %2px; border-radius: %3px; "
+                          "min-height: %4px; }"
                           "QListWidget::item:selected, QListView::item:selected { "
                           "background: palette(highlight); color: palette(highlighted-text); }")
         .arg(DesignTokens::SpaceXs)
+        .arg(DesignTokens::SpaceS)
         .arg(DesignTokens::RadiusL)
         .arg(DesignTokens::TouchTargetCompact - 2 * DesignTokens::SpaceXs);
 }
@@ -327,6 +340,7 @@ QWidget *UiHelpers::makeChip(const QString &label, const QString &accessibleName
 {
     auto *chip = new QWidget(parent);
     chip->setAccessibleName(accessibleName.isEmpty() ? label : accessibleName);
+    chip->setFocusPolicy(Qt::StrongFocus);
     // Not a full accessible button container: the close button carries the
     // action, the label carries the reading.
     auto *layout = new QHBoxLayout(chip);
@@ -345,6 +359,7 @@ QWidget *UiHelpers::makeChip(const QString &label, const QString &accessibleName
     close->setAccessibleName(QObject::tr("Remove filter %1").arg(label));
     close->setToolTip(close->accessibleName());
     close->setCursor(Qt::PointingHandCursor);
+    close->setFocusPolicy(Qt::NoFocus); // one tab stop per chip: the container
     QObject::connect(close, &QPushButton::clicked, chip, [onClose] {
         if (onClose)
             onClose();
@@ -353,7 +368,8 @@ QWidget *UiHelpers::makeChip(const QString &label, const QString &accessibleName
 
     // Pill outline, palette-relative so every scheme keeps the border visible.
     chip->setStyleSheet(QStringLiteral("QWidget { background: palette(button); "
-                                       "border: 1px solid palette(mid); border-radius: %1px; }")
+                                       "border: 1px solid palette(mid); border-radius: %1px; }"
+                                       "QWidget:focus { border: 2px solid palette(highlight); }")
                             .arg(DesignTokens::RadiusL));
     chip->setMinimumHeight(DesignTokens::TouchTargetCompact);
     return chip;
@@ -375,7 +391,7 @@ QWidget *UiHelpers::makeEmptyState(const QString &iconName, const QString &title
         auto *icon = new QLabel(box);
         const QIcon theme = QIcon::fromTheme(iconName);
         if (!theme.isNull())
-            icon->setPixmap(theme.pixmap(DesignTokens::IconL, DesignTokens::IconL));
+            icon->setPixmap(theme.pixmap(DesignTokens::IconXl, DesignTokens::IconXl));
         icon->setAlignment(Qt::AlignCenter);
         icon->setAccessibleName(title);
         layout->addWidget(icon);
@@ -440,7 +456,7 @@ QWidget *UiHelpers::makeToast(const QString &message, QWidget *parent,
 
     toast->setStyleSheet(QStringLiteral("QWidget { background: palette(window); "
                                         "border: 1px solid palette(mid); border-radius: %1px; }")
-                             .arg(DesignTokens::RadiusL));
+                             .arg(DesignTokens::RadiusXl));
     toast->setGraphicsEffect(cardShadow(toast, true));
     toast->setMaximumWidth(DesignTokens::ToastMaxWidth);
 
@@ -456,6 +472,46 @@ void UiHelpers::ensureTouchTarget(QWidget *widget, const QString &density)
     const int floor = DesignTokens::rowMinHeightForDensity(density);
     if (widget->minimumHeight() < floor)
         widget->setMinimumHeight(floor);
+}
+
+
+void UiHelpers::styleDialog(QDialog *dialog)
+{
+    if (!dialog || !dialog->layout())
+        return;
+    QBoxLayout *layout = qobject_cast<QBoxLayout *>(dialog->layout());
+    if (!layout)
+        return;
+    layout->setContentsMargins(DesignTokens::WindowMargin, DesignTokens::WindowMargin,
+                               DesignTokens::WindowMargin, DesignTokens::WindowMargin);
+    layout->setSpacing(DesignTokens::SectionSpacing);
+}
+
+void UiHelpers::styleDialogButtons(QDialogButtonBox *buttons)
+{
+    if (!buttons)
+        return;
+    for (QAbstractButton *button : buttons->buttons())
+        ensureControlHeight(button);
+}
+
+void UiHelpers::ensureControlHeight(QWidget *widget)
+{
+    if (widget && widget->minimumHeight() < DesignTokens::TouchTargetCompact)
+        widget->setMinimumHeight(DesignTokens::TouchTargetCompact);
+}
+
+void UiHelpers::styleFocusRing(QWidget *widget)
+{
+    if (!widget)
+        return;
+    widget->setFocusPolicy(Qt::StrongFocus);
+    if (widget->objectName().isEmpty())
+        widget->setObjectName(QStringLiteral("focusRingTarget"));
+    widget->setStyleSheet(
+        QStringLiteral("QWidget#%1:focus { border: %2px solid palette(highlight); }")
+            .arg(widget->objectName())
+            .arg(DesignTokens::FocusRingWidth));
 }
 
 bool UiHelpers::shouldBlurPreview(bool valid, bool privacyBlur, bool sensitive,

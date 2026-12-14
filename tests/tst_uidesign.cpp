@@ -23,6 +23,7 @@
 #include "TextAppearance.h"
 #include "TimelineStrip.h"
 #include "UiHelpers.h"
+#include "TransformChainDialog.h"
 
 #include <KColorScheme>
 #include <KSharedConfig>
@@ -59,6 +60,11 @@
 #include <QTreeView>
 #include <QTransform>
 #include <QVBoxLayout>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QToolBar>
+#include <QSpinBox>
+#include <QDateEdit>
 #include <QVector>
 #include <QWidget>
 #include <QtConcurrent>
@@ -126,6 +132,10 @@ private slots:
     void shellModesFollowTheBreakpoints();
     void snippetEditorStacksUnderNarrowWidth();
     void densityFloorsKeepTouchTargets();
+    void modernShellSpacingAndTappableControls();
+    void rowTileAndAccentFollowTheTokens();
+    void dialogHelpersApplySharedSpacingAndHeights();
+    void dialogPolishReachesGroupsSettingsAndPreviewDialogs();
     void timelineHeightFollowsTheFont();
     void popupElevationAndShadowAreShared();
     void searchFieldMeetsTheTouchFloor();
@@ -475,8 +485,9 @@ void TestUiDesign::rowHeightStaysOnTheDelegateFormula()
     QCOMPARE(row.margin, 8);
     // Dots are spaced, not overlapped: the step is larger than the dot.
     QVERIFY(row.dotAdvance() > row.dotDiameter);
-    // The text block starts after the icon.
-    QCOMPARE(row.contentLeft(0), row.margin + row.iconSize + row.margin);
+    // The text block starts after the icon tile.
+    QCOMPARE(row.contentLeft(0), row.margin + row.tileSize + row.margin);
+    QVERIFY(row.tileSize > row.iconSize);
 }
 
 void TestUiDesign::snippetEditorStacksUnderNarrowWidth()
@@ -546,6 +557,167 @@ void TestUiDesign::shellModesFollowTheBreakpoints()
     QVERIFY(DesignTokens::BreakpointNarrow < DesignTokens::BreakpointWide);
     QVERIFY(DesignTokens::TimelineCollapseWidth < DesignTokens::BreakpointNarrow);
     QVERIFY(DesignTokens::SettingsSidebarCollapseWidth < DesignTokens::BreakpointNarrow);
+}
+
+void TestUiDesign::modernShellSpacingAndTappableControls()
+{
+    // Modern shell pass: one outer margin and one section gap, and every
+    // header control reaches the compact touch target.
+    QCOMPARE(DesignTokens::WindowMargin, DesignTokens::SpaceM);
+    QCOMPARE(DesignTokens::SectionSpacing, DesignTokens::SpaceM);
+    QVERIFY(DesignTokens::RadiusXl > DesignTokens::RadiusL);
+    QVERIFY(DesignTokens::IconXl > DesignTokens::IconL);
+
+    QLineEdit field;
+    UiHelpers::styleSearchField(&field);
+    QVERIFY(field.minimumHeight() >= DesignTokens::TouchTargetCompact);
+    QVERIFY(!field.styleSheet().isEmpty());
+
+    QWidget parent;
+    QWidget *chip = UiHelpers::makeChip(QStringLiteral("type:text"), QStringLiteral("Type filter"),
+                                        &parent, [] {});
+    QVERIFY(chip);
+    QCOMPARE(chip->focusPolicy(), Qt::StrongFocus);
+    const QList<QPushButton *> closeButtons = chip->findChildren<QPushButton *>();
+    QVERIFY(!closeButtons.isEmpty());
+    QCOMPARE(closeButtons.first()->focusPolicy(), Qt::NoFocus);
+}
+
+void TestUiDesign::rowTileAndAccentFollowTheTokens()
+{
+    // The type-icon tile is larger than the glyph, and the selected-row
+    // accent is contrast-checked against the highlight fill.
+    QVERIFY(DesignTokens::IconTileSize > DesignTokens::IconL);
+    QVERIFY(DesignTokens::RowAccentWidth > 0);
+    QVERIFY(DesignTokens::RowAccentWidth < DesignTokens::SpaceXs);
+    const QVector<Scheme> schemes = installedSchemes();
+    QVERIFY2(!schemes.isEmpty(), "no KDE color schemes installed to discover");
+    for (const Scheme &scheme : schemes) {
+        const QColor accent = DesignTokens::rowAccent(scheme.palette);
+        QVERIFY2(TextAppearance::contrastRatio(
+                     accent, scheme.palette.color(QPalette::Highlight))
+                     >= TextAppearance::kTextContrastRatio,
+                 qPrintable(scheme.id));
+        const QColor tile = DesignTokens::iconTileFill(scheme.palette, false);
+        QCOMPARE(tile.rgb(), scheme.palette.color(QPalette::Highlight).rgb());
+        QCOMPARE(tile.alpha(), DesignTokens::HoverAlpha);
+    }
+}
+
+
+void TestUiDesign::dialogHelpersApplySharedSpacingAndHeights()
+{
+    // The shared dialog helpers give one outer margin, one section gap,
+    // the 32 px floor on button-box buttons, and a visible focus ring.
+    QDialog dialog;
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *combo = new QComboBox(&dialog);
+    auto *spin = new QSpinBox(&dialog);
+    layout->addWidget(combo);
+    layout->addWidget(spin);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    layout->addWidget(buttons);
+    UiHelpers::styleDialog(&dialog);
+    UiHelpers::styleDialogButtons(buttons);
+    UiHelpers::ensureControlHeight(combo);
+    UiHelpers::ensureControlHeight(spin);
+    QCOMPARE(dialog.layout()->contentsMargins(),
+             QMargins(DesignTokens::WindowMargin, DesignTokens::WindowMargin,
+                      DesignTokens::WindowMargin, DesignTokens::WindowMargin));
+    QCOMPARE(static_cast<QBoxLayout *>(dialog.layout())->spacing(), DesignTokens::SectionSpacing);
+    QVERIFY(combo->minimumHeight() >= DesignTokens::TouchTargetCompact);
+    QVERIFY(spin->minimumHeight() >= DesignTokens::TouchTargetCompact);
+    for (QAbstractButton *button : buttons->buttons())
+        QVERIFY(button->minimumHeight() >= DesignTokens::TouchTargetCompact);
+
+    QWidget ringTarget;
+    ringTarget.setObjectName(QStringLiteral("ringTarget"));
+    UiHelpers::styleFocusRing(&ringTarget);
+    QCOMPARE(ringTarget.focusPolicy(), Qt::StrongFocus);
+    QVERIFY(ringTarget.styleSheet().contains(QStringLiteral("#ringTarget:focus")));
+    QVERIFY(ringTarget.styleSheet().contains(QString::number(DesignTokens::FocusRingWidth)));
+    QVERIFY(ringTarget.styleSheet().contains(QStringLiteral("palette(highlight)")));
+}
+
+void TestUiDesign::dialogPolishReachesGroupsSettingsAndPreviewDialogs()
+{
+    // Groups dock: shared margins/height, toolbar at the token icon size.
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        StorageManager storage(dir.filePath(QStringLiteral("dialog-groups.db")));
+        BookmarkManager bookmarks(storage.database());
+        GroupsDock dock(&bookmarks);
+        auto *showAll = dock.findChild<QPushButton *>(QStringLiteral("showAllEntriesButton"));
+        QVERIFY(showAll);
+        QVERIFY(showAll->minimumHeight() >= DesignTokens::TouchTargetCompact);
+        const auto toolbars = dock.findChildren<QToolBar *>();
+        QVERIFY(!toolbars.isEmpty());
+        QCOMPARE(toolbars.first()->iconSize(), QSize(DesignTokens::IconM, DesignTokens::IconM));
+        QVERIFY(toolbars.first()->minimumHeight() >= DesignTokens::TouchTargetCompact);
+    }
+    // Transform chain (preview-adjacent): action buttons and box buttons
+    // reach the floor; behaviour tests live in tst_chaindialog.
+    {
+        TransformChainDialog dialog(QStringLiteral("hello"), nullptr);
+        for (QPushButton *button : dialog.findChildren<QPushButton *>()) {
+            if (button->text().contains(QStringLiteral("Up"), Qt::CaseInsensitive)
+                || button->text().contains(QStringLiteral("Down"), Qt::CaseInsensitive)
+                || button->text().contains(QStringLiteral("Remove"))
+                || button->text().contains(QStringLiteral("Clear"))
+                || button->text().contains(QStringLiteral("Copy Result")))
+                QVERIFY2(button->minimumHeight() >= DesignTokens::TouchTargetCompact,
+                         qPrintable(button->text()));
+        }
+        QVERIFY(dialog.layout()->contentsMargins().left() == DesignTokens::WindowMargin);
+    }
+    // Export: path, folder and combo controls reach the floor; the
+    // long-form notes wrap instead of pushing the dialog wide.
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        StorageManager storage(dir.filePath(QStringLiteral("dialog-export.db")));
+        BookmarkManager bookmarks(storage.database());
+        ExportImportDialogs::ExportDialog dialog(&bookmarks, nullptr);
+        for (QComboBox *combo : dialog.findChildren<QComboBox *>())
+            QVERIFY(combo->minimumHeight() >= DesignTokens::TouchTargetCompact);
+        for (QLineEdit *edit : dialog.findChildren<QLineEdit *>()) {
+            // The line edit inside an editable combo box is part of that
+            // combo, whose own height the check above already covers.
+            if (edit->parentWidget() && qobject_cast<QComboBox *>(edit->parentWidget()->parentWidget()))
+                continue;
+            if (edit->objectName().contains(QStringLiteral("combo"), Qt::CaseInsensitive))
+                continue;
+            QVERIFY2(edit->minimumHeight() >= DesignTokens::TouchTargetCompact, qPrintable(edit->objectName() + QStringLiteral(" parent=") + (edit->parentWidget()?edit->parentWidget()->metaObject()->className():QStringLiteral("none"))));
+        }
+        ExportImportDialogs::DateRangeDialog range;
+        for (QDateEdit *edit : range.findChildren<QDateEdit *>())
+            QVERIFY(edit->minimumHeight() >= DesignTokens::TouchTargetCompact);
+        ExportImportDialogs::CopyQImportDialog copyq(QStringLiteral("/tmp/x.cpq"), {}, nullptr);
+        bool wrapped = false;
+        for (QLabel *label : copyq.findChildren<QLabel *>())
+            wrapped = wrapped || label->wordWrap();
+        QVERIFY(wrapped);
+    }
+    // Muted text on the window surface stays at the dim floor on every scheme
+    // (the same derivation the settings diagnostics line and the appearance
+    // preview hint now share).
+    {
+        const QVector<Scheme> schemes = installedSchemes();
+        QVERIFY(!schemes.isEmpty());
+        for (const Scheme &scheme : schemes) {
+            const QColor muted = TextAppearance::ensureContrast(
+                scheme.palette.color(QPalette::Mid), scheme.palette.color(QPalette::Window),
+                TextAppearance::kDimTextContrastRatio);
+            QVERIFY2(TextAppearance::contrastRatio(
+                         muted, scheme.palette.color(QPalette::Window))
+                         >= TextAppearance::kDimTextContrastRatio,
+                     qPrintable(scheme.id));
+        }
+        const DesignTokens::RowMetrics metrics =
+            DesignTokens::rowMetrics(DesignTokens::RowPaddingComfortable);
+        QCOMPARE(metrics.contentLeft(0), metrics.margin + metrics.tileSize + metrics.margin);
+    }
 }
 
 void TestUiDesign::densityFloorsKeepTouchTargets()

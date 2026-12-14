@@ -31,6 +31,7 @@ SnippetDialog::SnippetDialog(SnippetManager *manager, const QString &clipboardTe
     resize(780, 480);
     setMinimumSize(480, 360); // narrow windows stack instead of clipping (R1)
     auto *layout = new QVBoxLayout(this);
+    UiHelpers::styleDialog(this);
 
     m_splitter = new QSplitter(Qt::Horizontal, this);
     // Children stay whole: a pane collapsed to zero width has no way back.
@@ -82,6 +83,12 @@ SnippetDialog::SnippetDialog(SnippetManager *manager, const QString &clipboardTe
     auto *deleteBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-delete")), tr("Delete"), right);
     auto *insertBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-paste")), tr("Copy Expanded"), right);
     insertBtn->setToolTip(tr("Expand with current clipboard and copy to clipboard"));
+    UiHelpers::ensureControlHeight(createBtn);
+    UiHelpers::ensureControlHeight(updateBtn);
+    UiHelpers::ensureControlHeight(deleteBtn);
+    UiHelpers::ensureControlHeight(insertBtn);
+    UiHelpers::ensureControlHeight(m_name);
+    UiHelpers::ensureControlHeight(m_shortcut);
     // Fix: capture text before emitting
     btnRow->addWidget(createBtn);
     btnRow->addWidget(updateBtn);
@@ -104,6 +111,7 @@ SnippetDialog::SnippetDialog(SnippetManager *manager, const QString &clipboardTe
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    UiHelpers::styleDialogButtons(buttons);
     layout->addWidget(buttons);
 
     connect(m_list, &QListWidget::currentRowChanged, this, [this](int){ onSelectionChanged(); });
