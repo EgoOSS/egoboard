@@ -6,6 +6,9 @@ proven headless (see the last section).
 
 ## 1. Clean build + gates
 
+- [ ] The pinned Debian 13 Qt 6.8 compatibility workflow passes; its base image
+  digest and package snapshot are recorded in `docs/build.md`.
+
 ```bash
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build

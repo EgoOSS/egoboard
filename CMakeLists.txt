@@ -137,9 +137,10 @@ endif()
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Sql DBus Concurrent Network WaylandClient Qml)
 # Keep generated Wayland protocol sources private to their consuming target.
-# Qt 6.8+ exposes this policy and otherwise emits an author warning for every
-# qt_generate_wayland_protocol_client_sources() call.
-qt_policy(SET QTP0006 NEW)
+# QTP0006 was added in Qt 6.9; older supported Qt versions use the default.
+if(Qt6_VERSION VERSION_GREATER_EQUAL "6.9")
+    qt_policy(SET QTP0006 NEW)
+endif()
 find_package(KF6Config 6.0 REQUIRED)
 find_package(KF6ConfigWidgets 6.0 REQUIRED) # KColorScheme: reads *.colors schemes
 find_package(KF6WidgetsAddons 6.0 REQUIRED) # KColorButton: text color pickers
@@ -415,7 +416,7 @@ if(EGOBOARD_HAVE_SQLITE_BACKUP)
     if(EGOBOARD_HAVE_SQLCIPHER AND TARGET PkgConfig::SQLCIPHER)
         target_link_libraries(egoboard PRIVATE PkgConfig::SQLCIPHER)
     else()
-        target_link_libraries(egoboard PRIVATE SQLite3::SQLite3)
+        target_link_libraries(egoboard PRIVATE SQLite::SQLite3)
     endif()
 endif()
 
