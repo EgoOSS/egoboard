@@ -298,8 +298,9 @@ void UiHelpers::styleSearchField(QLineEdit *field)
     field->setStyleSheet(
         QStringLiteral("QLineEdit { background: palette(base); border: 1px solid palette(mid); "
                        "border-radius: %1px; padding: %2px %3px; selection-background-color: "
-                       "palette(highlight); selection-color: palette(highlighted-text); }")
-            .arg(DesignTokens::RadiusL)
+                       "palette(highlight); selection-color: palette(highlighted-text); }"
+                       "QLineEdit:focus { border: 1px solid palette(highlight); }")
+            .arg(DesignTokens::SearchRadius)
             .arg(DesignTokens::SpaceS)
             .arg(DesignTokens::SpaceM));
 }
@@ -325,6 +326,26 @@ void UiHelpers::styleCommandButton(QToolButton *button, bool iconOnly)
     button->setToolButtonStyle(iconOnly ? Qt::ToolButtonIconOnly
                                        : Qt::ToolButtonTextBesideIcon);
     button->setFocusPolicy(Qt::StrongFocus);
+}
+
+void UiHelpers::stylePillButton(QToolButton *button, bool square)
+{
+    if (!button)
+        return;
+    button->setAutoRaise(false);
+    button->setCursor(Qt::PointingHandCursor);
+    button->setFocusPolicy(Qt::StrongFocus);
+    if (square) {
+        button->setFixedSize(DesignTokens::CommandBarHeight, DesignTokens::CommandBarHeight);
+        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    }
+    button->setStyleSheet(QStringLiteral(
+        "QToolButton { background: palette(base); border: 1px solid palette(mid); "
+        "border-radius: 999px; padding: 0 10px; }"
+        "QToolButton:hover { background: palette(base); "
+        "border: 1px solid palette(highlight); }"
+        "QToolButton:pressed, QToolButton:checked { background: palette(highlight); "
+        "color: palette(highlighted-text); border: 1px solid palette(highlight); }"));
 }
 
 QLabel *UiHelpers::makeTitleLabel(const QString &text, QWidget *parent)
@@ -478,11 +499,11 @@ QWidget *UiHelpers::makeChip(const QString &label, const QString &accessibleName
     });
     layout->addWidget(close);
 
-    // Half-height radius keeps the compact chip pill-shaped on every scheme.
-    chip->setStyleSheet(QStringLiteral("QWidget { background: palette(button); "
-                                       "border: 1px solid palette(mid); border-radius: %1px; }"
-                                       "QWidget:focus { border: 2px solid palette(highlight); }")
-                            .arg(DesignTokens::TouchTargetCompact / 2));
+    // Full pill radius keeps the filter chip soft and separate from rows;
+    // the Base fill (not Button) keeps it quiet on both light and dark schemes.
+    chip->setStyleSheet(QStringLiteral("QWidget { background: palette(base); "
+                                       "border: 1px solid palette(mid); border-radius: 999px; }"
+                                       "QWidget:focus { border: 2px solid palette(highlight); }"));
     chip->setMinimumHeight(DesignTokens::TouchTargetCompact);
     return chip;
 }
@@ -493,10 +514,18 @@ QWidget *UiHelpers::makeEmptyState(const QString &iconName, const QString &title
                                    const std::function<void()> &onAction)
 {
     auto *box = new QWidget(parent);
+    box->setObjectName(QStringLiteral("emptyStateCard"));
+    // One card language for empty states: a Base panel with the shared hairline
+    // and radius, no shadow (it sits inside the window, not above it).
+    box->setStyleSheet(QStringLiteral("QWidget#emptyStateCard { background: palette(base); "
+                                      "border: 1px solid palette(mid); "
+                                      "border-radius: %1px; }")
+                          .arg(DesignTokens::RadiusXl));
+    box->setMaximumWidth(600);
     auto *layout = new QVBoxLayout(box);
     layout->setContentsMargins(DesignTokens::SpaceSection, DesignTokens::SpaceSection,
                                DesignTokens::SpaceSection, DesignTokens::SpaceSection);
-    layout->setSpacing(DesignTokens::SpaceM);
+    layout->setSpacing(DesignTokens::SpaceL);
     layout->setAlignment(Qt::AlignCenter);
 
     if (!iconName.isEmpty()) {
@@ -565,7 +594,7 @@ QWidget *UiHelpers::makeToast(const QString &message, QWidget *parent,
 
     toast->setStyleSheet(QStringLiteral("QWidget { background: palette(window); "
                                         "border: 1px solid palette(mid); border-radius: %1px; }")
-                             .arg(DesignTokens::RadiusL));
+                             .arg(DesignTokens::RadiusXl));
     toast->setGraphicsEffect(cardShadow(toast, true));
     toast->setMaximumWidth(DesignTokens::ToastMaxWidth);
 

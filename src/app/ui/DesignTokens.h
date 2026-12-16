@@ -85,6 +85,14 @@ inline QColor tintFill(const QPalette &palette)
 inline constexpr int WindowMargin = SpaceM;
 inline constexpr int SectionSpacing = SpaceM;
 
+// The app shell gives the window more air than the dialogs: a 20 px outer
+// margin and a 20 px section gap. Dialogs keep the compact 12 px rhythm so
+// modal pages stay dense; the two never share a constant.
+inline constexpr int ShellMargin = 20;
+inline constexpr int ShellSectionGap = 20;
+inline constexpr int HeaderRuleAlpha = 28; // hairline between list rows
+inline constexpr int SearchRadius = 12;
+
 // Corner radii.
 inline constexpr int RadiusS = 4;
 inline constexpr int RadiusM = 6;

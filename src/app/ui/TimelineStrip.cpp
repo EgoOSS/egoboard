@@ -486,10 +486,8 @@ void TimelineStrip::paintEvent(QPaintEvent *)
     const DesignTokens::TimelineGeometry geometry =
         DesignTokens::timelineGeometry(size(), n, captionMetrics.height());
 
-    // background
-    p.setPen(Qt::NoPen);
-    p.setBrush(palette().color(QPalette::Base));
-    p.drawRoundedRect(rect(), DesignTokens::RadiusL, DesignTokens::RadiusL);
+    // No card surface: the strip is a chart on the window background, so the
+    // histogram reads as data rather than as another panel.
 
     for (int i = 0; i < n; ++i) {
         const auto &b = m_bins[i];

@@ -15,6 +15,7 @@
 #include <QDateTime>
 #include <QFrame>
 #include <QGuiApplication>
+#include <QFont>
 #include <QIcon>
 #include <QKeyEvent>
 #include <QLabel>
@@ -42,7 +43,7 @@ public:
     {
         Q_UNUSED(index);
         const QFontMetrics metrics(option.font);
-        const int padding = DesignTokens::RowPaddingComfortable;
+        const int padding = DesignTokens::RowPaddingComfortable + 2;
         return QSize(option.rect.width(),
                      metrics.height() * 2 + 2 * padding + DesignTokens::SpaceXs);
     }
@@ -73,8 +74,13 @@ public:
         const int height = option.rect.height();
         const QFontMetrics metrics(option.font);
         const QString number = QString::number(index.row() + 1);
-        painter->setPen(DesignTokens::previewTextColor(option.palette, selected, true));
-        painter->setFont(option.font);
+        // The index is a quiet cue, not a heading: one point down and semibold.
+        QFont numberFont = option.font;
+        if (numberFont.pointSizeF() > 0)
+            numberFont.setPointSizeF(numberFont.pointSizeF() - 1.0);
+        numberFont.setWeight(QFont::DemiBold);
+        painter->setPen(DesignTokens::metaTextColor(option.palette, selected, true));
+        painter->setFont(numberFont);
         const int numberWidth = metrics.horizontalAdvance(number) + 2 * DesignTokens::SpaceS;
         const QRect numberRect(left, top + (height - metrics.height()) / 2, numberWidth,
                                metrics.height());
@@ -101,7 +107,7 @@ public:
         titleFont.setWeight(QFont::DemiBold);
         painter->setFont(titleFont);
         painter->setPen(DesignTokens::previewTextColor(option.palette, selected, true));
-        painter->drawText(QRect(textLeft, top + DesignTokens::RowPaddingCompact, textWidth,
+        painter->drawText(QRect(textLeft, top + DesignTokens::RowPaddingComfortable + 1, textWidth,
                                 metrics.height()),
                           Qt::AlignVCenter | Qt::AlignLeft,
                           metrics.elidedText(firstLine, Qt::ElideRight, qMax(0, textWidth)));
@@ -109,7 +115,7 @@ public:
             painter->setFont(option.font);
             painter->setPen(DesignTokens::metaTextColor(option.palette, selected, true));
             painter->drawText(QRect(textLeft,
-                                    top + DesignTokens::RowPaddingCompact + metrics.height() + 2,
+                                    top + DesignTokens::RowPaddingComfortable + metrics.height() + 3,
                                     textWidth, metrics.height()),
                               Qt::AlignVCenter | Qt::AlignLeft,
                               metrics.elidedText(lines.at(1), Qt::ElideRight, qMax(0, textWidth)));
@@ -186,8 +192,15 @@ QuickPasteMenu::QuickPasteMenu(StorageManager *storage, int itemCount, QWidget *
     m_emptyHint->hide();
     layout->addWidget(m_emptyHint);
 
-    layout->addWidget(UiHelpers::makeHint(
-        tr("Click to paste · type to filter · 1–9 paste · ↑↓ move · Esc close"), card));
+    // The footer is a rule plus one quiet line, not a second toolbar: it
+    // marks the edge of the popup without adding chrome.
+    auto *footer = UiHelpers::makeHint(
+        tr("Click to paste · type to filter · 1–9 paste · ↑↓ move · Esc close"), card,
+        /*richText=*/false);
+    footer->setStyleSheet(QStringLiteral("QLabel { border-top: 1px solid palette(mid); "
+                                         "padding-top: %1px; }")
+                              .arg(DesignTokens::SpaceS));
+    layout->addWidget(footer);
 
     m_autoHide = new QTimer(this);
     m_autoHide->setSingleShot(true);

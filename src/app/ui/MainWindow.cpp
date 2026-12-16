@@ -65,6 +65,21 @@
 using DateRange = ExportImportDialogs::DateRange;
 
 namespace {
+
+// The empty state is a card, not a full-bleed overlay: center it in the list
+// viewport and cap its width so long hints wrap instead of stretching.
+void centerEmptyHint(QWidget *hint, QWidget *viewport)
+{
+    if (!hint || !viewport)
+        return;
+    hint->adjustSize();
+    const int width = qBound(280, qMin(viewport->width(), 620), viewport->width());
+    hint->resize(width, hint->height());
+    const int x = (viewport->width() - width) / 2;
+    const int y = qMax(0, (viewport->height() - hint->height()) / 2);
+    hint->move(x, y);
+}
+
 // Search scope values come from the settings file as plain ints.
 QString scopeLabel(int scope)
 {
@@ -163,9 +178,9 @@ void MainWindow::buildUi()
     m_central = central;
     auto *layout = new QVBoxLayout(central);
     m_centralLayout = layout;
-    layout->setContentsMargins(DesignTokens::WindowMargin, DesignTokens::WindowMargin,
-                               DesignTokens::WindowMargin, DesignTokens::WindowMargin);
-    layout->setSpacing(DesignTokens::SectionSpacing);
+    layout->setContentsMargins(DesignTokens::ShellMargin, DesignTokens::ShellMargin,
+                               DesignTokens::ShellMargin, DesignTokens::ShellMargin);
+    layout->setSpacing(DesignTokens::ShellSectionGap);
 
     // --- filter bar: search row + collapsible filter row (U2) ----------------
     m_filterWidget = new QWidget(central);
@@ -216,6 +231,7 @@ void MainWindow::buildUi()
     m_filtersButton->setAccessibleDescription(m_filtersButton->toolTip());
     m_filtersButton->setMinimumHeight(DesignTokens::CommandBarHeight);
     m_filtersButton->setCursor(Qt::PointingHandCursor);
+    UiHelpers::stylePillButton(m_filtersButton, false);
     searchRow->addWidget(m_filtersButton);
 
     // Saved searches ("smart folders"): apply or store the current filter.
@@ -226,6 +242,7 @@ void MainWindow::buildUi()
     m_savedSearchesButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
     m_savedSearchesButton->setFixedSize(DesignTokens::CommandBarHeight,
                                         DesignTokens::CommandBarHeight);
+    UiHelpers::stylePillButton(m_savedSearchesButton, true);
     m_savedSearchesButton->setPopupMode(QToolButton::InstantPopup);
     m_savedSearchesButton->setToolTip(tr("Saved searches — apply one, or save the current filter combination."));
     m_savedSearchesButton->setAccessibleName(tr("Saved searches"));
@@ -605,7 +622,10 @@ void MainWindow::buildUi()
     auto *paletteShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+K")), this);
     connect(paletteShortcut, &QShortcut::activated, this, &MainWindow::openPalette);
 
-    layout->insertWidget(0, m_commandBar);
+    // The search field leads; the primary actions sit under it as one quiet
+    // rule so the header reads search-first and the bar never competes with
+    // the list for the first screen.
+    layout->insertWidget(1, m_commandBar);
     m_commandBar->setFixedHeight(DesignTokens::CommandBarHeight);
 
     // --- groups dock --------------------------------------------------------
@@ -1007,7 +1027,7 @@ void MainWindow::updateEmptyState()
         (trivial && !incomplete) ? std::function<void()>() : [this] { clearAllFilters(); }
     );
     m_emptyHint->setAttribute(Qt::WA_TransparentForMouseEvents, true);
-    m_emptyHint->setGeometry(m_list->viewport()->rect());
+    centerEmptyHint(m_emptyHint, m_list->viewport());
     m_emptyHint->show();
 }
 
@@ -1029,7 +1049,7 @@ void MainWindow::hideListSkeleton()
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
     if (m_emptyHint && watched == m_list->viewport() && event->type() == QEvent::Resize) {
-        m_emptyHint->setGeometry(m_list->viewport()->rect());
+        centerEmptyHint(m_emptyHint, m_list->viewport());
         if (m_listSkeleton)
             m_listSkeleton->setGeometry(m_list->viewport()->rect());
     }

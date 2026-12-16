@@ -261,6 +261,11 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
     setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
     setFeatures(DockWidgetMovable | DockWidgetClosable);
     setAccessibleDescription(tr("Groups dock"));
+    // One quiet title rule and a hairline under the action row; the dock
+    // title carries the panel name without a filled header bar.
+    setStyleSheet(QStringLiteral(
+        "QDockWidget::title { padding: 8px 12px; font-weight: 600; }"
+        "QToolBar { border: none; border-bottom: 1px solid palette(mid); }"));
 
     auto *container = new QWidget(this);
     auto *layout = new QVBoxLayout(container);
@@ -275,7 +280,8 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
     // A quiet row of flat actions, not a second title bar.
     toolbar->setStyleSheet(QStringLiteral(
         "QToolBar { border: none; background: transparent; padding: 0; }"
-        "QToolButton { padding: 2px 6px; border-radius: %1px; }")
+        "QToolButton { padding: 4px 8px; border-radius: %1px; }"
+        "QToolButton:hover { background: palette(highlight); }")
         .arg(DesignTokens::RadiusM));
     QAction *newAction = toolbar->addAction(QIcon::fromTheme(QStringLiteral("list-add")),
                                             tr("New group"));
@@ -302,8 +308,11 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
     m_tree->setHeaderHidden(true);
     m_tree->setStyleSheet(QStringLiteral(
         "QTreeView { border: none; background: transparent; }"
-        "QTreeView::item { padding: 4px 4px; border-radius: %1px; }")
-        .arg(DesignTokens::RadiusM));
+        "QTreeView::item { padding: 6px 8px; border-radius: %1px; min-height: %2px; }"
+        "QTreeView::item:selected { background: palette(highlight); "
+        "color: palette(highlighted-text); }")
+        .arg(DesignTokens::RadiusM)
+        .arg(DesignTokens::TouchTargetCompact));
     m_tree->setDragDropMode(QAbstractItemView::DragDrop);
     m_tree->setDragEnabled(true);
     m_tree->setAcceptDrops(true);

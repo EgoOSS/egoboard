@@ -14,6 +14,7 @@
 #include <QIcon>
 #include <QLocale>
 #include <QPainter>
+#include <QPen>
 #include <QStyle>
 #include <QToolTip>
 
@@ -245,6 +246,17 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
                QRect(tile.center().x() - metrics.iconSize / 2,
                      tile.center().y() - metrics.iconSize / 2, metrics.iconSize, metrics.iconSize),
                Qt::AlignCenter, enabled ? QIcon::Normal : QIcon::Disabled);
+
+    // A hairline between rows keeps the ledger scannable without borders
+    // around every row; selected rows are one surface and carry none.
+    if (!selected && enabled) {
+        QColor line = option.palette.color(QPalette::Mid);
+        line.setAlpha(DesignTokens::HeaderRuleAlpha);
+        painter->setPen(QPen(line, 1));
+        painter->drawLine(QPoint(left + metrics.margin, top + option.rect.height() - 1),
+                         QPoint(left + option.rect.width() - metrics.margin,
+                                top + option.rect.height() - 1));
+    }
 
     // Right-hand badges.
     const QVector<GroupBadge> groups =

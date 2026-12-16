@@ -39,7 +39,7 @@ public:
     {
         Q_UNUSED(index);
         const QFontMetrics metrics(option.font);
-        const int padding = DesignTokens::RowPaddingComfortable;
+        const int padding = DesignTokens::RowPaddingComfortable + 2;
         return QSize(option.rect.width(),
                      metrics.height() * 2 + 2 * padding + DesignTokens::SpaceXs);
     }
@@ -315,6 +315,9 @@ CommandPalette::CommandPalette(IClipboardStorage *storage, QWidget *parent)
     layout->addWidget(m_list, 1);
 
     m_hint = UiHelpers::makeHint(QString(), m_card);
+    m_hint->setStyleSheet(QStringLiteral("QLabel { border-top: 1px solid palette(mid); "
+                                         "padding-top: %1px; }")
+                             .arg(DesignTokens::SpaceS));
     layout->addWidget(m_hint);
 
     connect(m_input, &QLineEdit::textChanged, this, &CommandPalette::onTextChanged);

@@ -49,6 +49,12 @@ QFrame *makeSurface(QWidget *parent, int radiusPx = DesignTokens::RadiusL);
 // toolbar setting). The native style supplies hover/press feedback.
 void styleCommandButton(QToolButton *button, bool iconOnly);
 
+// Quiet pill used by header secondary actions (Filters, saved searches): a
+// Base-filled rounded button that answers the pointer with the accent border
+// and the selection fill while pressed/checkable. One shared style so the
+// header never mixes native and painted affordances.
+void stylePillButton(QToolButton *button, bool square);
+
 // A title label one point above the UI font, semibold — for empty states and
 // dialog section headings that need one clear level of emphasis.
 QLabel *makeTitleLabel(const QString &text, QWidget *parent);
