@@ -9,6 +9,7 @@
 #include <QAccessible>
 #include <QDateTime>
 #include <QDialogButtonBox>
+#include <QFrame>
 #include <QFontMetrics>
 #include <QKeyEvent>
 #include <QLabel>
@@ -262,15 +263,36 @@ DashboardPanel::DashboardPanel(IClipboardStorage *storage, QWidget *parent)
         tr("Local-only aggregates over the clipboard history — no entry text is shown."));
 
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(DesignTokens::WindowMargin, DesignTokens::WindowMargin,
-                               DesignTokens::WindowMargin, DesignTokens::WindowMargin);
+    layout->setContentsMargins(DesignTokens::SpacePage, DesignTokens::SpacePage,
+                               DesignTokens::SpacePage, DesignTokens::SpacePage);
     layout->setSpacing(DesignTokens::SectionSpacing);
 
-    m_summary = new QLabel(this);
+    // Header: one clear "Usage" heading with the aggregate line under it and
+    // refresh at the edge. The refresh lives here so it stays visible while
+    // the charts scroll, rather than being buried at the bottom.
+    auto *header = new QWidget(this);
+    auto *headerRow = new QHBoxLayout(header);
+    headerRow->setContentsMargins(0, 0, 0, 0);
+    headerRow->setSpacing(DesignTokens::SpaceM);
+    auto *textColumn = new QWidget(header);
+    auto *textLayout = new QVBoxLayout(textColumn);
+    textLayout->setContentsMargins(0, 0, 0, 0);
+    textLayout->setSpacing(DesignTokens::SpaceXs);
+    auto *title = new QLabel(tr("Usage"), textColumn);
+    title->setFont(DesignTokens::displayFont(title->font()));
+    textLayout->addWidget(title);
+    m_summary = new QLabel(textColumn);
     m_summary->setTextFormat(Qt::PlainText);
     m_summary->setWordWrap(true);
     m_summary->setAccessibleName(tr("History summary"));
-    layout->addWidget(m_summary);
+    textLayout->addWidget(m_summary);
+    headerRow->addWidget(textColumn, 1);
+    auto *refresh = new QPushButton(tr("Refresh"), header);
+    refresh->setAccessibleName(tr("Refresh dashboard"));
+    refresh->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    connect(refresh, &QPushButton::clicked, this, &DashboardPanel::refresh);
+    headerRow->addWidget(refresh, 0, Qt::AlignTop);
+    layout->addWidget(header);
 
     m_scroll = new QScrollArea(this);
     m_scroll->setWidgetResizable(true);
@@ -279,17 +301,10 @@ DashboardPanel::DashboardPanel(IClipboardStorage *storage, QWidget *parent)
     m_scroll->setWidget(m_content);
     layout->addWidget(m_scroll, 1);
 
-    auto *hint = UiHelpers::makeHint(
+    layout->addWidget(UiHelpers::makeHint(
         tr("Usage dashboard — local-only aggregates; entry text is never shown here. "
            "Sensitive entries are counted, never previewed."),
-        this, /*richText=*/false);
-    layout->addWidget(hint);
-
-    auto *refresh = new QPushButton(tr("Refresh"), this);
-    refresh->setAccessibleName(tr("Refresh dashboard"));
-    refresh->setMinimumHeight(DesignTokens::TouchTargetCompact);
-    connect(refresh, &QPushButton::clicked, this, &DashboardPanel::refresh);
-    layout->addWidget(refresh, 0, Qt::AlignRight);
+        this, /*richText=*/false));
 
     m_stats = DashboardStats::collect(m_storage);
     rebuild();
@@ -335,9 +350,9 @@ void DashboardPanel::rebuild()
     }
 
     auto *contentLayout = new QVBoxLayout(m_content);
-    contentLayout->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceS,
-                                      DesignTokens::SpaceS, DesignTokens::SpaceS);
-    contentLayout->setSpacing(DesignTokens::SpaceM);
+    contentLayout->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceL,
+                                      DesignTokens::SpaceL, DesignTokens::SpaceL);
+    contentLayout->setSpacing(DesignTokens::SpaceL);
 
     if (m_stats.isEmpty()) {
         m_emptyState = UiHelpers::makeEmptyState(
@@ -359,6 +374,12 @@ void DashboardPanel::rebuild()
         titleLabel->setFont(titleFont);
         titleLabel->setTextFormat(Qt::PlainText);
         contentLayout->addWidget(titleLabel);
+        if (!description.isEmpty()) {
+            auto *descriptionLabel = UiHelpers::makeHint(description, m_content,
+                                                        /*richText=*/false);
+            descriptionLabel->setWordWrap(true);
+            contentLayout->addWidget(descriptionLabel);
+        }
         body->setAccessibleName(chartName);
         body->setAccessibleDescription(description);
         UiHelpers::ensureTouchTarget(body, QStringLiteral("comfortable"));
@@ -401,13 +422,27 @@ void DashboardPanel::rebuild()
 
     // Top apps: a list (natively keyboard-navigable) with per-row names.
     {
-        auto *label = new QLabel(topAppsTitle(), m_content);
+        // Top apps get the same card language as the charts: a Base surface,
+        // one hairline and a quiet list inside a generous padding.
+        auto *card = new QFrame(m_content);
+        card->setObjectName(QStringLiteral("dashboardTopApps"));
+        card->setStyleSheet(QStringLiteral(
+            "QFrame#dashboardTopApps { background: palette(base); "
+            "border: 1px solid palette(mid); border-radius: %1px; }")
+            .arg(DesignTokens::RadiusXl));
+        auto *cardLayout = new QVBoxLayout(card);
+        cardLayout->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceL,
+                                      DesignTokens::SpaceL, DesignTokens::SpaceL);
+        cardLayout->setSpacing(DesignTokens::SpaceS);
+
+        auto *label = new QLabel(topAppsTitle(), card);
         QFont titleFont = label->font();
         titleFont.setWeight(QFont::DemiBold);
         label->setFont(titleFont);
         label->setTextFormat(Qt::PlainText);
-        contentLayout->addWidget(label);
-        m_topApps = new QListWidget(m_content);
+        cardLayout->addWidget(label);
+
+        m_topApps = new QListWidget(card);
         m_topApps->setAccessibleName(tr("Top source apps"));
         m_topApps->setAccessibleDescription(
             tr("Source applications ordered by entry count, most first."));
@@ -425,7 +460,8 @@ void DashboardPanel::rebuild()
         m_topApps->setMinimumHeight(qMax(80, m_topApps->sizeHintForRow(0) * m_topApps->count()
                                                   + 2 * m_topApps->frameWidth()));
         m_topApps->setMaximumHeight(220);
-        contentLayout->addWidget(m_topApps);
+        cardLayout->addWidget(m_topApps);
+        contentLayout->addWidget(card);
     }
 
     // Sizes: four fixed buckets.
@@ -452,7 +488,11 @@ DashboardDialog::DashboardDialog(IClipboardStorage *storage, QWidget *parent)
         tr("Local-only aggregates over the clipboard history — no entry text is shown."));
 
     auto *layout = new QVBoxLayout(this);
-    UiHelpers::styleDialog(this);
+    // The dashboard is a shell surface, so it shares the window's 20 px outer
+    // margin rather than the dialogs' compact 12 px rhythm.
+    layout->setContentsMargins(DesignTokens::ShellMargin, DesignTokens::ShellMargin,
+                              DesignTokens::ShellMargin, DesignTokens::ShellMargin);
+    layout->setSpacing(DesignTokens::SectionSpacing);
     m_panel = new DashboardPanel(storage, this);
     layout->addWidget(m_panel, 1);
 
