@@ -764,11 +764,14 @@ void MainWindow::connectSignals()
         }
         if (!m_commandBar)
             return;
-        // The setting also decides whether the overflow label keeps its text.
+        // Narrow screens drop the labels: every action keeps its icon, tooltip
+        // and accessible name, while the More button stays readable. Wide and
+        // Medium follow the toolbar setting.
+        const bool iconOnly = m_shellMode == DesignTokens::ShellMode::Narrow
+                             || m_ctx.settings()->toolbarIconOnly();
         for (QToolButton *button : m_commandButtons)
-            button->setToolButtonStyle(m_ctx.settings()->toolbarIconOnly()
-                                          ? Qt::ToolButtonIconOnly
-                                          : Qt::ToolButtonTextBesideIcon);
+            button->setToolButtonStyle(iconOnly ? Qt::ToolButtonIconOnly
+                                               : Qt::ToolButtonTextBesideIcon);
         m_moreButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     });
 }
@@ -2258,6 +2261,15 @@ void MainWindow::updateFilterBarMode()
     if (m_filtersButton) {
         const int count = activeFilterCount();
         m_filtersButton->setText(count > 0 ? tr("Filters (%1)").arg(count) : tr("Filters"));
+    }
+    // Keep the command bar inside a narrow window: labels give way to icons
+    // before the bar can overflow the right edge.
+    if (!m_commandButtons.isEmpty()) {
+        const bool iconOnly = m_shellMode == DesignTokens::ShellMode::Narrow
+                             || m_ctx.settings()->toolbarIconOnly();
+        for (QToolButton *button : m_commandButtons)
+            button->setToolButtonStyle(iconOnly ? Qt::ToolButtonIconOnly
+                                               : Qt::ToolButtonTextBesideIcon);
     }
     // The app combo keeps its AppFilterWideMinWidth floor only while the row is expanded;
     // collapsed it may shrink again.
