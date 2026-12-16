@@ -76,6 +76,9 @@ private:
     void saveSplitterForMode();
     void restoreSplitterForMode();
     void updateFilterBarMode();
+    // Sizes the bottom/floating preview drawer to the window and caps it so
+    // the preview's content sizeHint cannot squeeze the list to one row.
+    void layoutPreviewDock();
     int activeFilterCount() const;
     // R2: removable filter chips, bulk-action bar, day headers.
     void rebuildFilterChips();

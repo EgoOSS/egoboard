@@ -225,6 +225,12 @@ inline constexpr int SkeletonAlpha = 60;
 // Preview drawer fraction of the window width (U1, Medium mode).
 inline constexpr qreal DrawerWidthFraction = 0.45;
 
+// Medium preview drawer height: a drawer that always took 45% of a short
+// window left the list one row tall, so the height gets its own fraction and
+// a ceiling. The width fraction stays for the floating group drawer.
+inline constexpr qreal PreviewDrawerHeightFraction = 0.38;
+inline constexpr int PreviewDrawerMaxHeight = 420;
+
 // Groups overlay drawer (U10): the floating dock off Wide. It keeps the same
 // width fraction as the preview drawer but is clamped so the tree stays
 // readable on a phone-width window and never covers the whole list.

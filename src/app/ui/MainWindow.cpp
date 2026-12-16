@@ -649,7 +649,9 @@ void MainWindow::buildUi()
         m_delegate->clearGroupCache();
     });
 
-    resize(900, 560);
+    // A two-pane window wants side-by-side real estate; 1100 crosses the
+    // Wide breakpoint so the preview starts beside the list, not in a drawer.
+    resize(1100, 720);
     updateActionStates();
 }
 
@@ -1075,6 +1077,7 @@ void MainWindow::onSelectionChanged()
         if (m_previewDocked && m_previewDock
             && m_shellMode == DesignTokens::ShellMode::Medium) {
             m_previewDock->show();
+            layoutPreviewDock();
             UiHelpers::animate(m_previewDock, UiHelpers::MotionKind::SlideSide);
         }
     }
@@ -2166,8 +2169,9 @@ void MainWindow::applyResponsiveMode(int width)
             m_previewDock->setFloating(mode == DesignTokens::ShellMode::Narrow);
             m_previewDock->setVisible(wantDockVisible);
             if (wantDockVisible)
-                m_previewDock->resize(
-                    width, qMax(200, int(height() * DesignTokens::DrawerWidthFraction)));
+                layoutPreviewDock();
+            else
+                m_previewDock->setMaximumHeight(QWIDGETSIZE_MAX);
         }
     }
 
@@ -2184,6 +2188,21 @@ void MainWindow::applyResponsiveMode(int width)
         m_timelineCombo->setVisible(m_ctx.settings()->timelineEnabled()
                                     && width < DesignTokens::TimelineCollapseWidth);
     updateTimelineCombo();
+}
+
+void MainWindow::layoutPreviewDock()
+{
+    if (!m_previewDock || m_shellMode == DesignTokens::ShellMode::Wide)
+        return;
+    // The preview's content sizeHint (the text document) is taller than the
+    // drawer we want; cap the dock so the list keeps its rows instead of being
+    // squeezed to one. The cap also doubles as the user's maximum drawer
+    // height, which is a sensible ceiling for a preview.
+    const int drawerHeight = qBound(
+        200, int(height() * DesignTokens::PreviewDrawerHeightFraction),
+        DesignTokens::PreviewDrawerMaxHeight);
+    m_previewDock->setMaximumHeight(drawerHeight);
+    m_previewDock->resize(width(), drawerHeight);
 }
 
 void MainWindow::updateTimelineCombo()
