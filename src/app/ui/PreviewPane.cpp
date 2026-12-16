@@ -491,9 +491,11 @@ QWidget *PreviewPane::pageText()
     m_textEdit->setFrameShape(QFrame::NoFrame);
     m_textEdit->setWordWrapMode(QTextOption::WrapAnywhere);
     // Generous side padding: the payload reads as prose, not as a flush list.
-    m_textEdit->setStyleSheet(QStringLiteral("QPlainTextEdit { border: none; padding: %1px %2px; }")
-                                 .arg(DesignTokens::SpacePage)
-                                 .arg(DesignTokens::SpaceL * 2));
+    m_textEdit->setStyleSheet(QStringLiteral(
+        "QPlainTextEdit { border: none; background: palette(base); "
+        "padding: %1px %2px; }")
+        .arg(DesignTokens::SpacePage)
+        .arg(DesignTokens::SpaceL * 2));
     m_highlighter = new CodePreviewHighlighter(m_textEdit->document());
     layout->addWidget(m_textEdit);
     return page;
@@ -579,6 +581,8 @@ QWidget *PreviewPane::pageImage()
     auto *scroll = new QScrollArea(page);
     scroll->setWidgetResizable(true);
     scroll->setAlignment(Qt::AlignCenter);
+    scroll->setStyleSheet(QStringLiteral(
+        "QScrollArea { border: none; background: palette(base); }"));
     m_imageScroll = scroll;
     m_imageLabel = new QLabel(scroll);
     m_imageLabel->setAlignment(Qt::AlignCenter);
