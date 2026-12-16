@@ -4,6 +4,7 @@
 
 #include <QIcon>
 #include <QObject>
+#include <QPointer>
 
 class KStatusNotifierItem;
 class QAction;
@@ -27,6 +28,7 @@ class TrayController : public QObject {
     Q_OBJECT
 public:
     TrayController(StorageManager *storage, SettingsManager *settings, QObject *parent = nullptr);
+    ~TrayController() override;
 
     static bool statusNotifierHostAvailable();
 
@@ -46,6 +48,7 @@ signals:
 
 private:
     void setupTrayIntegration();
+    void ensureMenu();
     void rebuildMenu();
     // Re-evaluates TrayMode against the history count; touches the SNI
     // status / fallback visibility only when the outcome changed.
@@ -60,7 +63,7 @@ private:
     QDBusServiceWatcher *m_statusNotifierWatcher = nullptr;
     KStatusNotifierItem *m_sni = nullptr;
     QSystemTrayIcon *m_fallbackIcon = nullptr;
-    QMenu *m_menu = nullptr;
+    QPointer<QMenu> m_menu;
     QAction *m_pauseAction = nullptr;
     QIcon m_appIcon;
     QIcon m_pausedIcon;

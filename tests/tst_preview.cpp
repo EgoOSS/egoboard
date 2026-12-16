@@ -1,9 +1,9 @@
 // P9-30: plain-text-only entry previews are on by default.
 //
 // The pane must render text, HTML, images, files and missing payloads without
-// embedding rendered HTML or image widgets, fall back to a translated summary
-// when an image has no OCR text, re-render live when the setting flips, and
-// keep sensitive blur independent of the mode. Stored records never change.
+// embedding rendered HTML, keep image pixels primary with OCR as optional
+// metadata, re-render live when the setting flips, and keep sensitive blur
+// independent of the mode. Stored records never change.
 
 #include <QtTest>
 
@@ -11,15 +11,19 @@
 #include "DesignTokens.h"
 #include "PreviewPane.h"
 #include "SettingsManager.h"
+#include "ThemeManager.h"
 
 #include <QBuffer>
+#include <QApplication>
 #include <QDateTime>
+#include <QFont>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
 #include <QListWidget>
 #include <QPlainTextEdit>
+#include <QPalette>
 #include <QPushButton>
 #include <QSlider>
 #include <QToolButton>
@@ -77,7 +81,8 @@ class TestPreview : public QObject
 private slots:
     void initTestCase();
     void plainTextAndHtmlRenderAsText();
-    void imageShowsOcrTextOrSizeSummary();
+    void imageRemainsPrimaryWithOptionalOcrFooter();
+    void activeThemeReachesExistingPreviewPane();
     void filesAndMissingPayloadStayTextual();
     void toggleAppliesLiveWithoutChangingStoredData();
     void sensitiveBlurStaysIndependent();
@@ -136,7 +141,7 @@ void TestPreview::plainTextAndHtmlRenderAsText()
     QVERIFY(stack->currentWidget() != browser);
 }
 
-void TestPreview::imageShowsOcrTextOrSizeSummary()
+void TestPreview::imageRemainsPrimaryWithOptionalOcrFooter()
 {
     SettingsManager settings;
     settings.setPreviewPlainTextOnly(true);
@@ -146,9 +151,13 @@ void TestPreview::imageShowsOcrTextOrSizeSummary()
     pane.show();
 
     auto *stack = pane.findChild<QStackedWidget *>();
-    auto *edit = pane.findChild<QPlainTextEdit *>();
+    auto *imagePage = pane.findChild<QWidget *>(QStringLiteral("previewImagePage"));
+    auto *imageLabel = pane.findChild<QLabel *>(QStringLiteral("previewImageLabel"));
+    auto *metadata = pane.findChild<QLabel *>(QStringLiteral("previewMetadata"));
     QVERIFY(stack);
-    QVERIFY(edit);
+    QVERIFY(imagePage);
+    QVERIFY(imageLabel);
+    QVERIFY(metadata);
 
     ClipboardRecord withOcr = makeRecord(ContentType::Image, QString());
     withOcr.blobData = makePng(8, 4);
@@ -157,22 +166,67 @@ void TestPreview::imageShowsOcrTextOrSizeSummary()
     withOcr.ocrText = QStringLiteral("invoice 42");
     withOcr.hash = withOcr.computeHash();
     pane.showRecord(withOcr);
-    QCOMPARE(stack->currentWidget(), edit->parentWidget());
-    QVERIFY2(edit->toPlainText().contains(QStringLiteral("8 × 4")),
-             qPrintable(edit->toPlainText()));
-    QVERIFY(edit->toPlainText().contains(QStringLiteral("invoice 42")));
+    QCOMPARE(stack->currentWidget(), imagePage);
+    const QImage rendered = imageLabel->pixmap(Qt::ReturnByValue).toImage();
+    QVERIFY(!rendered.isNull());
+    QCOMPARE(rendered.pixelColor(rendered.width() / 2, rendered.height() / 2), QColor(Qt::red));
+    QVERIFY(metadata->text().contains(QStringLiteral("invoice 42")));
 
     ClipboardRecord withoutOcr = withOcr;
     withoutOcr.ocrText.clear();
     pane.showRecord(withoutOcr);
-    QCOMPARE(stack->currentWidget(), edit->parentWidget());
-    QVERIFY2(edit->toPlainText().contains(QStringLiteral("No OCR text")),
-             qPrintable(edit->toPlainText()));
-    QVERIFY(edit->toPlainText().contains(QStringLiteral("8 × 4")));
+    QCOMPARE(stack->currentWidget(), imagePage);
+    QVERIFY(!imageLabel->pixmap(Qt::ReturnByValue).isNull());
+    QVERIFY(!metadata->text().contains(QStringLiteral("invoice 42")));
 
-    // Fully rendered mode restores the image page.
+    // This setting controls text/HTML rendering only; images stay primary.
     settings.setPreviewPlainTextOnly(false);
-    QTRY_VERIFY(stack->currentWidget() != edit->parentWidget());
+    QTRY_COMPARE(stack->currentWidget(), imagePage);
+}
+
+void TestPreview::activeThemeReachesExistingPreviewPane()
+{
+    struct AppearanceRestore {
+        QPalette palette = QApplication::palette();
+        QFont font = QApplication::font();
+        ~AppearanceRestore()
+        {
+            QApplication::setPalette(palette);
+            QApplication::setFont(font);
+        }
+    } restore;
+
+    SettingsManager settings;
+    PreviewPane pane;
+    pane.setSettingsManager(&settings);
+    pane.resize(420, 320);
+    pane.show();
+    QLabel *metadata = pane.findChild<QLabel *>(QStringLiteral("previewMetadata"));
+    QVERIFY(metadata);
+
+    ClipboardRecord image = makeRecord(ContentType::Image, QString());
+    image.blobData = makePng(8, 4);
+    image.hasBlob = true;
+    image.sizeBytes = image.blobData.size();
+    image.ocrText = QStringLiteral("theme preview fixture");
+    image.hash = image.computeHash();
+    pane.showRecord(image);
+    QApplication::processEvents();
+
+    QPalette stalePalette = QApplication::palette();
+    stalePalette.setColor(QPalette::Window, QColor(245, 0, 180));
+    stalePalette.setColor(QPalette::Base, QColor(245, 0, 180));
+    pane.setPalette(stalePalette);
+
+    for (const QString &themeId : {QStringLiteral("dark"), QStringLiteral("light")}) {
+        ThemeManager::apply(themeId);
+        const QPalette activePalette = QApplication::palette();
+        QCOMPARE(pane.palette().color(QPalette::Window), activePalette.color(QPalette::Window));
+        QCOMPARE(pane.palette().color(QPalette::Base), activePalette.color(QPalette::Base));
+        QCOMPARE(metadata->palette().color(QPalette::Base), activePalette.color(QPalette::Base));
+        QVERIFY(pane.palette().color(QPalette::Base) != stalePalette.color(QPalette::Base));
+        QVERIFY(!pane.grab().toImage().isNull());
+    }
 }
 
 void TestPreview::filesAndMissingPayloadStayTextual()

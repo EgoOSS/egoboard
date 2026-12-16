@@ -579,7 +579,10 @@ void TestUiDesign::modernShellSpacingAndTappableControls()
     // header control reaches the compact touch target.
     QCOMPARE(DesignTokens::WindowMargin, DesignTokens::SpaceM);
     QCOMPARE(DesignTokens::SectionSpacing, DesignTokens::SpaceM);
-    QVERIFY(DesignTokens::RadiusXl > DesignTokens::RadiusL);
+    QVERIFY(DesignTokens::RadiusS < DesignTokens::RadiusM);
+    QVERIFY(DesignTokens::RadiusM < DesignTokens::RadiusL);
+    QCOMPARE(DesignTokens::RadiusXl, DesignTokens::RadiusL);
+    QVERIFY(DesignTokens::RadiusL <= 4);
     QVERIFY(DesignTokens::IconXl > DesignTokens::IconL);
 
     QLineEdit field;
@@ -999,7 +1002,7 @@ void TestUiDesign::helpersBuildWithoutFixedPixels()
     QCOMPARE(DesignTokens::AppFilterWideMinWidth, 140);
     QCOMPARE(DesignTokens::IconS, 16);
     QCOMPARE(DesignTokens::SpaceS, 8);
-    QCOMPARE(DesignTokens::RadiusS, 4);
+    QCOMPARE(DesignTokens::RadiusS, 2);
     QWidget parent;
     bool closed = false;
     QWidget *chip = UiHelpers::makeChip(QStringLiteral("type:text"), QStringLiteral("Type filter"),

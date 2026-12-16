@@ -13,17 +13,21 @@
 #include <KSharedConfig>
 
 #include <QApplication>
+#include <QColor>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFont>
 #include <QIcon>
 #include <QImage>
+#include <QMenu>
 #include <QPalette>
 #include <QSet>
 #include <QStyle>
 #include <QTemporaryDir>
 #include <QTextDocument>
 #include <QVector>
+#include <QWidget>
 
 namespace {
 // Mirrors IconThemeIndex's rule: only a directory whose index.theme declares
@@ -80,6 +84,7 @@ class TestUiLogic : public QObject
 private slots:
     void detectsPreviewModes();
     void plainModeLeavesTextUnformatted();
+    void activeThemeReachesExistingTopLevelWindows();
     void jsonModeFormatsKeysStringsNumbersAndBooleans();
     void xmlModeFormatsTagsAndAttributes();
     void codeModeFormatsKeywordsCommentsAndStrings();
@@ -124,6 +129,42 @@ void TestUiLogic::plainModeLeavesTextUnformatted()
     const QTextBlock block = document.begin();
     QVERIFY(block.isValid());
     QCOMPARE(block.layout()->formats().size(), 0);
+}
+
+void TestUiLogic::activeThemeReachesExistingTopLevelWindows()
+{
+    struct AppearanceRestore {
+        QPalette palette = QApplication::palette();
+        QFont font = QApplication::font();
+        ~AppearanceRestore()
+        {
+            QApplication::setPalette(palette);
+            QApplication::setFont(font);
+        }
+    } restore;
+
+    QWidget previewWindow;
+    QMenu trayMenu;
+    QPalette stalePalette = QApplication::palette();
+    stalePalette.setColor(QPalette::Window, QColor(13, 27, 41));
+    stalePalette.setColor(QPalette::Base, QColor(17, 31, 45));
+    previewWindow.setPalette(stalePalette);
+    trayMenu.setPalette(stalePalette);
+    trayMenu.addAction(QStringLiteral("Recent clipboard item"));
+
+    for (const QString &themeId : {QStringLiteral("dark"), QStringLiteral("light")}) {
+        ThemeManager::apply(themeId);
+        const QPalette active = QApplication::palette();
+        QVERIFY(active.color(QPalette::Base) != stalePalette.color(QPalette::Base));
+        QCOMPARE(previewWindow.palette().color(QPalette::Window), active.color(QPalette::Window));
+        QCOMPARE(previewWindow.palette().color(QPalette::Base), active.color(QPalette::Base));
+        QCOMPARE(trayMenu.palette().color(QPalette::Window), active.color(QPalette::Window));
+        QCOMPARE(trayMenu.palette().color(QPalette::Base), active.color(QPalette::Base));
+        trayMenu.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&trayMenu));
+        QVERIFY(!trayMenu.grab().toImage().isNull());
+        trayMenu.hide();
+    }
 }
 
 void TestUiLogic::jsonModeFormatsKeysStringsNumbersAndBooleans()

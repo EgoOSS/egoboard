@@ -123,6 +123,7 @@ PreviewPane::PreviewPane(QWidget *parent)
     layout->addWidget(m_stack, 1);
 
     m_metaLabel = new QLabel(this);
+    m_metaLabel->setObjectName(QStringLiteral("previewMetadata"));
     m_metaLabel->setWordWrap(true);
     m_metaLabel->setTextFormat(Qt::RichText);
     m_metaLabel->setOpenExternalLinks(false);
@@ -515,6 +516,7 @@ QWidget *PreviewPane::pageHtml()
 QWidget *PreviewPane::pageImage()
 {
     auto *page = new QWidget(this);
+    page->setObjectName(QStringLiteral("previewImagePage"));
     auto *layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
@@ -585,6 +587,7 @@ QWidget *PreviewPane::pageImage()
         "QScrollArea { border: none; background: palette(base); }"));
     m_imageScroll = scroll;
     m_imageLabel = new QLabel(scroll);
+    m_imageLabel->setObjectName(QStringLiteral("previewImageLabel"));
     m_imageLabel->setAlignment(Qt::AlignCenter);
     scroll->setWidget(m_imageLabel);
     layout->addWidget(scroll, 1);
@@ -965,7 +968,9 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
                     for (const QString &c : cols) {
                         // Rich text has no palette() roles, so the outline color
                         // is resolved here instead of silently doing nothing.
-                        swatchesList << QStringLiteral("<span style=\"background:%1; border:1px solid %2; padding:0 8px; margin-right:4px; border-radius:3px;\">%1</span>").arg(c, borderColor);
+                        swatchesList << QStringLiteral("<span style=\"background:%1; border:1px solid %2; padding:0 8px; margin-right:4px; border-radius:%3px;\">%1</span>")
+                                            .arg(c, borderColor)
+                                            .arg(DesignTokens::RadiusM);
                     }
                     extraMeta += QStringLiteral("<br/>🎨 ") + swatchesList.join(QStringLiteral(" "));
                 }
@@ -1011,23 +1016,8 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
             m_zoomFitBtn->setText(tr("Fit"));
         }
         updateImageView();
-        if (plainOnly) {
-            // P9-30: no image widget in text-only mode. Show the OCR text when
-            // it exists; otherwise a plain type/size summary.
-            QString body = tr("Image · %1 × %2 px · %3")
-                               .arg(image.width())
-                               .arg(image.height())
-                               .arg(UiHelpers::humanSize(record.sizeBytes));
-            body += QLatin1String("\n\n");
-            body += record.ocrText.trimmed().isEmpty()
-                        ? tr("No OCR text for this image.")
-                        : tr("OCR text:\n%1").arg(record.ocrText);
-            m_textEdit->setPlainText(body);
-            m_stack->setCurrentWidget(m_textEdit->parentWidget());
-            break;
-        }
-        // U13: OCR footer via the pure helper — stored text wins, otherwise the
-        // line names the state (processing vs. tesseract missing with install hint).
+        // Images always remain the primary preview. OCR is a secondary footer
+        // when available; plain-text-only affects text/HTML rendering only.
         extraMeta += UiHelpers::ocrMetaSuffix(record.hasBlob, record.ocrText,
                                               OcrWorker::isAvailable());
         m_stack->setCurrentWidget(m_imagePage);

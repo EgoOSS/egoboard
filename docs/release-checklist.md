@@ -121,6 +121,10 @@ the session and each result when a Plasma X11 desktop is available.
 - Theme watcher (P4-12): change the colour scheme in System Settings; open
   windows repaint within ~1 s. Known limit: a theme key written past the first
   256 KB of `kdeglobals` is caught by the KConfig channel only.
+- App theme propagation: select an Egoboard color scheme that differs from the
+  Plasma scheme. Confirm the history preview, `Meta+V` popup and tray right-click
+  menu use the Egoboard colors. Change the Egoboard scheme while those surfaces
+  are open and confirm they repaint without restarting.
 - Data-control warning (P4-12): on a compositor without the data-control
   protocols (e.g. GNOME/Mutter), Settings ▸ Diagnostics names the missing
   `ext_data_control_manager_v1` / `zwlr_data_control_manager_v1`, says

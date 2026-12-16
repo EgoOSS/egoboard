@@ -33,6 +33,15 @@ inline constexpr int CommandBarHeight = 36;
 inline constexpr int SearchFieldHeight = 40;
 inline constexpr int HeaderPaddingH = 18;
 
+// The quick-paste panel keeps its hit targets readable while trimming the
+// card's outer whitespace and using compact, font-aware result rows.
+inline constexpr int QuickPasteOuterMargin = SpaceXs;
+inline constexpr int QuickPasteCardPaddingH = SpaceS;
+inline constexpr int QuickPasteCardPaddingV = SpaceXs;
+inline constexpr int QuickPasteSpacing = SpaceXs;
+inline constexpr int QuickPasteRowPaddingV = SpaceXs;
+inline constexpr int QuickPasteSearchHeight = 36;
+
 // Settings sidebar rows: a roomier hit area than the 24 px list default, so
 // the navigation stays comfortable without a second styling language.
 inline constexpr int SidebarRowHeight = 36;
@@ -44,6 +53,8 @@ inline constexpr int TypeTitleOffset = 1;
 inline constexpr int TypeBodyOffset = 0;
 inline constexpr int TypeCaptionOffset = -1;
 inline constexpr int TypeMicroOffset = -2;
+inline constexpr int QuickPasteBodyFontOffset = TypeBodyOffset + 1;
+inline constexpr int QuickPasteTitleFontOffset = TypeTitleOffset + 1;
 
 inline QFont fontWithOffset(const QFont &base, int offset)
 {
@@ -91,13 +102,14 @@ inline constexpr int SectionSpacing = SpaceM;
 inline constexpr int ShellMargin = 20;
 inline constexpr int ShellSectionGap = 20;
 inline constexpr int HeaderRuleAlpha = 28; // hairline between list rows
-inline constexpr int SearchRadius = 12;
 
-// Corner radii.
-inline constexpr int RadiusS = 4;
-inline constexpr int RadiusM = 6;
-inline constexpr int RadiusL = 10;
-inline constexpr int RadiusXl = 12;
+// Corner radii stay subtle from small controls through cards. XL remains an
+// alias for the shared card radius so no surface grows into a pill or bubble.
+inline constexpr int RadiusS = 2;
+inline constexpr int RadiusM = 3;
+inline constexpr int RadiusL = 4;
+inline constexpr int RadiusXl = RadiusL;
+inline constexpr int SearchRadius = RadiusL;
 
 // Icon sizes.
 inline constexpr int IconS = 16;

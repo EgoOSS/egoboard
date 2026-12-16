@@ -8,13 +8,22 @@
 #include "DesignTokens.h"
 #include "QuickPasteMenu.h"
 #include "StorageManager.h"
+#include "ThemeManager.h"
 
+#include <QApplication>
+#include <QColor>
+#include <QFontMetrics>
 #include <QImage>
+#include <QFrame>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMargins>
 #include <QPalette>
+#include <QPixmap>
+#include <QStyleOptionViewItem>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QVBoxLayout>
 
 class TestQuickPaste : public QObject
 {
@@ -26,6 +35,8 @@ private slots:
     void doubleClickPastesOnce();
     void enterPastesOncePerPopup();
     void rowsCarryIconTileAndAccent();
+    void popupUsesLargerTypeAndCompactGeometry();
+    void activeThemeReachesQuickPastePanel();
 
 private:
     QTemporaryDir m_dir;
@@ -138,6 +149,132 @@ void TestQuickPaste::rowsCarryIconTileAndAccent()
         }
     }
     QVERIFY2(sawAccent, "selected quick-paste row accent not painted");
+}
+
+void TestQuickPaste::popupUsesLargerTypeAndCompactGeometry()
+{
+    struct FontRestore {
+        QFont font = QApplication::font();
+        ~FontRestore() { QApplication::setFont(font); }
+    } restore;
+
+    QuickPasteMenu popup(m_storage, 5);
+    popup.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&popup));
+
+    const auto *outer = qobject_cast<QVBoxLayout *>(popup.layout());
+    QVERIFY(outer);
+    QCOMPARE(outer->contentsMargins(),
+             QMargins(DesignTokens::QuickPasteOuterMargin, DesignTokens::QuickPasteOuterMargin,
+                      DesignTokens::QuickPasteOuterMargin, DesignTokens::QuickPasteOuterMargin));
+    const auto *card = popup.findChild<QFrame *>(QStringLiteral("quickPasteCard"));
+    QVERIFY(card);
+    const auto *cardLayout = qobject_cast<QVBoxLayout *>(card->layout());
+    QVERIFY(cardLayout);
+    QCOMPARE(cardLayout->contentsMargins(),
+             QMargins(DesignTokens::QuickPasteCardPaddingH, DesignTokens::QuickPasteCardPaddingV,
+                      DesignTokens::QuickPasteCardPaddingH, DesignTokens::QuickPasteCardPaddingV));
+
+    const auto *search = popup.findChild<QLineEdit *>();
+    const auto *list = popup.findChild<QListWidget *>();
+    QVERIFY(search);
+    QVERIFY(list);
+    QCOMPARE(search->font().pointSizeF(),
+             DesignTokens::fontWithOffset(QApplication::font(),
+                                          DesignTokens::QuickPasteTitleFontOffset)
+                 .pointSizeF());
+    QCOMPARE(list->font().pointSizeF(),
+             DesignTokens::fontWithOffset(QApplication::font(),
+                                          DesignTokens::QuickPasteBodyFontOffset)
+                 .pointSizeF());
+    QVERIFY(search->minimumHeight() >= DesignTokens::TouchTargetCompact);
+    QVERIFY(list->count() > 0);
+
+    const QFont largerAppFont = TextAppearance::withFontPointDelta(QApplication::font(), 2);
+    QApplication::setFont(largerAppFont);
+    popup.hide();
+    popup.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&popup));
+    QCOMPARE(search->font().pointSizeF(),
+             DesignTokens::fontWithOffset(largerAppFont, DesignTokens::QuickPasteTitleFontOffset)
+                 .pointSizeF());
+    QCOMPARE(list->font().pointSizeF(),
+             DesignTokens::fontWithOffset(largerAppFont, DesignTokens::QuickPasteBodyFontOffset)
+                 .pointSizeF());
+
+    QStyleOptionViewItem option;
+    option.font = list->font();
+    option.rect = list->visualItemRect(list->item(0));
+    const QModelIndex index = list->model()->index(0, 0);
+    const int compactRowHeight = list->itemDelegate()->sizeHint(option, index).height();
+    const int previousRoomyHeight = QFontMetrics(list->font()).height() * 2
+        + 2 * (DesignTokens::RowPaddingComfortable + 2) + DesignTokens::SpaceXs;
+    QVERIFY(compactRowHeight < previousRoomyHeight);
+}
+
+void TestQuickPaste::activeThemeReachesQuickPastePanel()
+{
+    struct AppearanceRestore {
+        QPalette palette = QApplication::palette();
+        QFont font = QApplication::font();
+        ~AppearanceRestore()
+        {
+            QApplication::setPalette(palette);
+            QApplication::setFont(font);
+        }
+    } restore;
+
+    QuickPasteMenu popup(m_storage, 5);
+    QFrame *card = popup.findChild<QFrame *>(QStringLiteral("quickPasteCard"));
+    QVERIFY(card);
+    QPalette stalePalette = QApplication::palette();
+    stalePalette.setColor(QPalette::Window, QColor(245, 0, 180));
+    stalePalette.setColor(QPalette::Base, QColor(245, 0, 180));
+    popup.setPalette(stalePalette);
+
+    QLineEdit *search = popup.findChild<QLineEdit *>();
+    QListWidget *list = popup.findChild<QListWidget *>();
+    QVERIFY(search);
+    QVERIFY(list);
+    QWidget *viewport = list->viewport();
+    QVERIFY(viewport);
+    for (const QString &themeId : {QStringLiteral("dark"), QStringLiteral("light")}) {
+        ThemeManager::apply(themeId);
+        const QPalette activePalette = QApplication::palette();
+        QCOMPARE(popup.palette().color(QPalette::Window), activePalette.color(QPalette::Window));
+        QCOMPARE(popup.palette().color(QPalette::Base), activePalette.color(QPalette::Base));
+        QCOMPARE(card->palette().color(QPalette::Window), activePalette.color(QPalette::Window));
+        QVERIFY(popup.palette().color(QPalette::Base) != stalePalette.color(QPalette::Base));
+
+        popup.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&popup));
+        const QPixmap popupSnapshot = popup.grab();
+        const QImage popupImage = popupSnapshot.toImage();
+        QVERIFY(!popupImage.isNull());
+        const qreal pixelScale = popupSnapshot.devicePixelRatioF();
+        QVERIFY(pixelScale > 0.0);
+        const auto pixelAtWidgetPoint = [&popupImage, pixelScale](const QPoint &point) {
+            const int x = qBound(0, qRound(point.x() * pixelScale), popupImage.width() - 1);
+            const int y = qBound(0, qRound(point.y() * pixelScale), popupImage.height() - 1);
+            return popupImage.pixelColor(x, y);
+        };
+        const QPoint cardSurfacePoint(card->geometry().right() - 3,
+                                      card->geometry().center().y());
+        QCOMPARE(pixelAtWidgetPoint(cardSurfacePoint),
+                 activePalette.color(QPalette::Window));
+        const QPoint searchSurfacePoint = search->mapTo(
+            &popup, QPoint(search->width() - DesignTokens::SpaceS,
+                           search->height() / 2));
+        QCOMPARE(pixelAtWidgetPoint(searchSurfacePoint),
+                 activePalette.color(QPalette::Base));
+        const QRect unselectedRow = list->visualItemRect(list->item(1));
+        QVERIFY(unselectedRow.isValid());
+        const QPoint rowSurfacePoint = viewport->mapTo(
+            &popup, QPoint(unselectedRow.right() - 8, unselectedRow.center().y()));
+        const QColor rowBackground = pixelAtWidgetPoint(rowSurfacePoint);
+        QCOMPARE(rowBackground, activePalette.color(QPalette::Window));
+        popup.hide();
+    }
 }
 
 QTEST_MAIN(TestQuickPaste)

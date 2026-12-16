@@ -66,6 +66,7 @@ protected:
             applyFont();
             break;
         case QEvent::ApplicationPaletteChange:
+        case QEvent::PaletteChange:
             // The application palette is the source; re-derive the dim color
             // from it so a theme switch moves hints with everything else.
             applyColor();
@@ -344,11 +345,12 @@ void UiHelpers::stylePillButton(QToolButton *button, bool square)
     }
     button->setStyleSheet(QStringLiteral(
         "QToolButton { background: palette(base); border: 1px solid palette(mid); "
-        "border-radius: 999px; padding: 0 10px; }"
+        "border-radius: %1px; padding: 0 10px; }"
         "QToolButton:hover { background: palette(base); "
         "border: 1px solid palette(highlight); }"
         "QToolButton:pressed, QToolButton:checked { background: palette(highlight); "
-        "color: palette(highlighted-text); border: 1px solid palette(highlight); }"));
+        "color: palette(highlighted-text); border: 1px solid palette(highlight); }")
+                                   .arg(DesignTokens::RadiusL));
 }
 
 QLabel *UiHelpers::makeTitleLabel(const QString &text, QWidget *parent)
@@ -502,11 +504,12 @@ QWidget *UiHelpers::makeChip(const QString &label, const QString &accessibleName
     });
     layout->addWidget(close);
 
-    // Full pill radius keeps the filter chip soft and separate from rows;
-    // the Base fill (not Button) keeps it quiet on both light and dark schemes.
+    // The compact shared radius keeps the filter chip aligned with list rows;
+    // the Base fill (not Button) keeps it quiet on light and dark schemes.
     chip->setStyleSheet(QStringLiteral("QWidget { background: palette(base); "
-                                       "border: 1px solid palette(mid); border-radius: 999px; }"
-                                       "QWidget:focus { border: 2px solid palette(highlight); }"));
+                                       "border: 1px solid palette(mid); border-radius: %1px; }"
+                                       "QWidget:focus { border: 2px solid palette(highlight); }")
+                            .arg(DesignTokens::RadiusM));
     chip->setMinimumHeight(DesignTokens::TouchTargetCompact);
     return chip;
 }
