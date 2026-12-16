@@ -30,6 +30,20 @@
 
 namespace {
 
+// The empty state is a centered card, not a full-bleed overlay: cap its width
+// and center it in the tree viewport so long hints wrap instead of stretching.
+void centerEmptyState(QWidget *state, QWidget *viewport)
+{
+    if (!state || !viewport)
+        return;
+    state->adjustSize();
+    const int width = qBound(220, qMin(viewport->width(), 420), viewport->width());
+    state->resize(width, state->height());
+    const int x = (viewport->width() - width) / 2;
+    const int y = qMax(0, (viewport->height() - state->height()) / 2);
+    state->move(x, y);
+}
+
 // Group colors default to the scheme's own accent rather than a fixed blue.
 QColor defaultGroupColor()
 {
@@ -474,7 +488,7 @@ void GroupsDock::updateEmptyState()
     if (!m_emptyState || !m_tree)
         return;
     const bool empty = m_model->rowCount() == 0;
-    m_emptyState->setGeometry(m_tree->viewport()->rect());
+    centerEmptyState(m_emptyState, m_tree->viewport());
     m_emptyState->setVisible(empty);
     // Nothing to reset while no group can hold a filter.
     if (m_showAllButton)
@@ -485,7 +499,7 @@ void GroupsDock::updateEmptyState()
 bool GroupsDock::eventFilter(QObject *watched, QEvent *event)
 {
     if (m_emptyState && watched == m_tree->viewport() && event->type() == QEvent::Resize)
-        m_emptyState->setGeometry(m_tree->viewport()->rect());
+        centerEmptyState(m_emptyState, m_tree->viewport());
     // Floating drawer: the width follows the host window as it narrows/widens.
     if (m_overlayMode && watched == m_host.data() && event->type() == QEvent::Resize)
         fitOverlayWidth();
