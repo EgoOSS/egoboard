@@ -269,8 +269,14 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
     layout->setSpacing(DesignTokens::SectionSpacing);
 
     auto *toolbar = new QToolBar(container);
+    toolbar->setMovable(false);
     toolbar->setIconSize(QSize(DesignTokens::IconS, DesignTokens::IconS));
     toolbar->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    // A quiet row of flat actions, not a second title bar.
+    toolbar->setStyleSheet(QStringLiteral(
+        "QToolBar { border: none; background: transparent; padding: 0; }"
+        "QToolButton { padding: 2px 6px; border-radius: %1px; }")
+        .arg(DesignTokens::RadiusM));
     QAction *newAction = toolbar->addAction(QIcon::fromTheme(QStringLiteral("list-add")),
                                             tr("New group"));
     connect(newAction, &QAction::triggered, this, &GroupsDock::newGroup);
@@ -294,6 +300,10 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
         tr("Select a group to filter history. Use the arrow keys to navigate and expand groups."));
     m_defaultTreeIndentation = m_tree->indentation();
     m_tree->setHeaderHidden(true);
+    m_tree->setStyleSheet(QStringLiteral(
+        "QTreeView { border: none; background: transparent; }"
+        "QTreeView::item { padding: 4px 4px; border-radius: %1px; }")
+        .arg(DesignTokens::RadiusM));
     m_tree->setDragDropMode(QAbstractItemView::DragDrop);
     m_tree->setDragEnabled(true);
     m_tree->setAcceptDrops(true);
@@ -319,6 +329,8 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
 
     m_showAllButton = new QPushButton(tr("Show all entries"), container);
     UiHelpers::ensureControlHeight(m_showAllButton);
+    m_showAllButton->setFlat(true);
+    m_showAllButton->setMinimumHeight(DesignTokens::CommandBarHeight);
     m_showAllButton->setObjectName(QStringLiteral("showAllEntriesButton"));
     connect(m_showAllButton, &QPushButton::clicked, this, [this] { emit groupSelected(0); });
     layout->addWidget(m_showAllButton);

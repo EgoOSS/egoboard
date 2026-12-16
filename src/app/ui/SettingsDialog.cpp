@@ -286,6 +286,17 @@ SettingsDialog::SettingsDialog(ApplicationContext &context, QWidget *parent)
     content->addWidget(sidebar);
     content->addWidget(stack, 1);
     layout->addLayout(content, 1);
+
+    // Section headings sit on the dialog background with one clear title
+    // level: no group frames, no filled cards, so a page reads as prose.
+    setStyleSheet(QStringLiteral(
+        "QGroupBox { border: none; margin: 0; padding: %1px 0 0 0; }"
+        "QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left;"
+        " left: 0; padding: 0 0 %2px 0; font-weight: 600;"
+        " color: palette(window-text); }")
+        .arg(DesignTokens::SpaceL)
+        .arg(DesignTokens::SpaceS));
+
     applyResponsiveLayout(); // honor the current width on first show (U14 narrow)
 
     auto *buttons = new QDialogButtonBox(
