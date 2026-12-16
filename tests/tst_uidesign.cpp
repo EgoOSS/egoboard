@@ -142,6 +142,7 @@ private slots:
     void densityFloorsKeepTouchTargets();
     void modernShellSpacingAndTappableControls();
     void typeScaleAndSurfacesStayCoherent();
+    void commandButtonMirrorsItsAction();
     void rowTileAndAccentFollowTheTokens();
     void dialogHelpersApplySharedSpacingAndHeights();
     void dialogPolishReachesGroupsSettingsAndPreviewDialogs();
@@ -2489,6 +2490,37 @@ void TestUiDesign::filterChipEnterSpaceClearThisFilter()
     const QList<QPushButton *> closeButtons = chip->findChildren<QPushButton *>();
     QVERIFY(!closeButtons.isEmpty());
     QCOMPARE(closeButtons.first()->focusPolicy(), Qt::NoFocus);
+}
+
+void TestUiDesign::commandButtonMirrorsItsAction()
+{
+    // The command bar is a presentation layer over QAction: the button must
+    // inherit enabled/checkable/text/icon state and its style, or restyling
+    // the bar could silently change what the actions do.
+    QAction action(QIcon::fromTheme(QStringLiteral("edit-paste")), QStringLiteral("Paste"));
+    action.setCheckable(true);
+    QToolButton button;
+    button.setDefaultAction(&action);
+    UiHelpers::styleCommandButton(&button, false);
+    QCOMPARE(button.text(), QStringLiteral("Paste"));
+    QCOMPARE(button.icon().isNull(), false);
+    QCOMPARE(button.isCheckable(), true);
+    QCOMPARE(button.minimumHeight(), DesignTokens::CommandBarHeight);
+
+    action.setChecked(true);
+    QCOMPARE(button.isChecked(), true);
+    action.setChecked(false);
+    QCOMPARE(button.isChecked(), false);
+
+    action.setEnabled(false);
+    QCOMPARE(button.isEnabled(), false);
+    action.setEnabled(true);
+    QCOMPARE(button.isEnabled(), true);
+
+    // The icon-only toggle is a presentation choice on the same action.
+    UiHelpers::styleCommandButton(&button, true);
+    QCOMPARE(button.toolButtonStyle(), Qt::ToolButtonIconOnly);
+    QCOMPARE(action.isChecked(), false);
 }
 
 QTEST_MAIN(TestUiDesign)

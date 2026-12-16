@@ -720,6 +720,12 @@ QWidget *PreviewPane::pageFiles()
     m_filesList = new QListWidget(this);
     m_filesList->setSelectionMode(QAbstractItemView::NoSelection);
     m_filesList->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    // File lists read as a quiet ledger: no frame, generous leading edge.
+    m_filesList->setStyleSheet(QStringLiteral(
+        "QListWidget { border: none; outline: none; padding: %1px %2px; }"
+        "QListWidget::item { padding: 4px 0; }")
+        .arg(DesignTokens::SpaceL)
+        .arg(DesignTokens::SpaceL));
     return m_filesList;
 }
 
