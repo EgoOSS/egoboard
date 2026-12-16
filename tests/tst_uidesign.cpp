@@ -823,7 +823,9 @@ void TestUiDesign::polishedDialogsConstructAndPaintOffscreen()
         dialog.show();
         QTest::qWait(20);
         QVERIFY(dialog.layout());
-        QCOMPARE(dialog.layout()->contentsMargins().left(), DesignTokens::WindowMargin);
+        // The dashboard is a shell surface: it shares the window's 20 px
+        // outer margin, unlike the compact dialog default.
+        QCOMPARE(dialog.layout()->contentsMargins().left(), DesignTokens::ShellMargin);
         auto *box = qobject_cast<QBoxLayout *>(dialog.layout());
         QVERIFY(box);
         QCOMPARE(box->spacing(), DesignTokens::SectionSpacing);

@@ -181,7 +181,10 @@ void UiHelpers::setPageSpacing(QLayout *layout)
 {
     if (!layout)
         return;
-    layout->setSpacing(DesignTokens::SpaceM);
+    // Settings pages and the dialog body share the shell's roomy section gap,
+    // so a page reads as one long column with clear breathing room between
+    // groups instead of a dense 12 px stack.
+    layout->setSpacing(DesignTokens::ShellSectionGap);
 }
 
 QString UiHelpers::humanSize(qint64 bytes)
