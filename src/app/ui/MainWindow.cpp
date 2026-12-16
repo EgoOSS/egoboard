@@ -214,7 +214,7 @@ void MainWindow::buildUi()
     m_filtersButton->setToolTip(tr("Show or hide type, date, source, tag and sort filters"));
     m_filtersButton->setAccessibleName(tr("Filter options"));
     m_filtersButton->setAccessibleDescription(m_filtersButton->toolTip());
-    m_filtersButton->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    m_filtersButton->setMinimumHeight(DesignTokens::CommandBarHeight);
     m_filtersButton->setCursor(Qt::PointingHandCursor);
     searchRow->addWidget(m_filtersButton);
 
@@ -224,8 +224,8 @@ void MainWindow::buildUi()
     m_savedSearchesButton = new QToolButton(m_filterWidget);
     m_savedSearchesButton->setIcon(QIcon::fromTheme(QStringLiteral("folder-saved-search")));
     m_savedSearchesButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    m_savedSearchesButton->setFixedSize(DesignTokens::TouchTargetCompact,
-                                        DesignTokens::TouchTargetCompact);
+    m_savedSearchesButton->setFixedSize(DesignTokens::CommandBarHeight,
+                                        DesignTokens::CommandBarHeight);
     m_savedSearchesButton->setPopupMode(QToolButton::InstantPopup);
     m_savedSearchesButton->setToolTip(tr("Saved searches — apply one, or save the current filter combination."));
     m_savedSearchesButton->setAccessibleName(tr("Saved searches"));
@@ -413,20 +413,19 @@ void MainWindow::buildUi()
     layout->addWidget(splitter, 1);
 
     // R2: bulk-action bar for multi-select (hidden unless >1 row selected).
-    m_bulkBar = new QWidget(central);
+    // A quiet surface above the list, not a second toolbar.
+    m_bulkBar = UiHelpers::makeSurface(central, DesignTokens::RadiusXl);
     auto *bulkLayout = new QHBoxLayout(m_bulkBar);
-    m_bulkBar->setStyleSheet(QStringLiteral("QWidget { background: palette(window); "
-                                            "border: 1px solid palette(mid); border-radius: %1px; }")
-                                 .arg(DesignTokens::RadiusXl));
     bulkLayout->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceS,
-                                   DesignTokens::SpaceM, DesignTokens::SpaceS);
+                                  DesignTokens::SpaceM, DesignTokens::SpaceS);
     bulkLayout->setSpacing(DesignTokens::SpaceS);
     m_bulkCount = new QLabel(m_bulkBar);
     m_bulkCount->setAccessibleName(tr("Selected entries count"));
     bulkLayout->addWidget(m_bulkCount);
     const auto addBulk = [&](const QString &text, const QString &icon, auto handler) {
         auto *button = new QPushButton(QIcon::fromTheme(icon), text, m_bulkBar);
-        button->setMinimumHeight(DesignTokens::TouchTargetCompact);
+        button->setFlat(true);
+        button->setMinimumHeight(DesignTokens::CommandBarHeight);
         connect(button, &QPushButton::clicked, this, handler);
         bulkLayout->addWidget(button);
     };
@@ -437,7 +436,8 @@ void MainWindow::buildUi()
     addBulk(tr("Export…"), QStringLiteral("document-save"), [this] { bulkExport(); });
     addBulk(tr("Delete"), QStringLiteral("edit-delete"), [this] { bulkDelete(); });
     auto *clearSelection = new QPushButton(tr("Clear"), m_bulkBar);
-    clearSelection->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    clearSelection->setFlat(true);
+    clearSelection->setMinimumHeight(DesignTokens::CommandBarHeight);
     connect(clearSelection, &QPushButton::clicked, this,
             [this] { m_list->selectionModel()->clearSelection(); });
     bulkLayout->addWidget(clearSelection);
@@ -456,42 +456,59 @@ void MainWindow::buildUi()
     central->setLayout(layout);
     setCentralWidget(central);
 
-    // --- actions ------------------------------------------------------------
-    m_toolbar = addToolBar(tr("Toolbar"));
-    m_toolbar->setMovable(false);
-    m_toolbar->setIconSize(QSize(DesignTokens::IconM, DesignTokens::IconM));
-    m_toolbar->setMinimumHeight(DesignTokens::TouchTargetCompact);
-    m_toolbar->setToolButtonStyle(m_ctx.settings()->toolbarIconOnly()
-                                      ? Qt::ToolButtonIconOnly
-                                      : Qt::ToolButtonTextBesideIcon);
+    // --- command bar --------------------------------------------------------
+    // One slim bar over the search field: the four primary actions on the left,
+    // the list toggles on the right. Actions remain QAction objects (the
+    // palette, shortcuts and enabled states share one source); the buttons are
+    // a presentation layer over them, so restyling the bar cannot change what
+    // the actions do.
+    m_commandBar = new QWidget(central);
+    m_commandBar->setObjectName(QStringLiteral("commandBar"));
+    auto *barLayout = new QHBoxLayout(m_commandBar);
+    barLayout->setContentsMargins(DesignTokens::HeaderPaddingH, 0,
+                                 DesignTokens::HeaderPaddingH, 0);
+    barLayout->setSpacing(DesignTokens::SpaceXs);
 
-    QAction *pasteNow = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("edit-paste")),
-                                            tr("Paste"));
+    auto addCommand = [&](QAction *action) {
+        auto *button = new QToolButton(m_commandBar);
+        button->setDefaultAction(action);
+        UiHelpers::styleCommandButton(button, m_ctx.settings()->toolbarIconOnly());
+        m_commandButtons.append(button);
+        barLayout->addWidget(button);
+    };
+
+    QAction *pasteNow = new QAction(QIcon::fromTheme(QStringLiteral("edit-paste")),
+                                   tr("Paste"), this);
     pasteNow->setToolTip(tr("Paste into the active window (Enter)"));
     connect(pasteNow, &QAction::triggered, this, &MainWindow::pasteCurrent);
     m_pasteAction = pasteNow;
+    addCommand(pasteNow);
 
-    QAction *copyOnly = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("edit-copy")),
-                                             tr("Copy"));
+    QAction *copyOnly = new QAction(QIcon::fromTheme(QStringLiteral("edit-copy")),
+                                   tr("Copy"), this);
     copyOnly->setToolTip(tr("Copy to the clipboard and keep this window open"));
     connect(copyOnly, &QAction::triggered, this, &MainWindow::copyCurrent);
     m_copyAction = copyOnly;
+    addCommand(copyOnly);
 
-    QAction *pin = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("bookmarks")),
-                                        tr("Pin"));
+    QAction *pin = new QAction(QIcon::fromTheme(QStringLiteral("bookmarks")), tr("Pin"), this);
     pin->setToolTip(tr("Keep the selected entry at the top"));
     pin->setCheckable(true);
     connect(pin, &QAction::toggled, this, [this](bool) { togglePinSelected(); });
     m_pinAction = pin;
+    addCommand(pin);
 
-    QAction *remove = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("edit-delete")),
-                                           tr("Delete"));
+    QAction *remove = new QAction(QIcon::fromTheme(QStringLiteral("edit-delete")),
+                                 tr("Delete"), this);
     remove->setToolTip(tr("Move the selected entries to the trash (undo available)"));
     connect(remove, &QAction::triggered, this, &MainWindow::deleteSelected);
     m_deleteAction = remove;
+    addCommand(remove);
 
-    m_pinnedOnlyAction = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("folder-pin")),
-                                               tr("Pinned only"));
+    barLayout->addStretch(1);
+
+    m_pinnedOnlyAction = new QAction(QIcon::fromTheme(QStringLiteral("folder-pin")),
+                                    tr("Pinned only"), this);
     m_pinnedOnlyAction->setToolTip(tr("Show only pinned entries"));
     m_pinnedOnlyAction->setCheckable(true);
     connect(m_pinnedOnlyAction, &QAction::toggled, this, [this](bool on) {
@@ -499,89 +516,97 @@ void MainWindow::buildUi()
         filter.pinnedOnly = on;
         m_model->setFilter(filter);
     });
+    addCommand(m_pinnedOnlyAction);
 
-    m_sensitiveAction =
-        m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("security-medium")), tr("Audit"));
+    m_groupsAction = new QAction(QIcon::fromTheme(QStringLiteral("view-choose")),
+                                tr("Groups"), this);
+    m_groupsAction->setToolTip(tr("Show or hide the groups panel"));
+    m_groupsAction->setCheckable(true);
+    addCommand(m_groupsAction);
+
+    barLayout->addStretch(1);
+
+    // Secondary actions live in the overflow menu at every width: the bar stays
+    // short and nothing is hidden by window size. Built once; the actions keep
+    // their state and tooltips.
+    m_sensitiveAction = new QAction(QIcon::fromTheme(QStringLiteral("security-medium")),
+                                 tr("Audit"), this);
     m_sensitiveAction->setCheckable(true);
     m_sensitiveAction->setToolTip(tr("Audit view: only sensitive entries"));
     connect(m_sensitiveAction, &QAction::toggled, this, [this](bool on) {
-        m_sensitiveAction->setToolTip(
-            tr("Audit view: only sensitive entries (%1 flagged)")
-                .arg(m_ctx.storage()->stats().sensitiveCount));
+        m_sensitiveAction->setToolTip(tr("Audit view: only sensitive entries (%1 flagged)")
+                                         .arg(m_ctx.storage()->stats().sensitiveCount));
         FilterSpec filter = m_model->filter();
         filter.sensitiveOnly = on;
         m_model->setFilter(filter);
     });
 
-    m_deleteFilteredAction =
-        m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("edit-delete")),
-                             tr("Delete listed"));
-    m_deleteFilteredAction->setToolTip(tr("Delete every entry shown by the current filter (ask first)"));
+    m_deleteFilteredAction = new QAction(QIcon::fromTheme(QStringLiteral("edit-delete")),
+                                        tr("Delete listed"), this);
+    m_deleteFilteredAction->setToolTip(
+        tr("Delete every entry shown by the current filter (ask first)"));
     connect(m_deleteFilteredAction, &QAction::triggered, this, &MainWindow::deleteFiltered);
 
-    m_groupsAction = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("view-choose")),
-                                        tr("Groups"));
-    m_groupsAction->setToolTip(tr("Show or hide the groups panel"));
-    m_groupsAction->setCheckable(true);
-
-    QAction *paletteAction = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("system-search")),
-                                                 tr("Palette"));
-    paletteAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+K")));
+    QAction *paletteAction = new QAction(QIcon::fromTheme(QStringLiteral("system-search")),
+                                        tr("Palette"), this);
     paletteAction->setToolTip(tr("Command palette (Ctrl+K) — fast search & paste"));
     connect(paletteAction, &QAction::triggered, this, &MainWindow::openPalette);
 
-    QAction *snipAction = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("document-edit")), tr("Snippets"));
+    QAction *snipAction = new QAction(QIcon::fromTheme(QStringLiteral("document-edit")),
+                                     tr("Snippets"), this);
     snipAction->setToolTip(tr("Snippet templates — {{clipboard}}, {{date}} etc. Local only"));
     connect(snipAction, &QAction::triggered, this, &MainWindow::openSnippetDialog);
 
-    QAction *chainAction = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("view-refresh")), tr("Chain"));
-    chainAction->setToolTip(tr("Transform chain — combine multiple transforms with live preview"));
+    QAction *chainAction = new QAction(QIcon::fromTheme(QStringLiteral("view-refresh")),
+                                      tr("Chain"), this);
+    chainAction->setToolTip(
+        tr("Transform chain — combine multiple transforms with live preview"));
     connect(chainAction, &QAction::triggered, this, &MainWindow::openTransformChain);
 
-    QAction *clearAction = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("edit-clear-all")),
-                                              tr("Clear"));
+    QAction *clearAction = new QAction(QIcon::fromTheme(QStringLiteral("edit-clear-all")),
+                                      tr("Clear"), this);
     connect(clearAction, &QAction::triggered, this, &MainWindow::clearHistory);
 
-    // U15 first-run tour re-entry: secondary action, collapses into More off
-    // Wide with the other secondary actions below.
-    QAction *tourAction = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("help-hint")),
-                                               tr("Tour"));
+    // U15 first-run tour re-entry: secondary action, in More at every width.
+    QAction *tourAction = new QAction(QIcon::fromTheme(QStringLiteral("help-hint")),
+                                     tr("Tour"), this);
     tourAction->setToolTip(tr("Show the first-run introduction tour"));
     connect(tourAction, &QAction::triggered, this, &MainWindow::openTour);
 
     // P2-A usage dashboard lives in Settings ▸ Usage (and on `>dashboard`);
-    // the toolbar stays reserved for history actions.
-    // "More" overflow for Medium/Narrow (U3): secondary actions move here.
-    m_moreButton = new QToolButton(m_toolbar);
+    // the bar stays reserved for history actions.
+    m_overflowActions = {m_sensitiveAction, m_deleteFilteredAction, paletteAction,
+                         snipAction, chainAction, tourAction, clearAction};
+
+    m_moreButton = new QToolButton(m_commandBar);
     m_moreButton->setText(tr("More"));
     m_moreButton->setIcon(QIcon::fromTheme(QStringLiteral("application-menu")));
     m_moreButton->setPopupMode(QToolButton::InstantPopup);
-    // Always show the label: icon-only toolbars would otherwise leave the
-    // only entry point to the secondary actions as a bare glyph.
+    // Always show the label: a bare glyph would leave the only entry point to
+    // the secondary actions unreadable.
     m_moreButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_moreButton->setToolTip(tr("More actions — audit, palette, snippets, transforms, clear"));
     m_moreButton->setAccessibleName(tr("More actions"));
-    // Added visible: a toolbar widget inserted hidden never gets laid out
-    // again (the toolbar keeps the action invisible), so the button appeared
-    // nowhere. The menu itself stays empty until updateToolbarOverflow fills it.
-    m_toolbar->addWidget(m_moreButton);
+    m_moreButton->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    auto *overflow = new QMenu(m_moreButton);
+    for (QAction *action : m_overflowActions)
+        overflow->addAction(action);
+    m_moreButton->setMenu(overflow);
+    barLayout->addWidget(m_moreButton);
 
-    // Settings sits alone on the right edge: the history actions stay grouped
-    // on the left, and configuration is one predictable place away from them.
-    auto *toolbarSpacer = new QWidget(m_toolbar);
-    toolbarSpacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-    m_toolbar->addWidget(toolbarSpacer);
-
-    QAction *settingsAction = m_toolbar->addAction(QIcon::fromTheme(QStringLiteral("configure")),
-                                                 tr("Settings"));
+    QAction *settingsAction = new QAction(QIcon::fromTheme(QStringLiteral("configure")),
+                                         tr("Settings"), this);
     settingsAction->setToolTip(tr("Open settings"));
     connect(settingsAction, &QAction::triggered, this, &MainWindow::openSettings);
+    addCommand(settingsAction);
 
-    // Minimal toolbar: Paste/Copy/Pin/Delete plus the two list toggles (Pinned
-    // only, Groups) and Settings stay on the bar; the rest lives in More at
-    // every width.
-    m_overflowActions = {m_sensitiveAction, m_deleteFilteredAction, paletteAction,
-                         snipAction, chainAction, tourAction, clearAction};
+    // Ctrl+K is registered exactly once, on the window: the action lives in a
+    // menu now, not in a toolbar, so the shortcut cannot be ambiguous.
+    auto *paletteShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+K")), this);
+    connect(paletteShortcut, &QShortcut::activated, this, &MainWindow::openPalette);
+
+    layout->insertWidget(0, m_commandBar);
+    m_commandBar->setFixedHeight(DesignTokens::CommandBarHeight);
 
     // --- groups dock --------------------------------------------------------
     m_groupsDock = new GroupsDock(m_ctx.bookmarks(), this, m_ctx.storage());
@@ -715,10 +740,14 @@ void MainWindow::connectSignals()
                 DesignTokens::rowPaddingForDensity(m_ctx.settings()->listDensity()));
             m_list->viewport()->update();
         }
-        if (!m_toolbar) return;
-        m_toolbar->setToolButtonStyle(m_ctx.settings()->toolbarIconOnly()
+        if (!m_commandBar)
+            return;
+        // The setting also decides whether the overflow label keeps its text.
+        for (QToolButton *button : m_commandButtons)
+            button->setToolButtonStyle(m_ctx.settings()->toolbarIconOnly()
                                           ? Qt::ToolButtonIconOnly
                                           : Qt::ToolButtonTextBesideIcon);
+        m_moreButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     });
 }
 
@@ -2123,7 +2152,6 @@ void MainWindow::applyResponsiveMode(int width)
     }
 
     updateFilterBarMode();
-    updateToolbarOverflow();
     if (m_timeline)
         m_timeline->setVisible(m_ctx.settings()->timelineEnabled()
                                && width >= DesignTokens::TimelineCollapseWidth);
@@ -2196,27 +2224,6 @@ void MainWindow::updateFilterBarMode()
     // collapsed it may shrink again.
     if (m_appCombo)
         m_appCombo->setMinimumWidth(expanded ? DesignTokens::AppFilterWideMinWidth : 0);
-}
-
-void MainWindow::updateToolbarOverflow()
-{
-    if (!m_toolbar || !m_moreButton)
-        return;
-    // Minimal toolbar at every width: secondary actions always live in the
-    // More menu, so the bar length no longer depends on the shell mode.
-    QMenu *menu = m_moreButton->menu();
-    if (!menu) {
-        menu = new QMenu(m_moreButton);
-        m_moreButton->setMenu(menu);
-    } else {
-        menu->clear();
-    }
-    for (QAction *action : m_overflowActions) {
-        if (!action)
-            continue;
-        m_toolbar->removeAction(action);
-        menu->addAction(action);
-    }
 }
 
 QVector<MainWindow::FilterChip> MainWindow::currentFilterChips()

@@ -126,11 +126,13 @@ PreviewPane::PreviewPane(QWidget *parent)
     m_metaLabel->setWordWrap(true);
     m_metaLabel->setTextFormat(Qt::RichText);
     m_metaLabel->setOpenExternalLinks(false);
+    QFont metaFont = DesignTokens::captionFont(m_metaLabel->font());
+    m_metaLabel->setFont(metaFont);
     connect(m_metaLabel, &QLabel::linkActivated, this, [this](const QString &link) {
         confirmAndOpenExternalUrl(this, QUrl(link));
     });
     m_metaLabel->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceS,
-                                    DesignTokens::SpaceM, DesignTokens::SpaceS);
+                                   DesignTokens::SpaceM, DesignTokens::SpaceM);
     layout->addWidget(m_metaLabel);
 
     // U11 skeleton overlay: covers the stack while content loads.
@@ -167,14 +169,18 @@ void PreviewPane::buildHeaderBar()
         QStringLiteral("QWidget#previewHeaderBar { border-bottom: 1px solid palette(mid); }"));
     auto *bar = new QHBoxLayout(m_headerBar);
     bar->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceS,
-                            DesignTokens::SpaceM, DesignTokens::SpaceS);
+                           DesignTokens::SpaceM, DesignTokens::SpaceS);
     bar->setSpacing(DesignTokens::SpaceS);
 
+    auto styleAction = [&](QToolButton *button) {
+        UiHelpers::styleCommandButton(button, false);
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    };
+
     m_copyBtn = new QToolButton(m_headerBar);
-    m_copyBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_copyBtn);
     m_copyBtn->setText(tr("Copy"));
     m_copyBtn->setIcon(QIcon::fromTheme(QStringLiteral("edit-copy")));
-    m_copyBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_copyBtn->setToolTip(tr("Copy the full payload to the clipboard"));
     connect(m_copyBtn, &QToolButton::clicked, this, [this] {
         if (!m_current.isValid())
@@ -188,7 +194,7 @@ void PreviewPane::buildHeaderBar()
     bar->addWidget(m_copyBtn);
 
     m_pinBtn = new QToolButton(m_headerBar);
-    m_pinBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_pinBtn);
     m_pinBtn->setText(tr("Pin"));
     m_pinBtn->setIcon(QIcon::fromTheme(QStringLiteral("bookmarks")));
     m_pinBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -204,7 +210,7 @@ void PreviewPane::buildHeaderBar()
     bar->addWidget(m_sourceLabel, 1);
 
     m_wrapBtn = new QToolButton(m_headerBar);
-    m_wrapBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_wrapBtn);
     m_wrapBtn->setText(tr("Wrap"));
     m_wrapBtn->setCheckable(true);
     m_wrapBtn->setChecked(true);
@@ -215,7 +221,7 @@ void PreviewPane::buildHeaderBar()
     });
     bar->addWidget(m_wrapBtn);
     m_revealRichBtn = new QToolButton(m_headerBar);
-    m_revealRichBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_revealRichBtn);
     m_revealRichBtn->setText(tr("Show formatted"));
     m_revealRichBtn->setCheckable(true);
     m_revealRichBtn->setChecked(false);
@@ -236,28 +242,28 @@ void PreviewPane::buildHeaderBar()
     bar->addWidget(m_revealRichBtn);
 
     m_editBtn = new QToolButton(m_headerBar);
-    m_editBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_editBtn);
     m_editBtn->setText(tr("Edit"));
     m_editBtn->setToolTip(tr("Fix typos before pasting (re-hashes on save)"));
     connect(m_editBtn, &QToolButton::clicked, this, [this] { setEditing(true); });
     bar->addWidget(m_editBtn);
 
     m_saveEditBtn = new QToolButton(m_headerBar);
-    m_saveEditBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_saveEditBtn);
     m_saveEditBtn->setText(tr("Save"));
     m_saveEditBtn->setVisible(false);
     connect(m_saveEditBtn, &QToolButton::clicked, this, [this] { saveEdit(); });
     bar->addWidget(m_saveEditBtn);
 
     m_cancelEditBtn = new QToolButton(m_headerBar);
-    m_cancelEditBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_cancelEditBtn);
     m_cancelEditBtn->setText(tr("Cancel"));
     m_cancelEditBtn->setVisible(false);
     connect(m_cancelEditBtn, &QToolButton::clicked, this, [this] { setEditing(false); });
     bar->addWidget(m_cancelEditBtn);
 
     m_closeBtn = new QToolButton(m_headerBar);
-    m_closeBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_closeBtn);
     m_closeBtn->setText(tr("Close"));
     m_closeBtn->setIcon(QIcon::fromTheme(QStringLiteral("window-close")));
     m_closeBtn->setVisible(false); // drawer mode enables it
@@ -272,11 +278,16 @@ void PreviewPane::buildTransformBar()
     m_transformBar = new QWidget(this);
     auto *bar = new QHBoxLayout(m_transformBar);
     bar->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceS,
-                            DesignTokens::SpaceM, DesignTokens::SpaceS);
+                           DesignTokens::SpaceM, DesignTokens::SpaceS);
     bar->setSpacing(DesignTokens::SpaceS);
 
+    auto styleAction = [&](QToolButton *button) {
+        UiHelpers::styleCommandButton(button, false);
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    };
+
     m_transformBtn = new QToolButton(m_transformBar);
-    m_transformBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_transformBtn);
     m_transformBtn->setText(tr("Transform ▾"));
     m_transformBtn->setPopupMode(QToolButton::InstantPopup);
     m_transformBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
@@ -284,7 +295,7 @@ void PreviewPane::buildTransformBar()
     bar->addWidget(m_transformBtn);
 
     m_copyResultBtn = new QToolButton(m_transformBar);
-    m_copyResultBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_copyResultBtn);
     m_copyResultBtn->setText(tr("Copy Result"));
     m_copyResultBtn->setToolTip(tr("Copy transformed text to clipboard"));
     m_copyResultBtn->setVisible(false);
@@ -298,7 +309,7 @@ void PreviewPane::buildTransformBar()
     bar->addWidget(m_copyResultBtn);
 
     m_revertBtn = new QToolButton(m_transformBar);
-    m_revertBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_revertBtn);
     m_revertBtn->setText(tr("Revert"));
     m_revertBtn->setToolTip(tr("Show original text"));
     m_revertBtn->setVisible(false);
@@ -468,6 +479,10 @@ QWidget *PreviewPane::pageText()
     m_textEdit->setReadOnly(true);
     m_textEdit->setFrameShape(QFrame::NoFrame);
     m_textEdit->setWordWrapMode(QTextOption::WrapAnywhere);
+    // Generous side padding: the payload reads as prose, not as a flush list.
+    m_textEdit->setStyleSheet(QStringLiteral("QPlainTextEdit { border: none; padding: %1px %2px; }")
+                                 .arg(DesignTokens::SpaceS)
+                                 .arg(DesignTokens::SpaceL));
     m_highlighter = new CodePreviewHighlighter(m_textEdit->document());
     layout->addWidget(m_textEdit);
     return page;

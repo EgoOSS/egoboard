@@ -26,6 +26,57 @@ inline constexpr int SpaceXl = 16;
 inline constexpr int SpacePage = 20;
 inline constexpr int SpaceSection = 24;
 
+// Quiet-chrome rhythm: the command bar and search row breathe on the same 4 px
+// grid, and the header field is a touch taller than a plain control so search
+// reads as the primary action rather than one more button.
+inline constexpr int CommandBarHeight = 36;
+inline constexpr int SearchFieldHeight = 40;
+inline constexpr int HeaderPaddingH = 18;
+
+// Type scale as point offsets from the application font, so the "Text size"
+// accessibility setting moves every level with the UI instead of pinning px.
+inline constexpr int TypeDisplayOffset = 4;
+inline constexpr int TypeTitleOffset = 1;
+inline constexpr int TypeBodyOffset = 0;
+inline constexpr int TypeCaptionOffset = -1;
+inline constexpr int TypeMicroOffset = -2;
+
+inline QFont fontWithOffset(const QFont &base, int offset)
+{
+    return TextAppearance::withFontPointDelta(base, offset);
+}
+
+inline QFont displayFont(const QFont &base) { return fontWithOffset(base, TypeDisplayOffset); }
+inline QFont titleFont(const QFont &base) { return fontWithOffset(base, TypeTitleOffset); }
+inline QFont bodyFont(const QFont &base) { return fontWithOffset(base, TypeBodyOffset); }
+inline QFont captionFont(const QFont &base) { return fontWithOffset(base, TypeCaptionOffset); }
+inline QFont microFont(const QFont &base) { return fontWithOffset(base, TypeMicroOffset); }
+
+inline QFont semibold(const QFont &font, int offset = 0)
+{
+    QFont result = fontWithOffset(font, offset);
+    result.setWeight(QFont::DemiBold);
+    return result;
+}
+
+// Hairline separators: the Mid role at a partial alpha reads as a rule on any
+// scheme without introducing a second color. One rule across chrome and cards.
+inline QColor dividerColor(const QPalette &palette)
+{
+    QColor color = palette.color(QPalette::Mid);
+    color.setAlpha(120);
+    return color;
+}
+
+// A quiet tint behind non-selected surfaces (chips, empty panels). Always
+// translucent so the base color stays visible and contrast is untouched.
+inline QColor tintFill(const QPalette &palette)
+{
+    QColor color = palette.color(QPalette::Highlight);
+    color.setAlpha(24);
+    return color;
+}
+
 // Shell spacing: one outer margin and one gap between the window sections.
 inline constexpr int WindowMargin = SpaceM;
 inline constexpr int SectionSpacing = SpaceM;

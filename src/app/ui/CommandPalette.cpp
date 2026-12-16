@@ -39,7 +39,7 @@ public:
     {
         Q_UNUSED(index);
         const QFontMetrics metrics(option.font);
-        const int padding = DesignTokens::RowPaddingCompact;
+        const int padding = DesignTokens::RowPaddingComfortable;
         return QSize(option.rect.width(),
                      metrics.height() * 2 + 2 * padding + DesignTokens::SpaceXs);
     }
@@ -277,8 +277,8 @@ CommandPalette::CommandPalette(IClipboardStorage *storage, QWidget *parent)
     outer->addWidget(m_card);
 
     auto *layout = new QVBoxLayout(m_card);
-    layout->setContentsMargins(DesignTokens::SpaceSection, DesignTokens::SpaceSection,
-                               DesignTokens::SpaceSection, DesignTokens::SpaceSection);
+    layout->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceL,
+                              DesignTokens::SpaceL, DesignTokens::SpaceL);
     layout->setSpacing(DesignTokens::SpaceM);
 
     // Input + ghost completion hint (U9): the dim suffix below the input

@@ -40,8 +40,9 @@ public:
 
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
+        Q_UNUSED(index);
         const QFontMetrics metrics(option.font);
-        const int padding = DesignTokens::RowPaddingCompact;
+        const int padding = DesignTokens::RowPaddingComfortable;
         return QSize(option.rect.width(),
                      metrics.height() * 2 + 2 * padding + DesignTokens::SpaceXs);
     }

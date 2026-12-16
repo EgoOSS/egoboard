@@ -68,7 +68,9 @@
 #include <QVBoxLayout>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QFrame>
 #include <QToolBar>
+#include <QToolButton>
 #include <QSpinBox>
 #include <QDateEdit>
 #include <QVector>
@@ -139,6 +141,7 @@ private slots:
     void snippetEditorStacksUnderNarrowWidth();
     void densityFloorsKeepTouchTargets();
     void modernShellSpacingAndTappableControls();
+    void typeScaleAndSurfacesStayCoherent();
     void rowTileAndAccentFollowTheTokens();
     void dialogHelpersApplySharedSpacingAndHeights();
     void dialogPolishReachesGroupsSettingsAndPreviewDialogs();
@@ -591,6 +594,48 @@ void TestUiDesign::modernShellSpacingAndTappableControls()
     const QList<QPushButton *> closeButtons = chip->findChildren<QPushButton *>();
     QVERIFY(!closeButtons.isEmpty());
     QCOMPARE(closeButtons.first()->focusPolicy(), Qt::NoFocus);
+}
+
+void TestUiDesign::typeScaleAndSurfacesStayCoherent()
+{
+    // The type scale is a set of offsets from the application font, so the
+    // "Text size" setting moves every level; display > title > body > caption.
+    QCOMPARE(DesignTokens::TypeDisplayOffset, 4);
+    QCOMPARE(DesignTokens::TypeTitleOffset, 1);
+    QCOMPARE(DesignTokens::TypeCaptionOffset, -1);
+    QVERIFY(DesignTokens::TypeDisplayOffset > DesignTokens::TypeTitleOffset);
+    QVERIFY(DesignTokens::TypeTitleOffset > DesignTokens::TypeBodyOffset);
+    QVERIFY(DesignTokens::TypeBodyOffset > DesignTokens::TypeCaptionOffset);
+    const QFont base = QApplication::font();
+    QVERIFY(DesignTokens::displayFont(base).pointSizeF() > base.pointSizeF());
+    QVERIFY(DesignTokens::captionFont(base).pointSizeF() < base.pointSizeF());
+    QCOMPARE(DesignTokens::semibold(base).weight(), QFont::DemiBold);
+
+    // The quiet surface is a framed panel with the shared ID, so a stylesheet
+    // cannot leak onto its children and no shadow is added (elevation is for
+    // popovers only).
+    QWidget parent;
+    QFrame *surface = UiHelpers::makeSurface(&parent);
+    QVERIFY(surface);
+    QCOMPARE(surface->objectName(), QStringLiteral("surfaceFrame"));
+    QVERIFY(surface->styleSheet().contains(QStringLiteral("palette(base)")));
+    QVERIFY(!surface->styleSheet().contains(QStringLiteral("drop-shadow")));
+
+    // Command-bar buttons share one height, icon size and focus policy; the
+    // icon-only toggle is the toolbar setting's whole visual effect.
+    QToolButton button;
+    UiHelpers::styleCommandButton(&button, false);
+    QCOMPARE(button.minimumHeight(), DesignTokens::CommandBarHeight);
+    QCOMPARE(button.iconSize(), QSize(DesignTokens::IconM, DesignTokens::IconM));
+    QCOMPARE(button.toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+    QCOMPARE(button.autoRaise(), true);
+    UiHelpers::styleCommandButton(&button, true);
+    QCOMPARE(button.toolButtonStyle(), Qt::ToolButtonIconOnly);
+
+    // Header rhythm is pinned so the taller search field cannot silently
+    // collapse back to a 32 px control.
+    QCOMPARE(DesignTokens::CommandBarHeight, 36);
+    QCOMPARE(DesignTokens::SearchFieldHeight, 40);
 }
 
 void TestUiDesign::rowTileAndAccentFollowTheTokens()

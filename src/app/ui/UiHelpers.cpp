@@ -33,6 +33,7 @@
 #include <QScroller>
 #include <QStyle>
 #include <QTableWidget>
+#include <QToolButton>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -286,9 +287,10 @@ void UiHelpers::styleSearchField(QLineEdit *field)
         return;
     const QFontMetrics metrics(field->font());
     field->setMinimumHeight(
-        qMax(DesignTokens::TouchTargetCompact,
-             qMax(DesignTokens::IconRow + 2 * DesignTokens::SpaceXs,
-                  metrics.height() + 2 * DesignTokens::SpaceXs)));
+        qMax(DesignTokens::SearchFieldHeight,
+             qMax(DesignTokens::TouchTargetCompact,
+                  qMax(DesignTokens::IconRow + 2 * DesignTokens::SpaceXs,
+                       metrics.height() + 2 * DesignTokens::SpaceS))));
     field->setTextMargins(DesignTokens::SpaceM, 0, DesignTokens::SpaceM, 0);
     // One rounded field surface shared by the main window search, the
     // command palette and the settings search. Palette roles only, so the
@@ -298,8 +300,41 @@ void UiHelpers::styleSearchField(QLineEdit *field)
                        "border-radius: %1px; padding: %2px %3px; selection-background-color: "
                        "palette(highlight); selection-color: palette(highlighted-text); }")
             .arg(DesignTokens::RadiusL)
-            .arg(DesignTokens::SpaceXs)
+            .arg(DesignTokens::SpaceS)
             .arg(DesignTokens::SpaceM));
+}
+
+QFrame *UiHelpers::makeSurface(QWidget *parent, int radiusPx)
+{
+    auto *surface = new QFrame(parent);
+    surface->setObjectName(QStringLiteral("surfaceFrame"));
+    surface->setStyleSheet(QStringLiteral("QFrame#surfaceFrame { background: palette(base); "
+                                         "border: 1px solid palette(mid); "
+                                         "border-radius: %1px; }")
+                               .arg(radiusPx));
+    return surface;
+}
+
+void UiHelpers::styleCommandButton(QToolButton *button, bool iconOnly)
+{
+    if (!button)
+        return;
+    button->setAutoRaise(true);
+    button->setMinimumHeight(DesignTokens::CommandBarHeight);
+    button->setIconSize(QSize(DesignTokens::IconM, DesignTokens::IconM));
+    button->setToolButtonStyle(iconOnly ? Qt::ToolButtonIconOnly
+                                       : Qt::ToolButtonTextBesideIcon);
+    button->setFocusPolicy(Qt::StrongFocus);
+}
+
+QLabel *UiHelpers::makeTitleLabel(const QString &text, QWidget *parent)
+{
+    auto *label = new QLabel(text, parent);
+    QFont font = label->font();
+    font = DesignTokens::semibold(font, DesignTokens::TypeTitleOffset);
+    label->setFont(font);
+    label->setTextFormat(Qt::PlainText);
+    return label;
 }
 
 QFrame *UiHelpers::makeCard(QWidget *parent)

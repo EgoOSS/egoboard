@@ -269,8 +269,9 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     const int textRight = badgesLeftEdge(option.rect, badges, metrics);
     const int textWidth = qMax(0, textRight - textLeft);
     const QFont originalFont = painter->font();
-    QFont previewFont = originalFont;
-    previewFont.setWeight(QFont::DemiBold);
+    // One clear level: the preview is semibold, the metadata line sits one
+    // point down so the hierarchy reads without changing the row height.
+    QFont previewFont = DesignTokens::semibold(originalFont);
     painter->setFont(previewFont);
     const QFontMetrics previewMetrics = painter->fontMetrics();
     QString previewSource = index.data().toString();
@@ -290,7 +291,7 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
         drawHighlightedText(painter, previewRect, preview, option.palette, previewColor, selected);
     }
 
-    painter->setFont(originalFont);
+    painter->setFont(DesignTokens::captionFont(originalFont));
     const QFontMetrics metaMetrics = painter->fontMetrics();
     painter->setPen(DesignTokens::metaTextColor(option.palette, selected, enabled));
     QStringList metaParts;
@@ -313,7 +314,7 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
         metaParts << tr("0 pastes");
     const QString meta = metaMetrics.elidedText(metaParts.join(QStringLiteral(" · ")),
                                                 Qt::ElideRight, textWidth);
-    painter->drawText(QRect(textLeft, top + metrics.padding + metaMetrics.height() + 2,
+    painter->drawText(QRect(textLeft, top + metrics.padding + metaMetrics.height() + DesignTokens::SpaceXs,
                             textWidth, metaMetrics.height()),
                       Qt::AlignVCenter | Qt::AlignLeft, meta);
 
