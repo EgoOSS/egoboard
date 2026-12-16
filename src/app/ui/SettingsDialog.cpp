@@ -46,6 +46,7 @@
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
+#include <QFrame>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -214,6 +215,25 @@ SettingsDialog::SettingsDialog(ApplicationContext &context, QWidget *parent)
     auto *layout = new QVBoxLayout(this);
     UiHelpers::applyPageMargins(layout);
     UiHelpers::setPageSpacing(layout);
+
+    // A quiet heading gives the modal a place to start; the search stays
+    // immediately below it so a long settings page is never more than one
+    // glance away.
+    auto *header = new QWidget(this);
+    auto *headerLayout = new QVBoxLayout(header);
+    headerLayout->setContentsMargins(0, 0, 0, 0);
+    headerLayout->setSpacing(DesignTokens::SpaceXs);
+    auto *title = UiHelpers::makeTitleLabel(tr("Settings"), header);
+    title->setFont(DesignTokens::displayFont(title->font()));
+    headerLayout->addWidget(title);
+    headerLayout->addWidget(UiHelpers::makeHint(
+        tr("Changes are saved when you click Apply or OK. Appearance previews update live."),
+        header, /*richText=*/false));
+    layout->addWidget(header);
+    auto *rule = new QFrame(this);
+    rule->setFrameShape(QFrame::HLine);
+    rule->setFrameShadow(QFrame::Plain);
+    layout->addWidget(rule);
 
     // U14 search box: filters the sidebar pages below; matching knobs on the
     // visible page are bolded. Same search-field look as the main window.

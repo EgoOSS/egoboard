@@ -165,16 +165,21 @@ void PreviewPane::buildHeaderBar()
     // The header is a bar of its own: a bottom rule separates the actions
     // from the payload so the eye finds Copy/Pin without scanning the text.
     m_headerBar->setObjectName(QStringLiteral("previewHeaderBar"));
-    m_headerBar->setStyleSheet(
-        QStringLiteral("QWidget#previewHeaderBar { border-bottom: 1px solid palette(mid); }"));
+    // A quiet bar with one hairline rule: the actions sit above the payload,
+    // and the rule is the only separator between them and the content.
+    m_headerBar->setStyleSheet(QStringLiteral(
+        "QWidget#previewHeaderBar { background: palette(base); "
+        "border-bottom: 1px solid palette(mid); }"));
     auto *bar = new QHBoxLayout(m_headerBar);
-    bar->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceS,
-                           DesignTokens::SpaceM, DesignTokens::SpaceS);
+    bar->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceS,
+                           DesignTokens::SpaceL, DesignTokens::SpaceS);
     bar->setSpacing(DesignTokens::SpaceS);
 
     auto styleAction = [&](QToolButton *button) {
         UiHelpers::styleCommandButton(button, false);
         button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        button->setMinimumHeight(32);
+        button->setAutoRaise(true);
     };
 
     m_copyBtn = new QToolButton(m_headerBar);
@@ -276,14 +281,20 @@ void PreviewPane::buildHeaderBar()
 void PreviewPane::buildTransformBar()
 {
     m_transformBar = new QWidget(this);
+    m_transformBar->setObjectName(QStringLiteral("previewTransformBar"));
+    m_transformBar->setStyleSheet(QStringLiteral(
+        "QWidget#previewTransformBar { background: palette(base); "
+        "border-bottom: 1px solid palette(mid); }"));
     auto *bar = new QHBoxLayout(m_transformBar);
-    bar->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceS,
-                           DesignTokens::SpaceM, DesignTokens::SpaceS);
+    bar->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceS,
+                           DesignTokens::SpaceL, DesignTokens::SpaceS);
     bar->setSpacing(DesignTokens::SpaceS);
 
     auto styleAction = [&](QToolButton *button) {
         UiHelpers::styleCommandButton(button, false);
         button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        button->setMinimumHeight(32);
+        button->setAutoRaise(true);
     };
 
     m_transformBtn = new QToolButton(m_transformBar);
@@ -481,8 +492,8 @@ QWidget *PreviewPane::pageText()
     m_textEdit->setWordWrapMode(QTextOption::WrapAnywhere);
     // Generous side padding: the payload reads as prose, not as a flush list.
     m_textEdit->setStyleSheet(QStringLiteral("QPlainTextEdit { border: none; padding: %1px %2px; }")
-                                 .arg(DesignTokens::SpaceS)
-                                 .arg(DesignTokens::SpaceL));
+                                 .arg(DesignTokens::SpacePage)
+                                 .arg(DesignTokens::SpaceL * 2));
     m_highlighter = new CodePreviewHighlighter(m_textEdit->document());
     layout->addWidget(m_textEdit);
     return page;
@@ -506,11 +517,16 @@ QWidget *PreviewPane::pageImage()
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // R2 image bar: zoom slider + fit/100% toggle.
+    // R2 image bar: zoom slider + fit/100% toggle, separated from the image
+    // by one hairline so the canvas stays the focus.
     m_imageBar = new QWidget(page);
+    m_imageBar->setObjectName(QStringLiteral("previewImageBar"));
+    m_imageBar->setStyleSheet(QStringLiteral(
+        "QWidget#previewImageBar { background: palette(base); "
+        "border-bottom: 1px solid palette(mid); }"));
     auto *bar = new QHBoxLayout(m_imageBar);
-    bar->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceXs,
-                            DesignTokens::SpaceS, DesignTokens::SpaceXs);
+    bar->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceS,
+                           DesignTokens::SpaceL, DesignTokens::SpaceS);
     bar->setSpacing(DesignTokens::SpaceS);
     auto *zoomOut = new QToolButton(m_imageBar);
     zoomOut->setMinimumHeight(DesignTokens::TouchTargetCompact);
@@ -722,10 +738,12 @@ QWidget *PreviewPane::pageFiles()
     m_filesList->setEditTriggers(QAbstractItemView::NoEditTriggers);
     // File lists read as a quiet ledger: no frame, generous leading edge.
     m_filesList->setStyleSheet(QStringLiteral(
-        "QListWidget { border: none; outline: none; padding: %1px %2px; }"
-        "QListWidget::item { padding: 4px 0; }")
+        "QListWidget { border: none; outline: none; background: transparent; "
+        "padding: %1px %2px; }"
+        "QListWidget::item { padding: 8px 0; min-height: %3px; }")
         .arg(DesignTokens::SpaceL)
-        .arg(DesignTokens::SpaceL));
+        .arg(DesignTokens::SpaceL * 2)
+        .arg(DesignTokens::TouchTargetCompact));
     return m_filesList;
 }
 
@@ -872,6 +890,16 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
         m_editBtn->setVisible(isTextEntry);
     if (m_wrapBtn)
         m_wrapBtn->setVisible(isTextEntry);
+    // The formatted view only exists for rich text; keep it from lingering on
+    // a plain-text entry after switching records.
+    if (m_revealRichBtn) {
+        const bool rich = record.type == ContentType::RichText;
+        m_revealRichBtn->setVisible(rich);
+        if (!rich) {
+            QSignalBlocker blocker(m_revealRichBtn);
+            m_revealRichBtn->setChecked(false);
+        }
+    }
 
     const QDateTime timestamp = QDateTime::fromMSecsSinceEpoch(record.timestamp);
     QStringList meta;
