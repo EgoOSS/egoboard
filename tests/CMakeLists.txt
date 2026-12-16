@@ -65,7 +65,7 @@ if(EGOBOARD_HAVE_SQLITE_BACKUP)
     if(EGOBOARD_HAVE_SQLCIPHER AND TARGET PkgConfig::SQLCIPHER)
         target_link_libraries(tst_backupservice PRIVATE PkgConfig::SQLCIPHER)
     else()
-        target_link_libraries(tst_backupservice PRIVATE SQLite3::SQLite3)
+        target_link_libraries(tst_backupservice PRIVATE SQLite::SQLite3)
     endif()
 endif()
 if(EGOBOARD_HAVE_ZIP_BACKUPS)
@@ -230,7 +230,8 @@ add_test(NAME tst_x11 COMMAND tst_x11)
 # P9-30: plain-text-only preview rendering per content type, live toggle, blur.
 add_executable(tst_preview tst_preview.cpp
     ../src/app/ui/PreviewPane.cpp
-    ../src/app/OcrWorker.cpp)
+    ../src/app/OcrWorker.cpp
+    ../src/app/ThemeManager.cpp)
 target_include_directories(tst_preview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui)
 target_link_libraries(tst_preview PRIVATE egoboard_support Qt6::Widgets Qt6::Sql Qt6::Concurrent Qt6::Test KF6::ConfigCore KF6::ConfigWidgets)
 target_compile_options(tst_preview PRIVATE -Wall -Wextra -Wpedantic)
@@ -264,9 +265,10 @@ add_test(NAME tst_chaindialog COMMAND tst_chaindialog)
 add_executable(tst_quickpaste tst_quickpaste.cpp
     ../src/app/ui/QuickPasteMenu.cpp
     ../src/app/KWinCursorTracker.cpp
-    ../src/app/LayerShellHelper.cpp)
+    ../src/app/LayerShellHelper.cpp
+    ../src/app/ThemeManager.cpp)
 target_include_directories(tst_quickpaste PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/app/ui ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src ${CMAKE_BINARY_DIR}/generated)
-target_link_libraries(tst_quickpaste PRIVATE egoboard::core egoboard_support Qt6::Widgets Qt6::DBus Qt6::Test)
+target_link_libraries(tst_quickpaste PRIVATE egoboard::core egoboard_support Qt6::Widgets Qt6::DBus Qt6::Test KF6::ConfigCore KF6::ConfigWidgets)
 target_compile_options(tst_quickpaste PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_quickpaste COMMAND tst_quickpaste)
 

@@ -485,11 +485,17 @@ void TimelineStrip::paintEvent(QPaintEvent *)
     const QFontMetrics captionMetrics(captions);
     const DesignTokens::TimelineGeometry geometry =
         DesignTokens::timelineGeometry(size(), n, captionMetrics.height());
+    const int totalWidth = n * geometry.barWidth
+                          + (n - 1) * DesignTokens::TimelineBarGap;
 
-    // background
-    p.setPen(Qt::NoPen);
-    p.setBrush(palette().color(QPalette::Base));
-    p.drawRoundedRect(rect(), DesignTokens::RadiusL, DesignTokens::RadiusL);
+    // No card surface: the strip is a chart on the window background, so the
+    // histogram reads as data rather than as another panel. A quiet baseline
+    // grounds the bars without adding a panel or an axis.
+    QColor baseline = palette().color(QPalette::Mid);
+    baseline.setAlpha(30);
+    p.setPen(QPen(baseline, 1));
+    p.drawLine(QPoint(geometry.left, geometry.top + geometry.barHeight),
+               QPoint(geometry.left + totalWidth, geometry.top + geometry.barHeight));
 
     for (int i = 0; i < n; ++i) {
         const auto &b = m_bins[i];

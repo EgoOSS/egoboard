@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DesignTokens.h"
+
 #include <QColor>
 #include <QObject>
 #include <QString>
@@ -8,10 +10,12 @@
 
 class QFrame;
 class QGraphicsDropShadowEffect;
+class QLayout;
 class QLineEdit;
 class QLabel;
 class QListView;
 class QListWidget;
+class QToolButton;
 class QAbstractScrollArea;
 class QBoxLayout;
 class QDialog;
@@ -36,6 +40,25 @@ QLabel *makeStatusPanel(const QString &text, QWidget *parent);
 // One human-readable byte size ("512 B", "1.5 kB", "2.0 MB"). Empty for 0.
 QString humanSize(qint64 bytes);
 
+// One quiet surface for panels inside the window: Base fill, a hairline
+// divider and the shared radius, with no shadow (elevation is reserved for
+// popovers, where it actually lifts above the window).
+QFrame *makeSurface(QWidget *parent, int radiusPx = DesignTokens::RadiusL);
+
+// Command-bar button: flat, fixed-height, icon+text (or icon only per the
+// toolbar setting). The native style supplies hover/press feedback.
+void styleCommandButton(QToolButton *button, bool iconOnly);
+
+// Quiet pill used by header secondary actions (Filters, saved searches): a
+// Base-filled rounded button that answers the pointer with the accent border
+// and the selection fill while pressed/checkable. One shared style so the
+// header never mixes native and painted affordances.
+void stylePillButton(QToolButton *button, bool square);
+
+// A title label one point above the UI font, semibold — for empty states and
+// dialog section headings that need one clear level of emphasis.
+QLabel *makeTitleLabel(const QString &text, QWidget *parent);
+
 // U13: the preview image footer line for OCR state. Pure (tesseract
 // availability is passed in) so the unavailable/missing cases stay testable
 // offscreen without depending on the machine's PATH.
@@ -57,10 +80,23 @@ QFrame *makeCard(QWidget *parent);
 QFrame *makePopupPanel(QWidget *parent);
 QGraphicsDropShadowEffect *cardShadow(QObject *parent, bool elevated);
 
+// Shared framed-surface stylesheet for QFrame cards and popup panels, using
+// palette roles and the current RadiusL token.
+QString cardStyle();
+QString cardStyle(int radiusPx);
+
+// Uniform page chrome: SpacePage margins and SpaceM between sections.
+void applyPageMargins(::QLayout *layout);
+void setPageSpacing(::QLayout *layout);
+
 // One sidebar/item list style (settings sidebar, quick-paste rows, palette
 // rows): transparent rows, rounded selection, same padding as the tokens.
 void styleItemList(QListWidget *list);
 void styleItemList(QListView *list);
+
+// Settings navigation: the same quiet list, with a roomier row height and a
+// wider gutter so the icon and label read as one unit.
+void styleSidebar(QListWidget *sidebar);
 
 // U14 responsive sidebar (Settings dialog): Wide keeps the vertical icon
 // sidebar of sidebarWideWidth px; Narrow turns it into a horizontal top strip

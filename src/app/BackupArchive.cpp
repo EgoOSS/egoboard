@@ -18,6 +18,7 @@
 #include <QSet>
 #include <QSqlDatabase>
 #include <QSqlDriver>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QVariant>
@@ -173,14 +174,16 @@ bool parseManifest(const QByteArray &bytes, QJsonObject *manifest, QString *erro
             *error = QObject::tr("The backup manifest is missing required files.");
         return false;
     }
-    for (auto it = entries.cbegin(); it != entries.cend(); ++it) {
-        const QJsonObject metadata = it.value().toObject();
+    // Qt 6.8 lacks QJsonObject const iterators; the size check above bounds this copy to two keys.
+    const QStringList entryNames = entries.keys();
+    for (const QString &entryName : entryNames) {
+        const QJsonObject metadata = entries.value(entryName).toObject();
         const double size = metadata.value(QStringLiteral("size")).toDouble(-1.0);
         const QString digest = metadata.value(QStringLiteral("sha256")).toString();
-        const bool oversizedSettings = it.key() == QLatin1String("settings.json")
+        const bool oversizedSettings = entryName == QLatin1String("settings.json")
             && size > double(kSettingsLimitBytes);
         const bool oversizedHistory = payloadFormat == QLatin1String("egoboard-json")
-            && it.key() == QLatin1String("history.json")
+            && entryName == QLatin1String("history.json")
             && size > double(kMaxHistoryJsonBytes);
         if (!metadata.value(QStringLiteral("size")).isDouble() || size < 0.0
             || size > double(kPayloadLimitBytes) || oversizedSettings || oversizedHistory

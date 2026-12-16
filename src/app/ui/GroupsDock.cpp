@@ -30,6 +30,20 @@
 
 namespace {
 
+// The empty state is a centered card, not a full-bleed overlay: cap its width
+// and center it in the tree viewport so long hints wrap instead of stretching.
+void centerEmptyState(QWidget *state, QWidget *viewport)
+{
+    if (!state || !viewport)
+        return;
+    state->adjustSize();
+    const int width = qBound(220, qMin(viewport->width(), 420), viewport->width());
+    state->resize(width, state->height());
+    const int x = (viewport->width() - width) / 2;
+    const int y = qMax(0, (viewport->height() - state->height()) / 2);
+    state->move(x, y);
+}
+
 // Group colors default to the scheme's own accent rather than a fixed blue.
 QColor defaultGroupColor()
 {
@@ -261,6 +275,11 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
     setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
     setFeatures(DockWidgetMovable | DockWidgetClosable);
     setAccessibleDescription(tr("Groups dock"));
+    // One quiet title rule and a hairline under the action row; the dock
+    // title carries the panel name without a filled header bar.
+    setStyleSheet(QStringLiteral(
+        "QDockWidget::title { padding: 8px 12px; font-weight: 600; }"
+        "QToolBar { border: none; border-bottom: 1px solid palette(mid); }"));
 
     auto *container = new QWidget(this);
     auto *layout = new QVBoxLayout(container);
@@ -269,8 +288,15 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
     layout->setSpacing(DesignTokens::SectionSpacing);
 
     auto *toolbar = new QToolBar(container);
-    toolbar->setIconSize(QSize(DesignTokens::IconM, DesignTokens::IconM));
+    toolbar->setMovable(false);
+    toolbar->setIconSize(QSize(DesignTokens::IconS, DesignTokens::IconS));
     toolbar->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    // A quiet row of flat actions, not a second title bar.
+    toolbar->setStyleSheet(QStringLiteral(
+        "QToolBar { border: none; background: transparent; padding: 0; }"
+        "QToolButton { padding: 4px 8px; border-radius: %1px; }"
+        "QToolButton:hover { background: palette(highlight); }")
+        .arg(DesignTokens::RadiusM));
     QAction *newAction = toolbar->addAction(QIcon::fromTheme(QStringLiteral("list-add")),
                                             tr("New group"));
     connect(newAction, &QAction::triggered, this, &GroupsDock::newGroup);
@@ -294,6 +320,13 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
         tr("Select a group to filter history. Use the arrow keys to navigate and expand groups."));
     m_defaultTreeIndentation = m_tree->indentation();
     m_tree->setHeaderHidden(true);
+    m_tree->setStyleSheet(QStringLiteral(
+        "QTreeView { border: none; background: transparent; }"
+        "QTreeView::item { padding: 6px 8px; border-radius: %1px; min-height: %2px; }"
+        "QTreeView::item:selected { background: palette(highlight); "
+        "color: palette(highlighted-text); }")
+        .arg(DesignTokens::RadiusM)
+        .arg(DesignTokens::TouchTargetCompact));
     m_tree->setDragDropMode(QAbstractItemView::DragDrop);
     m_tree->setDragEnabled(true);
     m_tree->setAcceptDrops(true);
@@ -319,6 +352,8 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
 
     m_showAllButton = new QPushButton(tr("Show all entries"), container);
     UiHelpers::ensureControlHeight(m_showAllButton);
+    m_showAllButton->setFlat(true);
+    m_showAllButton->setMinimumHeight(DesignTokens::CommandBarHeight);
     m_showAllButton->setObjectName(QStringLiteral("showAllEntriesButton"));
     connect(m_showAllButton, &QPushButton::clicked, this, [this] { emit groupSelected(0); });
     layout->addWidget(m_showAllButton);
@@ -453,7 +488,7 @@ void GroupsDock::updateEmptyState()
     if (!m_emptyState || !m_tree)
         return;
     const bool empty = m_model->rowCount() == 0;
-    m_emptyState->setGeometry(m_tree->viewport()->rect());
+    centerEmptyState(m_emptyState, m_tree->viewport());
     m_emptyState->setVisible(empty);
     // Nothing to reset while no group can hold a filter.
     if (m_showAllButton)
@@ -464,7 +499,7 @@ void GroupsDock::updateEmptyState()
 bool GroupsDock::eventFilter(QObject *watched, QEvent *event)
 {
     if (m_emptyState && watched == m_tree->viewport() && event->type() == QEvent::Resize)
-        m_emptyState->setGeometry(m_tree->viewport()->rect());
+        centerEmptyState(m_emptyState, m_tree->viewport());
     // Floating drawer: the width follows the host window as it narrows/widens.
     if (m_overlayMode && watched == m_host.data() && event->type() == QEvent::Resize)
         fitOverlayWidth();

@@ -360,8 +360,8 @@ void TestDashboard::dialogShellPolishMatchesMainWindow()
     dialog.show();
     QTest::qWait(20);
     QVERIFY(dialog.layout());
-    QCOMPARE(dialog.layout()->contentsMargins().left(), DesignTokens::WindowMargin);
-    QCOMPARE(dialog.layout()->contentsMargins().top(), DesignTokens::WindowMargin);
+    QCOMPARE(dialog.layout()->contentsMargins().left(), DesignTokens::ShellMargin);
+    QCOMPARE(dialog.layout()->contentsMargins().top(), DesignTokens::ShellMargin);
     auto *box = qobject_cast<QBoxLayout *>(dialog.layout());
     QVERIFY(box);
     QCOMPARE(box->spacing(), DesignTokens::SectionSpacing);
@@ -369,7 +369,7 @@ void TestDashboard::dialogShellPolishMatchesMainWindow()
     auto *panel = dialog.findChild<DashboardPanel *>();
     QVERIFY(panel);
     QVERIFY(panel->layout());
-    QCOMPARE(panel->layout()->contentsMargins().left(), DesignTokens::WindowMargin);
+    QCOMPARE(panel->layout()->contentsMargins().left(), DesignTokens::ShellMargin);
     auto *panelBox = qobject_cast<QBoxLayout *>(panel->layout());
     QVERIFY(panelBox);
     QCOMPARE(panelBox->spacing(), DesignTokens::SectionSpacing);

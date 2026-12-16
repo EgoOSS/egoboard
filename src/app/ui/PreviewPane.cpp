@@ -123,14 +123,17 @@ PreviewPane::PreviewPane(QWidget *parent)
     layout->addWidget(m_stack, 1);
 
     m_metaLabel = new QLabel(this);
+    m_metaLabel->setObjectName(QStringLiteral("previewMetadata"));
     m_metaLabel->setWordWrap(true);
     m_metaLabel->setTextFormat(Qt::RichText);
     m_metaLabel->setOpenExternalLinks(false);
+    QFont metaFont = DesignTokens::captionFont(m_metaLabel->font());
+    m_metaLabel->setFont(metaFont);
     connect(m_metaLabel, &QLabel::linkActivated, this, [this](const QString &link) {
         confirmAndOpenExternalUrl(this, QUrl(link));
     });
     m_metaLabel->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceS,
-                                    DesignTokens::SpaceM, DesignTokens::SpaceS);
+                                   DesignTokens::SpaceM, DesignTokens::SpaceM);
     layout->addWidget(m_metaLabel);
 
     // U11 skeleton overlay: covers the stack while content loads.
@@ -142,7 +145,7 @@ PreviewPane::PreviewPane(QWidget *parent)
     skelLayout->setSpacing(DesignTokens::SpaceS);
     for (int i = 0; i < 4; ++i) {
         auto *row = UiHelpers::makeSkeleton(m_skeletonOverlay);
-        row->setFixedHeight(DesignTokens::IconL);
+        row->setFixedHeight(DesignTokens::IconRow);
         skelLayout->addWidget(row);
     }
     skelLayout->addStretch(1);
@@ -152,7 +155,7 @@ PreviewPane::PreviewPane(QWidget *parent)
     m_skeletonTimer->setSingleShot(true);
     m_skeletonTimer->setInterval(80);
 
-    setMinimumWidth(260);
+    setMinimumWidth(DesignTokens::PreviewMinWidth);
 }
 
 void PreviewPane::buildHeaderBar()
@@ -163,18 +166,27 @@ void PreviewPane::buildHeaderBar()
     // The header is a bar of its own: a bottom rule separates the actions
     // from the payload so the eye finds Copy/Pin without scanning the text.
     m_headerBar->setObjectName(QStringLiteral("previewHeaderBar"));
-    m_headerBar->setStyleSheet(
-        QStringLiteral("QWidget#previewHeaderBar { border-bottom: 1px solid palette(mid); }"));
+    // A quiet bar with one hairline rule: the actions sit above the payload,
+    // and the rule is the only separator between them and the content.
+    m_headerBar->setStyleSheet(QStringLiteral(
+        "QWidget#previewHeaderBar { background: palette(base); "
+        "border-bottom: 1px solid palette(mid); }"));
     auto *bar = new QHBoxLayout(m_headerBar);
-    bar->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceS,
-                            DesignTokens::SpaceM, DesignTokens::SpaceS);
+    bar->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceS,
+                           DesignTokens::SpaceL, DesignTokens::SpaceS);
     bar->setSpacing(DesignTokens::SpaceS);
 
+    auto styleAction = [&](QToolButton *button) {
+        UiHelpers::styleCommandButton(button, false);
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        button->setMinimumHeight(32);
+        button->setAutoRaise(true);
+    };
+
     m_copyBtn = new QToolButton(m_headerBar);
-    m_copyBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_copyBtn);
     m_copyBtn->setText(tr("Copy"));
     m_copyBtn->setIcon(QIcon::fromTheme(QStringLiteral("edit-copy")));
-    m_copyBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_copyBtn->setToolTip(tr("Copy the full payload to the clipboard"));
     connect(m_copyBtn, &QToolButton::clicked, this, [this] {
         if (!m_current.isValid())
@@ -188,7 +200,7 @@ void PreviewPane::buildHeaderBar()
     bar->addWidget(m_copyBtn);
 
     m_pinBtn = new QToolButton(m_headerBar);
-    m_pinBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_pinBtn);
     m_pinBtn->setText(tr("Pin"));
     m_pinBtn->setIcon(QIcon::fromTheme(QStringLiteral("bookmarks")));
     m_pinBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -204,7 +216,7 @@ void PreviewPane::buildHeaderBar()
     bar->addWidget(m_sourceLabel, 1);
 
     m_wrapBtn = new QToolButton(m_headerBar);
-    m_wrapBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_wrapBtn);
     m_wrapBtn->setText(tr("Wrap"));
     m_wrapBtn->setCheckable(true);
     m_wrapBtn->setChecked(true);
@@ -215,7 +227,7 @@ void PreviewPane::buildHeaderBar()
     });
     bar->addWidget(m_wrapBtn);
     m_revealRichBtn = new QToolButton(m_headerBar);
-    m_revealRichBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_revealRichBtn);
     m_revealRichBtn->setText(tr("Show formatted"));
     m_revealRichBtn->setCheckable(true);
     m_revealRichBtn->setChecked(false);
@@ -236,28 +248,28 @@ void PreviewPane::buildHeaderBar()
     bar->addWidget(m_revealRichBtn);
 
     m_editBtn = new QToolButton(m_headerBar);
-    m_editBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_editBtn);
     m_editBtn->setText(tr("Edit"));
     m_editBtn->setToolTip(tr("Fix typos before pasting (re-hashes on save)"));
     connect(m_editBtn, &QToolButton::clicked, this, [this] { setEditing(true); });
     bar->addWidget(m_editBtn);
 
     m_saveEditBtn = new QToolButton(m_headerBar);
-    m_saveEditBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_saveEditBtn);
     m_saveEditBtn->setText(tr("Save"));
     m_saveEditBtn->setVisible(false);
     connect(m_saveEditBtn, &QToolButton::clicked, this, [this] { saveEdit(); });
     bar->addWidget(m_saveEditBtn);
 
     m_cancelEditBtn = new QToolButton(m_headerBar);
-    m_cancelEditBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_cancelEditBtn);
     m_cancelEditBtn->setText(tr("Cancel"));
     m_cancelEditBtn->setVisible(false);
     connect(m_cancelEditBtn, &QToolButton::clicked, this, [this] { setEditing(false); });
     bar->addWidget(m_cancelEditBtn);
 
     m_closeBtn = new QToolButton(m_headerBar);
-    m_closeBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_closeBtn);
     m_closeBtn->setText(tr("Close"));
     m_closeBtn->setIcon(QIcon::fromTheme(QStringLiteral("window-close")));
     m_closeBtn->setVisible(false); // drawer mode enables it
@@ -270,13 +282,24 @@ void PreviewPane::buildHeaderBar()
 void PreviewPane::buildTransformBar()
 {
     m_transformBar = new QWidget(this);
+    m_transformBar->setObjectName(QStringLiteral("previewTransformBar"));
+    m_transformBar->setStyleSheet(QStringLiteral(
+        "QWidget#previewTransformBar { background: palette(base); "
+        "border-bottom: 1px solid palette(mid); }"));
     auto *bar = new QHBoxLayout(m_transformBar);
-    bar->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceS,
-                            DesignTokens::SpaceM, DesignTokens::SpaceS);
+    bar->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceS,
+                           DesignTokens::SpaceL, DesignTokens::SpaceS);
     bar->setSpacing(DesignTokens::SpaceS);
 
+    auto styleAction = [&](QToolButton *button) {
+        UiHelpers::styleCommandButton(button, false);
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        button->setMinimumHeight(32);
+        button->setAutoRaise(true);
+    };
+
     m_transformBtn = new QToolButton(m_transformBar);
-    m_transformBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_transformBtn);
     m_transformBtn->setText(tr("Transform ▾"));
     m_transformBtn->setPopupMode(QToolButton::InstantPopup);
     m_transformBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
@@ -284,7 +307,7 @@ void PreviewPane::buildTransformBar()
     bar->addWidget(m_transformBtn);
 
     m_copyResultBtn = new QToolButton(m_transformBar);
-    m_copyResultBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_copyResultBtn);
     m_copyResultBtn->setText(tr("Copy Result"));
     m_copyResultBtn->setToolTip(tr("Copy transformed text to clipboard"));
     m_copyResultBtn->setVisible(false);
@@ -298,7 +321,7 @@ void PreviewPane::buildTransformBar()
     bar->addWidget(m_copyResultBtn);
 
     m_revertBtn = new QToolButton(m_transformBar);
-    m_revertBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    styleAction(m_revertBtn);
     m_revertBtn->setText(tr("Revert"));
     m_revertBtn->setToolTip(tr("Show original text"));
     m_revertBtn->setVisible(false);
@@ -468,6 +491,12 @@ QWidget *PreviewPane::pageText()
     m_textEdit->setReadOnly(true);
     m_textEdit->setFrameShape(QFrame::NoFrame);
     m_textEdit->setWordWrapMode(QTextOption::WrapAnywhere);
+    // Generous side padding: the payload reads as prose, not as a flush list.
+    m_textEdit->setStyleSheet(QStringLiteral(
+        "QPlainTextEdit { border: none; background: palette(base); "
+        "padding: %1px %2px; }")
+        .arg(DesignTokens::SpacePage)
+        .arg(DesignTokens::SpaceL * 2));
     m_highlighter = new CodePreviewHighlighter(m_textEdit->document());
     layout->addWidget(m_textEdit);
     return page;
@@ -487,15 +516,21 @@ QWidget *PreviewPane::pageHtml()
 QWidget *PreviewPane::pageImage()
 {
     auto *page = new QWidget(this);
+    page->setObjectName(QStringLiteral("previewImagePage"));
     auto *layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // R2 image bar: zoom slider + fit/100% toggle.
+    // R2 image bar: zoom slider + fit/100% toggle, separated from the image
+    // by one hairline so the canvas stays the focus.
     m_imageBar = new QWidget(page);
+    m_imageBar->setObjectName(QStringLiteral("previewImageBar"));
+    m_imageBar->setStyleSheet(QStringLiteral(
+        "QWidget#previewImageBar { background: palette(base); "
+        "border-bottom: 1px solid palette(mid); }"));
     auto *bar = new QHBoxLayout(m_imageBar);
-    bar->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceXs,
-                            DesignTokens::SpaceS, DesignTokens::SpaceXs);
+    bar->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceS,
+                           DesignTokens::SpaceL, DesignTokens::SpaceS);
     bar->setSpacing(DesignTokens::SpaceS);
     auto *zoomOut = new QToolButton(m_imageBar);
     zoomOut->setMinimumHeight(DesignTokens::TouchTargetCompact);
@@ -548,8 +583,11 @@ QWidget *PreviewPane::pageImage()
     auto *scroll = new QScrollArea(page);
     scroll->setWidgetResizable(true);
     scroll->setAlignment(Qt::AlignCenter);
+    scroll->setStyleSheet(QStringLiteral(
+        "QScrollArea { border: none; background: palette(base); }"));
     m_imageScroll = scroll;
     m_imageLabel = new QLabel(scroll);
+    m_imageLabel->setObjectName(QStringLiteral("previewImageLabel"));
     m_imageLabel->setAlignment(Qt::AlignCenter);
     scroll->setWidget(m_imageLabel);
     layout->addWidget(scroll, 1);
@@ -634,8 +672,8 @@ void PreviewPane::updateBlurOverlay()
                              : tr("Blurred — hover or focus to reveal"));
     // Overlay the stack area; hover/focus hides it (eventFilter below).
     m_blurLabel->setParent(m_stack);
-    m_blurLabel->setGeometry(m_stack->rect().adjusted(DesignTokens::SpaceM, DesignTokens::SpaceM,
-                                                     -DesignTokens::SpaceM, -DesignTokens::SpaceM));
+    m_blurLabel->setGeometry(m_stack->rect().adjusted(DesignTokens::SpaceS, DesignTokens::SpaceS,
+                                                     -DesignTokens::SpaceS, -DesignTokens::SpaceS));
     m_blurLabel->setStyleSheet(QStringLiteral("background: palette(window); "
                                               "border: 1px solid palette(mid); border-radius: %1px;")
                                    .arg(DesignTokens::RadiusL));
@@ -705,6 +743,14 @@ QWidget *PreviewPane::pageFiles()
     m_filesList = new QListWidget(this);
     m_filesList->setSelectionMode(QAbstractItemView::NoSelection);
     m_filesList->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    // File lists read as a quiet ledger: no frame, generous leading edge.
+    m_filesList->setStyleSheet(QStringLiteral(
+        "QListWidget { border: none; outline: none; background: transparent; "
+        "padding: %1px %2px; }"
+        "QListWidget::item { padding: 8px 0; min-height: %3px; }")
+        .arg(DesignTokens::SpaceL)
+        .arg(DesignTokens::SpaceL * 2)
+        .arg(DesignTokens::TouchTargetCompact));
     return m_filesList;
 }
 
@@ -779,8 +825,8 @@ void PreviewPane::resizeEvent(QResizeEvent *event)
     if (m_zoom <= 0.0 && m_stack && m_stack->currentWidget() == m_imagePage)
         updateImageView();
     if (m_blurLabel && m_blurLabel->isVisible() && m_stack)
-        m_blurLabel->setGeometry(m_stack->rect().adjusted(DesignTokens::SpaceM, DesignTokens::SpaceM,
-                                                         -DesignTokens::SpaceM, -DesignTokens::SpaceM));
+        m_blurLabel->setGeometry(m_stack->rect().adjusted(DesignTokens::SpaceS, DesignTokens::SpaceS,
+                                                         -DesignTokens::SpaceS, -DesignTokens::SpaceS));
     if (m_skeletonOverlay && m_skeletonOverlay->isVisible() && m_stack)
         m_skeletonOverlay->setGeometry(m_stack->rect());
 }
@@ -851,6 +897,16 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
         m_editBtn->setVisible(isTextEntry);
     if (m_wrapBtn)
         m_wrapBtn->setVisible(isTextEntry);
+    // The formatted view only exists for rich text; keep it from lingering on
+    // a plain-text entry after switching records.
+    if (m_revealRichBtn) {
+        const bool rich = record.type == ContentType::RichText;
+        m_revealRichBtn->setVisible(rich);
+        if (!rich) {
+            QSignalBlocker blocker(m_revealRichBtn);
+            m_revealRichBtn->setChecked(false);
+        }
+    }
 
     const QDateTime timestamp = QDateTime::fromMSecsSinceEpoch(record.timestamp);
     QStringList meta;
@@ -912,7 +968,9 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
                     for (const QString &c : cols) {
                         // Rich text has no palette() roles, so the outline color
                         // is resolved here instead of silently doing nothing.
-                        swatchesList << QStringLiteral("<span style=\"background:%1; border:1px solid %2; padding:0 8px; margin-right:4px; border-radius:3px;\">%1</span>").arg(c, borderColor);
+                        swatchesList << QStringLiteral("<span style=\"background:%1; border:1px solid %2; padding:0 8px; margin-right:4px; border-radius:%3px;\">%1</span>")
+                                            .arg(c, borderColor)
+                                            .arg(DesignTokens::RadiusM);
                     }
                     extraMeta += QStringLiteral("<br/>🎨 ") + swatchesList.join(QStringLiteral(" "));
                 }
@@ -958,23 +1016,8 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
             m_zoomFitBtn->setText(tr("Fit"));
         }
         updateImageView();
-        if (plainOnly) {
-            // P9-30: no image widget in text-only mode. Show the OCR text when
-            // it exists; otherwise a plain type/size summary.
-            QString body = tr("Image · %1 × %2 px · %3")
-                               .arg(image.width())
-                               .arg(image.height())
-                               .arg(UiHelpers::humanSize(record.sizeBytes));
-            body += QLatin1String("\n\n");
-            body += record.ocrText.trimmed().isEmpty()
-                        ? tr("No OCR text for this image.")
-                        : tr("OCR text:\n%1").arg(record.ocrText);
-            m_textEdit->setPlainText(body);
-            m_stack->setCurrentWidget(m_textEdit->parentWidget());
-            break;
-        }
-        // U13: OCR footer via the pure helper — stored text wins, otherwise the
-        // line names the state (processing vs. tesseract missing with install hint).
+        // Images always remain the primary preview. OCR is a secondary footer
+        // when available; plain-text-only affects text/HTML rendering only.
         extraMeta += UiHelpers::ocrMetaSuffix(record.hasBlob, record.ocrText,
                                               OcrWorker::isAvailable());
         m_stack->setCurrentWidget(m_imagePage);

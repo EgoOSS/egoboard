@@ -14,6 +14,7 @@
 #include <QIcon>
 #include <QLocale>
 #include <QPainter>
+#include <QPen>
 #include <QStyle>
 #include <QToolTip>
 
@@ -74,13 +75,13 @@ QVector<Badge> badgesFor(const QRect &row, const DesignTokens::RowMetrics &metri
     int rightEdge = row.left() + row.width() - metrics.margin;
     const int badgeTop = row.top() + (row.height() - metrics.badgeSize) / 2;
     if (pinned) {
-        rightEdge -= metrics.badgeSize;
+        rightEdge -= metrics.badgeAdvance();
         badges.append({QRect(rightEdge, badgeTop, metrics.badgeSize, metrics.badgeSize),
                        includeTooltips ? EntryDelegate::tr("Pinned") : QString(),
                        QIcon::fromTheme(QStringLiteral("bookmarks")), {}});
     }
     if (sensitive) {
-        rightEdge -= metrics.badgeSize;
+        rightEdge -= metrics.badgeAdvance();
         badges.append({QRect(rightEdge, badgeTop, metrics.badgeSize, metrics.badgeSize),
                        includeTooltips ? EntryDelegate::tr("Flagged as sensitive") : QString(),
                        QIcon::fromTheme(QStringLiteral("security-low")), {}});
@@ -246,6 +247,17 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
                      tile.center().y() - metrics.iconSize / 2, metrics.iconSize, metrics.iconSize),
                Qt::AlignCenter, enabled ? QIcon::Normal : QIcon::Disabled);
 
+    // A hairline between rows keeps the ledger scannable without borders
+    // around every row; selected rows are one surface and carry none.
+    if (!selected && enabled) {
+        QColor line = option.palette.color(QPalette::Mid);
+        line.setAlpha(DesignTokens::HeaderRuleAlpha);
+        painter->setPen(QPen(line, 1));
+        painter->drawLine(QPoint(left + metrics.margin, top + option.rect.height() - 1),
+                         QPoint(left + option.rect.width() - metrics.margin,
+                                top + option.rect.height() - 1));
+    }
+
     // Right-hand badges.
     const QVector<GroupBadge> groups =
         groupBadges(index.data(ClipboardListModel::IdRole).toLongLong());
@@ -269,8 +281,9 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     const int textRight = badgesLeftEdge(option.rect, badges, metrics);
     const int textWidth = qMax(0, textRight - textLeft);
     const QFont originalFont = painter->font();
-    QFont previewFont = originalFont;
-    previewFont.setWeight(QFont::DemiBold);
+    // One clear level: the preview is semibold, the metadata line sits one
+    // point down so the hierarchy reads without changing the row height.
+    QFont previewFont = DesignTokens::semibold(originalFont);
     painter->setFont(previewFont);
     const QFontMetrics previewMetrics = painter->fontMetrics();
     QString previewSource = index.data().toString();
@@ -290,7 +303,7 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
         drawHighlightedText(painter, previewRect, preview, option.palette, previewColor, selected);
     }
 
-    painter->setFont(originalFont);
+    painter->setFont(DesignTokens::captionFont(originalFont));
     const QFontMetrics metaMetrics = painter->fontMetrics();
     painter->setPen(DesignTokens::metaTextColor(option.palette, selected, enabled));
     QStringList metaParts;
@@ -313,7 +326,7 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
         metaParts << tr("0 pastes");
     const QString meta = metaMetrics.elidedText(metaParts.join(QStringLiteral(" · ")),
                                                 Qt::ElideRight, textWidth);
-    painter->drawText(QRect(textLeft, top + metrics.padding + metaMetrics.height() + 2,
+    painter->drawText(QRect(textLeft, top + metrics.padding + metaMetrics.height() + DesignTokens::SpaceXs,
                             textWidth, metaMetrics.height()),
                       Qt::AlignVCenter | Qt::AlignLeft, meta);
 

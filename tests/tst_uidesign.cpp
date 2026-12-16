@@ -68,7 +68,9 @@
 #include <QVBoxLayout>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QFrame>
 #include <QToolBar>
+#include <QToolButton>
 #include <QSpinBox>
 #include <QDateEdit>
 #include <QVector>
@@ -139,6 +141,8 @@ private slots:
     void snippetEditorStacksUnderNarrowWidth();
     void densityFloorsKeepTouchTargets();
     void modernShellSpacingAndTappableControls();
+    void typeScaleAndSurfacesStayCoherent();
+    void commandButtonMirrorsItsAction();
     void rowTileAndAccentFollowTheTokens();
     void dialogHelpersApplySharedSpacingAndHeights();
     void dialogPolishReachesGroupsSettingsAndPreviewDialogs();
@@ -490,9 +494,9 @@ void TestUiDesign::rowHeightStaysOnTheDelegateFormula()
 
     // Row metrics the delegate paints with (badge strip, group dots).
     const DesignTokens::RowMetrics row = DesignTokens::rowMetrics(DesignTokens::RowPaddingComfortable);
-    QCOMPARE(row.iconSize, 22);
+    QCOMPARE(row.iconSize, 20);
     QCOMPARE(row.badgeSize, 16);
-    QCOMPARE(row.margin, 8);
+    QCOMPARE(row.margin, 12);
     // Dots are spaced, not overlapped: the step is larger than the dot.
     QVERIFY(row.dotAdvance() > row.dotDiameter);
     // The text block starts after the icon tile.
@@ -575,7 +579,10 @@ void TestUiDesign::modernShellSpacingAndTappableControls()
     // header control reaches the compact touch target.
     QCOMPARE(DesignTokens::WindowMargin, DesignTokens::SpaceM);
     QCOMPARE(DesignTokens::SectionSpacing, DesignTokens::SpaceM);
-    QVERIFY(DesignTokens::RadiusXl > DesignTokens::RadiusL);
+    QVERIFY(DesignTokens::RadiusS < DesignTokens::RadiusM);
+    QVERIFY(DesignTokens::RadiusM < DesignTokens::RadiusL);
+    QCOMPARE(DesignTokens::RadiusXl, DesignTokens::RadiusL);
+    QVERIFY(DesignTokens::RadiusL <= 4);
     QVERIFY(DesignTokens::IconXl > DesignTokens::IconL);
 
     QLineEdit field;
@@ -591,6 +598,48 @@ void TestUiDesign::modernShellSpacingAndTappableControls()
     const QList<QPushButton *> closeButtons = chip->findChildren<QPushButton *>();
     QVERIFY(!closeButtons.isEmpty());
     QCOMPARE(closeButtons.first()->focusPolicy(), Qt::NoFocus);
+}
+
+void TestUiDesign::typeScaleAndSurfacesStayCoherent()
+{
+    // The type scale is a set of offsets from the application font, so the
+    // "Text size" setting moves every level; display > title > body > caption.
+    QCOMPARE(DesignTokens::TypeDisplayOffset, 4);
+    QCOMPARE(DesignTokens::TypeTitleOffset, 1);
+    QCOMPARE(DesignTokens::TypeCaptionOffset, -1);
+    QVERIFY(DesignTokens::TypeDisplayOffset > DesignTokens::TypeTitleOffset);
+    QVERIFY(DesignTokens::TypeTitleOffset > DesignTokens::TypeBodyOffset);
+    QVERIFY(DesignTokens::TypeBodyOffset > DesignTokens::TypeCaptionOffset);
+    const QFont base = QApplication::font();
+    QVERIFY(DesignTokens::displayFont(base).pointSizeF() > base.pointSizeF());
+    QVERIFY(DesignTokens::captionFont(base).pointSizeF() < base.pointSizeF());
+    QCOMPARE(DesignTokens::semibold(base).weight(), QFont::DemiBold);
+
+    // The quiet surface is a framed panel with the shared ID, so a stylesheet
+    // cannot leak onto its children and no shadow is added (elevation is for
+    // popovers only).
+    QWidget parent;
+    QFrame *surface = UiHelpers::makeSurface(&parent);
+    QVERIFY(surface);
+    QCOMPARE(surface->objectName(), QStringLiteral("surfaceFrame"));
+    QVERIFY(surface->styleSheet().contains(QStringLiteral("palette(base)")));
+    QVERIFY(!surface->styleSheet().contains(QStringLiteral("drop-shadow")));
+
+    // Command-bar buttons share one height, icon size and focus policy; the
+    // icon-only toggle is the toolbar setting's whole visual effect.
+    QToolButton button;
+    UiHelpers::styleCommandButton(&button, false);
+    QCOMPARE(button.minimumHeight(), DesignTokens::CommandBarHeight);
+    QCOMPARE(button.iconSize(), QSize(DesignTokens::IconM, DesignTokens::IconM));
+    QCOMPARE(button.toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+    QCOMPARE(button.autoRaise(), true);
+    UiHelpers::styleCommandButton(&button, true);
+    QCOMPARE(button.toolButtonStyle(), Qt::ToolButtonIconOnly);
+
+    // Header rhythm is pinned so the taller search field cannot silently
+    // collapse back to a 32 px control.
+    QCOMPARE(DesignTokens::CommandBarHeight, 36);
+    QCOMPARE(DesignTokens::SearchFieldHeight, 40);
 }
 
 void TestUiDesign::rowTileAndAccentFollowTheTokens()
@@ -663,7 +712,7 @@ void TestUiDesign::dialogPolishReachesGroupsSettingsAndPreviewDialogs()
         QVERIFY(showAll->minimumHeight() >= DesignTokens::TouchTargetCompact);
         const auto toolbars = dock.findChildren<QToolBar *>();
         QVERIFY(!toolbars.isEmpty());
-        QCOMPARE(toolbars.first()->iconSize(), QSize(DesignTokens::IconM, DesignTokens::IconM));
+        QCOMPARE(toolbars.first()->iconSize(), QSize(DesignTokens::IconS, DesignTokens::IconS));
         QVERIFY(toolbars.first()->minimumHeight() >= DesignTokens::TouchTargetCompact);
     }
     // Transform chain (preview-adjacent): action buttons and box buttons
@@ -777,7 +826,9 @@ void TestUiDesign::polishedDialogsConstructAndPaintOffscreen()
         dialog.show();
         QTest::qWait(20);
         QVERIFY(dialog.layout());
-        QCOMPARE(dialog.layout()->contentsMargins().left(), DesignTokens::WindowMargin);
+        // The dashboard is a shell surface: it shares the window's 20 px
+        // outer margin, unlike the compact dialog default.
+        QCOMPARE(dialog.layout()->contentsMargins().left(), DesignTokens::ShellMargin);
         auto *box = qobject_cast<QBoxLayout *>(dialog.layout());
         QVERIFY(box);
         QCOMPARE(box->spacing(), DesignTokens::SectionSpacing);
@@ -945,6 +996,13 @@ void TestUiDesign::searchFieldMeetsTheTouchFloor()
 void TestUiDesign::helpersBuildWithoutFixedPixels()
 {
     // U4/U13: shared components construct offscreen and stay font-relative.
+    // Sweep pins: values that used to be literals at their call sites now
+    // resolve through DesignTokens, with identical pixel values.
+    QCOMPARE(DesignTokens::PreviewMinWidth, 260);
+    QCOMPARE(DesignTokens::AppFilterWideMinWidth, 140);
+    QCOMPARE(DesignTokens::IconS, 16);
+    QCOMPARE(DesignTokens::SpaceS, 8);
+    QCOMPARE(DesignTokens::RadiusS, 2);
     QWidget parent;
     bool closed = false;
     QWidget *chip = UiHelpers::makeChip(QStringLiteral("type:text"), QStringLiteral("Type filter"),
@@ -2437,6 +2495,37 @@ void TestUiDesign::filterChipEnterSpaceClearThisFilter()
     const QList<QPushButton *> closeButtons = chip->findChildren<QPushButton *>();
     QVERIFY(!closeButtons.isEmpty());
     QCOMPARE(closeButtons.first()->focusPolicy(), Qt::NoFocus);
+}
+
+void TestUiDesign::commandButtonMirrorsItsAction()
+{
+    // The command bar is a presentation layer over QAction: the button must
+    // inherit enabled/checkable/text/icon state and its style, or restyling
+    // the bar could silently change what the actions do.
+    QAction action(QIcon::fromTheme(QStringLiteral("edit-paste")), QStringLiteral("Paste"));
+    action.setCheckable(true);
+    QToolButton button;
+    button.setDefaultAction(&action);
+    UiHelpers::styleCommandButton(&button, false);
+    QCOMPARE(button.text(), QStringLiteral("Paste"));
+    QCOMPARE(button.icon().isNull(), false);
+    QCOMPARE(button.isCheckable(), true);
+    QCOMPARE(button.minimumHeight(), DesignTokens::CommandBarHeight);
+
+    action.setChecked(true);
+    QCOMPARE(button.isChecked(), true);
+    action.setChecked(false);
+    QCOMPARE(button.isChecked(), false);
+
+    action.setEnabled(false);
+    QCOMPARE(button.isEnabled(), false);
+    action.setEnabled(true);
+    QCOMPARE(button.isEnabled(), true);
+
+    // The icon-only toggle is a presentation choice on the same action.
+    UiHelpers::styleCommandButton(&button, true);
+    QCOMPARE(button.toolButtonStyle(), Qt::ToolButtonIconOnly);
+    QCOMPARE(action.isChecked(), false);
 }
 
 QTEST_MAIN(TestUiDesign)

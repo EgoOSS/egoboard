@@ -1,13 +1,21 @@
 #include "LayerShellHelper.h"
+
+#ifdef EGOBOARD_HAVE_LAYERSHELLQT
+#include <LayerShellQt/Window>
+#endif
+
 #include <QGuiApplication>
 #include <QScreen>
 #include <QWindow>
 
 #ifdef EGOBOARD_HAVE_LAYERSHELLQT
-#include <LayerShellQt/Window>
 #include <QtGui/qguiapplication_platform.h>
-#include <wayland-client.h>
+#endif
+
 #include <optional>
+
+#ifdef EGOBOARD_HAVE_LAYERSHELLQT
+#include <wayland-client.h>
 #endif
 
 namespace {
@@ -25,6 +33,31 @@ void onGlobal(void *data, wl_registry *, uint32_t, const char *interface, uint32
 void onGlobalRemove(void *, wl_registry *, uint32_t) {}
 
 const wl_registry_listener kRegistryListener{onGlobal, onGlobalRemove};
+
+template<typename LayerWindow>
+void setOptionalLayerWindowHints(LayerWindow *layerWindow, QSize desiredSize, QScreen *screen)
+{
+    if constexpr (requires(LayerWindow &candidate, QSize size) {
+                      candidate.setDesiredSize(size);
+                  }) {
+        layerWindow->setDesiredSize(desiredSize);
+    }
+    if constexpr (requires(LayerWindow &candidate, QScreen *targetScreen) {
+                      candidate.setScreen(targetScreen);
+                  }) {
+        if constexpr (requires(LayerWindow &candidate) { candidate.screen(); }) {
+            if (layerWindow->screen() != screen)
+                layerWindow->setScreen(screen);
+        } else {
+            layerWindow->setScreen(screen);
+        }
+    }
+    if constexpr (requires(LayerWindow &candidate) {
+                      candidate.setWantsToBeOnActiveScreen(false);
+                  }) {
+        layerWindow->setWantsToBeOnActiveScreen(false);
+    }
+}
 
 // Runs the registry roundtrip on a private queue, so Qt's own dispatch never
 // sees these events. nullopt when the connection cannot answer.
@@ -148,11 +181,9 @@ void LayerShellHelper::configureForQuickPaste(QWindow *window, QScreen *screen,
     ls->setExclusiveZone(-1);
     ls->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityExclusive);
     ls->setScope(QStringLiteral("egoboard-quickpaste"));
-    ls->setDesiredSize(desiredSize);
-    // Use the cursor's screen; don't let compositor pick the active one.
-    if (ls->screen() != screen)
-        ls->setScreen(screen);
-    ls->setWantsToBeOnActiveScreen(false);
+    // These hints arrived after the base layer-shell API; older distro
+    // packages retain their compositor-default size/output selection.
+    setOptionalLayerWindowHints(ls, desiredSize, screen);
     ls->setCloseOnDismissed(false);
 #else
     Q_UNUSED(window)

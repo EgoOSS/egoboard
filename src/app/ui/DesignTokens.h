@@ -17,30 +17,111 @@
 // the widgets' call sites, only their home changes.
 namespace DesignTokens {
 
-// Spacing scale.
+// Spacing scale. The step is a 4 px grid with roomier section/page spacing.
 inline constexpr int SpaceXs = 4;
-inline constexpr int SpaceS = 6;
-inline constexpr int SpaceM = 8;
-inline constexpr int SpaceL = 12;
+inline constexpr int SpaceS = 8;
+inline constexpr int SpaceM = 12;
+inline constexpr int SpaceL = 16;
 inline constexpr int SpaceXl = 16;
+inline constexpr int SpacePage = 20;
+inline constexpr int SpaceSection = 24;
 
-// Shell spacing: one outer margin and one gap between the window sections
-// (search, chips, timeline, list, bulk bar), so the top-to-bottom rhythm is
-// the same at every width instead of each layout picking its own inset.
+// Quiet-chrome rhythm: the command bar and search row breathe on the same 4 px
+// grid, and the header field is a touch taller than a plain control so search
+// reads as the primary action rather than one more button.
+inline constexpr int CommandBarHeight = 36;
+inline constexpr int SearchFieldHeight = 40;
+inline constexpr int HeaderPaddingH = 18;
+
+// The quick-paste panel keeps its hit targets readable while trimming the
+// card's outer whitespace and using compact, font-aware result rows.
+inline constexpr int QuickPasteOuterMargin = SpaceXs;
+inline constexpr int QuickPasteCardPaddingH = SpaceS;
+inline constexpr int QuickPasteCardPaddingV = SpaceXs;
+inline constexpr int QuickPasteSpacing = SpaceXs;
+inline constexpr int QuickPasteRowPaddingV = SpaceXs;
+inline constexpr int QuickPasteSearchHeight = 36;
+
+// Settings sidebar rows: a roomier hit area than the 24 px list default, so
+// the navigation stays comfortable without a second styling language.
+inline constexpr int SidebarRowHeight = 36;
+
+// Type scale as point offsets from the application font, so the "Text size"
+// accessibility setting moves every level with the UI instead of pinning px.
+inline constexpr int TypeDisplayOffset = 4;
+inline constexpr int TypeTitleOffset = 1;
+inline constexpr int TypeBodyOffset = 0;
+inline constexpr int TypeCaptionOffset = -1;
+inline constexpr int TypeMicroOffset = -2;
+inline constexpr int QuickPasteBodyFontOffset = TypeBodyOffset + 1;
+inline constexpr int QuickPasteTitleFontOffset = TypeTitleOffset + 1;
+
+inline QFont fontWithOffset(const QFont &base, int offset)
+{
+    return TextAppearance::withFontPointDelta(base, offset);
+}
+
+inline QFont displayFont(const QFont &base) { return fontWithOffset(base, TypeDisplayOffset); }
+inline QFont titleFont(const QFont &base) { return fontWithOffset(base, TypeTitleOffset); }
+inline QFont bodyFont(const QFont &base) { return fontWithOffset(base, TypeBodyOffset); }
+inline QFont captionFont(const QFont &base) { return fontWithOffset(base, TypeCaptionOffset); }
+inline QFont microFont(const QFont &base) { return fontWithOffset(base, TypeMicroOffset); }
+
+inline QFont semibold(const QFont &font, int offset = 0)
+{
+    QFont result = fontWithOffset(font, offset);
+    result.setWeight(QFont::DemiBold);
+    return result;
+}
+
+// Hairline separators: the Mid role at a partial alpha reads as a rule on any
+// scheme without introducing a second color. One rule across chrome and cards.
+inline QColor dividerColor(const QPalette &palette)
+{
+    QColor color = palette.color(QPalette::Mid);
+    color.setAlpha(120);
+    return color;
+}
+
+// A quiet tint behind non-selected surfaces (chips, empty panels). Always
+// translucent so the base color stays visible and contrast is untouched.
+inline QColor tintFill(const QPalette &palette)
+{
+    QColor color = palette.color(QPalette::Highlight);
+    color.setAlpha(24);
+    return color;
+}
+
+// Shell spacing: one outer margin and one gap between the window sections.
 inline constexpr int WindowMargin = SpaceM;
 inline constexpr int SectionSpacing = SpaceM;
 
-// Corner radii.
-inline constexpr int RadiusS = 3;
-inline constexpr int RadiusM = 4;
-inline constexpr int RadiusL = 6;
-inline constexpr int RadiusXl = 8;
+// The app shell gives the window more air than the dialogs: a 20 px outer
+// margin and a 20 px section gap. Dialogs keep the compact 12 px rhythm so
+// modal pages stay dense; the two never share a constant.
+inline constexpr int ShellMargin = 20;
+inline constexpr int ShellSectionGap = 20;
+inline constexpr int HeaderRuleAlpha = 28; // hairline between list rows
+
+// Corner radii stay subtle from small controls through cards. XL remains an
+// alias for the shared card radius so no surface grows into a pill or bubble.
+inline constexpr int RadiusS = 2;
+inline constexpr int RadiusM = 3;
+inline constexpr int RadiusL = 4;
+inline constexpr int RadiusXl = RadiusL;
+inline constexpr int SearchRadius = RadiusL;
 
 // Icon sizes.
 inline constexpr int IconS = 16;
-inline constexpr int IconM = 18;
-inline constexpr int IconL = 22;
+inline constexpr int IconM = 20;
+inline constexpr int IconL = 28;
 inline constexpr int IconXl = 32;
+inline constexpr int IconRow = 20;
+
+// Minimum widths and text measure that were previously literals at call sites.
+inline constexpr int PreviewMinWidth = 260;
+inline constexpr int AppFilterWideMinWidth = 140;
+inline constexpr int EmptyStateMaxTextWidth = 420;
 
 // History-row accents: the tile behind the type icon and the bar on the
 // selected row. The tile is larger than the icon so the glyph sits in a
@@ -156,6 +237,12 @@ inline constexpr int SkeletonAlpha = 60;
 // Preview drawer fraction of the window width (U1, Medium mode).
 inline constexpr qreal DrawerWidthFraction = 0.45;
 
+// Medium preview drawer height: a drawer that always took 45% of a short
+// window left the list one row tall, so the height gets its own fraction and
+// a ceiling. The width fraction stays for the floating group drawer.
+inline constexpr qreal PreviewDrawerHeightFraction = 0.38;
+inline constexpr int PreviewDrawerMaxHeight = 420;
+
 // Groups overlay drawer (U10): the floating dock off Wide. It keeps the same
 // width fraction as the preview drawer but is clamped so the tree stays
 // readable on a phone-width window and never covers the whole list.
@@ -177,15 +264,16 @@ inline int groupDrawerWidth(int parentWidth)
 struct RowMetrics {
     int padding = RowPaddingComfortable; // vertical breathing room (density)
     int margin = SpaceM; // horizontal inset of the row content
-    int iconSize = IconL; // content-type icon
-    int tileSize = IconTileSize; // tile behind the icon
+    int iconSize = IconRow; // content-type glyph inside the fixed icon tile
+    int tileSize = IconTileSize; // tile remains wider than its glyph
     int badgeSize = IconS; // pin / sensitive badge
+    int badgeSpacing = SpaceXs; // separation between adjacent right-hand badges
     int dotDiameter = 8; // group color dot
     int dotSpacing = SpaceXs; // gap between two dots
 
-    // Group dots are spaced, never overlapped: the dot plus the gap is the
-    // step from one dot to the next (recorded decision, kept in one place).
+    // Group dots and badges are spaced, never overlapped.
     int dotAdvance() const { return dotDiameter + dotSpacing; }
+    int badgeAdvance() const { return badgeSize + badgeSpacing; }
 
     // Left edge of the text block for a row starting at rowLeft.
     int contentLeft(int rowLeft) const { return rowLeft + margin + tileSize + margin; }

@@ -74,6 +74,24 @@ different release or architecture. Ubuntu users should check that their
 enabled repositories provide Qt 6.8 or newer and all listed KF6 development
 packages before building; older LTS repositories may not meet the minimum.
 
+### Pinned Qt 6.8 compatibility environment
+
+The `Qt 6.8 compatibility` workflow builds and tests in
+`packaging/ci/debian13/Dockerfile`. It pins the Debian 13 slim image to
+`sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0`
+and installs from the signed Debian package snapshot dated
+`2026-12-14T00:00:00Z` (`packaging/ci/debian13/apt.sources`). This resolves
+Qt 6.8.2, KF6 6.13.0, and LayerShellQt 6.3.4, including the optional
+SQLCipher/KWallet, ZIP, XTest, PipeWire, LayerShellQt, and KRunner build paths.
+It also installs `kde-style-breeze-data`, `kf6-breeze-icon-theme`, and
+`qt6-svg-plugins` so the UI tests can discover and render the same system themes
+and icons expected on Plasma.
+The workflow runs `./scripts/check-qt68.sh` with network access disabled after
+the image is built; the script runs the full test/smoke gate with SQLCipher on,
+checks that the feature was enabled, then builds and smoke-checks with it off.
+Refresh the image digest and package snapshot together, then run this workflow
+before using the environment for a release build.
+
 ## Optional integrations
 
 These packages are not needed for a basic build. CMake enables the related

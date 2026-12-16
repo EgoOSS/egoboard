@@ -21,6 +21,7 @@
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QListView>
 #include <QListWidget>
@@ -32,6 +33,7 @@
 #include <QScroller>
 #include <QStyle>
 #include <QTableWidget>
+#include <QToolButton>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -64,6 +66,7 @@ protected:
             applyFont();
             break;
         case QEvent::ApplicationPaletteChange:
+        case QEvent::PaletteChange:
             // The application palette is the source; re-derive the dim color
             // from it so a theme switch moves hints with everything else.
             applyColor();
@@ -153,6 +156,36 @@ QLabel *UiHelpers::makeStatusPanel(const QString &text, QWidget *parent)
                              .arg(DesignTokens::RadiusL)
                              .arg(DesignTokens::SpaceS));
     return label;
+}
+
+QString UiHelpers::cardStyle()
+{
+    return cardStyle(DesignTokens::RadiusL);
+}
+
+QString UiHelpers::cardStyle(int radiusPx)
+{
+    return QStringLiteral("QFrame { background: palette(window); "
+                          "border: 1px solid palette(mid); border-radius: %1px; }")
+        .arg(radiusPx);
+}
+
+void UiHelpers::applyPageMargins(QLayout *layout)
+{
+    if (!layout)
+        return;
+    layout->setContentsMargins(DesignTokens::SpacePage, DesignTokens::SpacePage,
+                               DesignTokens::SpacePage, DesignTokens::SpacePage);
+}
+
+void UiHelpers::setPageSpacing(QLayout *layout)
+{
+    if (!layout)
+        return;
+    // Settings pages and the dialog body share the shell's roomy section gap,
+    // so a page reads as one long column with clear breathing room between
+    // groups instead of a dense 12 px stack.
+    layout->setSpacing(DesignTokens::ShellSectionGap);
 }
 
 QString UiHelpers::humanSize(qint64 bytes)
@@ -258,9 +291,10 @@ void UiHelpers::styleSearchField(QLineEdit *field)
         return;
     const QFontMetrics metrics(field->font());
     field->setMinimumHeight(
-        qMax(DesignTokens::TouchTargetCompact,
-             qMax(DesignTokens::IconL + 2 * DesignTokens::SpaceXs,
-                  metrics.height() + 2 * DesignTokens::SpaceXs)));
+        qMax(DesignTokens::SearchFieldHeight,
+             qMax(DesignTokens::TouchTargetCompact,
+                  qMax(DesignTokens::IconRow + 2 * DesignTokens::SpaceXs,
+                       metrics.height() + 2 * DesignTokens::SpaceS))));
     field->setTextMargins(DesignTokens::SpaceM, 0, DesignTokens::SpaceM, 0);
     // One rounded field surface shared by the main window search, the
     // command palette and the settings search. Palette roles only, so the
@@ -268,18 +302,71 @@ void UiHelpers::styleSearchField(QLineEdit *field)
     field->setStyleSheet(
         QStringLiteral("QLineEdit { background: palette(base); border: 1px solid palette(mid); "
                        "border-radius: %1px; padding: %2px %3px; selection-background-color: "
-                       "palette(highlight); selection-color: palette(highlighted-text); }")
-            .arg(DesignTokens::RadiusL)
-            .arg(DesignTokens::SpaceXs)
+                       "palette(highlight); selection-color: palette(highlighted-text); }"
+                       "QLineEdit:focus { border: 1px solid palette(highlight); }")
+            .arg(DesignTokens::SearchRadius)
+            .arg(DesignTokens::SpaceS)
             .arg(DesignTokens::SpaceM));
+}
+
+QFrame *UiHelpers::makeSurface(QWidget *parent, int radiusPx)
+{
+    auto *surface = new QFrame(parent);
+    surface->setObjectName(QStringLiteral("surfaceFrame"));
+    surface->setStyleSheet(QStringLiteral("QFrame#surfaceFrame { background: palette(base); "
+                                         "border: 1px solid palette(mid); "
+                                         "border-radius: %1px; }")
+                               .arg(radiusPx));
+    return surface;
+}
+
+void UiHelpers::styleCommandButton(QToolButton *button, bool iconOnly)
+{
+    if (!button)
+        return;
+    button->setAutoRaise(true);
+    button->setMinimumHeight(DesignTokens::CommandBarHeight);
+    button->setIconSize(QSize(DesignTokens::IconM, DesignTokens::IconM));
+    button->setToolButtonStyle(iconOnly ? Qt::ToolButtonIconOnly
+                                       : Qt::ToolButtonTextBesideIcon);
+    button->setFocusPolicy(Qt::StrongFocus);
+}
+
+void UiHelpers::stylePillButton(QToolButton *button, bool square)
+{
+    if (!button)
+        return;
+    button->setAutoRaise(false);
+    button->setCursor(Qt::PointingHandCursor);
+    button->setFocusPolicy(Qt::StrongFocus);
+    if (square) {
+        button->setFixedSize(DesignTokens::CommandBarHeight, DesignTokens::CommandBarHeight);
+        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    }
+    button->setStyleSheet(QStringLiteral(
+        "QToolButton { background: palette(base); border: 1px solid palette(mid); "
+        "border-radius: %1px; padding: 0 10px; }"
+        "QToolButton:hover { background: palette(base); "
+        "border: 1px solid palette(highlight); }"
+        "QToolButton:pressed, QToolButton:checked { background: palette(highlight); "
+        "color: palette(highlighted-text); border: 1px solid palette(highlight); }")
+                                   .arg(DesignTokens::RadiusL));
+}
+
+QLabel *UiHelpers::makeTitleLabel(const QString &text, QWidget *parent)
+{
+    auto *label = new QLabel(text, parent);
+    QFont font = label->font();
+    font = DesignTokens::semibold(font, DesignTokens::TypeTitleOffset);
+    label->setFont(font);
+    label->setTextFormat(Qt::PlainText);
+    return label;
 }
 
 QFrame *UiHelpers::makeCard(QWidget *parent)
 {
     auto *card = new QFrame(parent);
-    card->setStyleSheet(QStringLiteral("QFrame { background: palette(window); "
-                                       "border: 1px solid palette(mid); border-radius: %1px; }")
-                            .arg(DesignTokens::RadiusXl));
+    card->setStyleSheet(cardStyle());
     card->setGraphicsEffect(cardShadow(card, false));
     return card;
 }
@@ -287,9 +374,7 @@ QFrame *UiHelpers::makeCard(QWidget *parent)
 QFrame *UiHelpers::makePopupPanel(QWidget *parent)
 {
     auto *card = new QFrame(parent);
-    card->setStyleSheet(QStringLiteral("QFrame { background: palette(window); "
-                                       "border: 1px solid palette(mid); border-radius: %1px; }")
-                            .arg(DesignTokens::RadiusXl));
+    card->setStyleSheet(cardStyle());
     card->setGraphicsEffect(cardShadow(card, true));
     return card;
 }
@@ -330,6 +415,23 @@ void UiHelpers::styleItemList(QListView *list)
 {
     if (list)
         list->setStyleSheet(itemListStyle());
+}
+
+void UiHelpers::styleSidebar(QListWidget *sidebar)
+{
+    if (!sidebar)
+        return;
+    // Same quiet list as the shared item style, with a roomier row and a wider
+    // gutter: the sidebar is navigation, so it should breathe more than a
+    // transient row list.
+    sidebar->setStyleSheet(QStringLiteral(
+        "QListWidget { border: none; background: transparent; }"
+        "QListWidget::item { padding: 6px 12px; border-radius: %1px; "
+        "min-height: %2px; }"
+        "QListWidget::item:selected { background: palette(highlight); "
+        "color: palette(highlighted-text); }")
+        .arg(DesignTokens::RadiusM)
+        .arg(DesignTokens::SidebarRowHeight));
 }
 
 void UiHelpers::applySidebarMode(QListWidget *sidebar, QBoxLayout *content, bool narrow,
@@ -402,11 +504,12 @@ QWidget *UiHelpers::makeChip(const QString &label, const QString &accessibleName
     });
     layout->addWidget(close);
 
-    // Pill outline, palette-relative so every scheme keeps the border visible.
-    chip->setStyleSheet(QStringLiteral("QWidget { background: palette(button); "
+    // The compact shared radius keeps the filter chip aligned with list rows;
+    // the Base fill (not Button) keeps it quiet on light and dark schemes.
+    chip->setStyleSheet(QStringLiteral("QWidget { background: palette(base); "
                                        "border: 1px solid palette(mid); border-radius: %1px; }"
                                        "QWidget:focus { border: 2px solid palette(highlight); }")
-                            .arg(DesignTokens::RadiusL));
+                            .arg(DesignTokens::RadiusM));
     chip->setMinimumHeight(DesignTokens::TouchTargetCompact);
     return chip;
 }
@@ -417,10 +520,18 @@ QWidget *UiHelpers::makeEmptyState(const QString &iconName, const QString &title
                                    const std::function<void()> &onAction)
 {
     auto *box = new QWidget(parent);
+    box->setObjectName(QStringLiteral("emptyStateCard"));
+    // One card language for empty states: a Base panel with the shared hairline
+    // and radius, no shadow (it sits inside the window, not above it).
+    box->setStyleSheet(QStringLiteral("QWidget#emptyStateCard { background: palette(base); "
+                                      "border: 1px solid palette(mid); "
+                                      "border-radius: %1px; }")
+                          .arg(DesignTokens::RadiusXl));
+    box->setMaximumWidth(600);
     auto *layout = new QVBoxLayout(box);
-    layout->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceL, DesignTokens::SpaceL,
-                               DesignTokens::SpaceL);
-    layout->setSpacing(DesignTokens::SpaceS);
+    layout->setContentsMargins(DesignTokens::SpaceSection, DesignTokens::SpaceSection,
+                               DesignTokens::SpaceSection, DesignTokens::SpaceSection);
+    layout->setSpacing(DesignTokens::SpaceL);
     layout->setAlignment(Qt::AlignCenter);
 
     if (!iconName.isEmpty()) {
@@ -432,17 +543,14 @@ QWidget *UiHelpers::makeEmptyState(const QString &iconName, const QString &title
         icon->setAccessibleName(title);
         layout->addWidget(icon);
     }
-    auto *titleLabel = new QLabel(title, box);
-    QFont titleFont = titleLabel->font();
-    titleFont.setWeight(QFont::DemiBold);
-    titleLabel->setFont(titleFont);
+    auto *titleLabel = makeTitleLabel(title, box);
     titleLabel->setAlignment(Qt::AlignCenter);
-    titleLabel->setTextFormat(Qt::PlainText);
     layout->addWidget(titleLabel);
 
     if (!subtitle.isEmpty()) {
         QLabel *hint = makeHint(subtitle, box, /*richText=*/false);
         hint->setAlignment(Qt::AlignCenter);
+        hint->setMaximumWidth(DesignTokens::EmptyStateMaxTextWidth);
         layout->addWidget(hint);
     }
     if (!actionText.isEmpty()) {

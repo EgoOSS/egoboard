@@ -7,12 +7,14 @@
 #include <KStatusNotifierItem>
 
 #include <QApplication>
+#include <QByteArray>
 #include <QDateTime>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusServiceWatcher>
 #include <QIcon>
 #include <QMenu>
+#include <QPalette>
 #include <QSystemTrayIcon>
 
 bool TrayController::statusNotifierHostAvailable()
@@ -27,10 +29,6 @@ TrayController::TrayController(StorageManager *storage, SettingsManager *setting
     , m_storage(storage)
     , m_settings(settings)
 {
-    m_menu = new QMenu();
-    m_menu->setSeparatorsCollapsible(false);
-    connect(m_menu, &QMenu::aboutToShow, this, &TrayController::rebuildMenu);
-
     m_statusNotifierWatcher = new QDBusServiceWatcher(
         QStringLiteral("org.kde.StatusNotifierWatcher"), QDBusConnection::sessionBus(),
         QDBusServiceWatcher::WatchForOwnerChange, this);
@@ -66,6 +64,14 @@ TrayController::TrayController(StorageManager *storage, SettingsManager *setting
     applyVisibility();
 }
 
+TrayController::~TrayController()
+{
+    if (m_fallbackIcon && m_menu)
+        m_fallbackIcon->setContextMenu(nullptr);
+    if (!m_sni && m_menu)
+        delete m_menu.data();
+}
+
 void TrayController::setupTrayIntegration()
 {
     if (statusNotifierHostAvailable()) {
@@ -88,7 +94,18 @@ void TrayController::setupTrayIntegration()
                           tr("Clipboard history"));
         m_sni->setToolTipIconByPixmap(m_appIcon);
         m_sni->setStandardActionsEnabled(false);
-        m_sni->setContextMenu(m_menu);
+        ensureMenu();
+        // Plasma normally imports this QMenu as a D-Bus menu and paints it
+        // with the shell palette. Ask KStatusNotifierItem to keep it local so
+        // it inherits Egoboard's active color scheme.
+        const bool hadNoDbusMenuFlag = qEnvironmentVariableIsSet("KSNI_NO_DBUSMENU");
+        const QByteArray previousNoDbusMenuFlag = qgetenv("KSNI_NO_DBUSMENU");
+        qputenv("KSNI_NO_DBUSMENU", QByteArrayLiteral("1"));
+        m_sni->setContextMenu(m_menu.data());
+        if (hadNoDbusMenuFlag)
+            qputenv("KSNI_NO_DBUSMENU", previousNoDbusMenuFlag);
+        else
+            qunsetenv("KSNI_NO_DBUSMENU");
         connect(m_sni, &KStatusNotifierItem::activateRequested, this,
                 [this](bool active, const QPoint &) {
                     if (active)
@@ -109,6 +126,7 @@ void TrayController::setupTrayIntegration()
                 });
     } else {
         if (m_sni) {
+            m_menu = nullptr; // KStatusNotifierItem owns and deletes its menu.
             delete m_sni;
             m_sni = nullptr;
         }
@@ -118,11 +136,12 @@ void TrayController::setupTrayIntegration()
             return;
         }
 
+        ensureMenu();
         m_appIcon = QIcon::fromTheme(QStringLiteral("egoboard"),
                                      QIcon(QStringLiteral(":/icons/egoboard.svg")));
         m_pausedIcon = QIcon::fromTheme(QStringLiteral("media-playback-paused"), m_appIcon);
         m_fallbackIcon = new QSystemTrayIcon(m_appIcon, this);
-        m_fallbackIcon->setContextMenu(m_menu);
+        m_fallbackIcon->setContextMenu(m_menu.data());
         m_fallbackIcon->setToolTip(tr("Egoboard — Clipboard history"));
         m_fallbackIcon->show();
         connect(m_fallbackIcon, &QSystemTrayIcon::activated, this,
@@ -136,6 +155,16 @@ void TrayController::setupTrayIntegration()
 
     refreshTooltipAndIcon();
     applyVisibility();
+}
+
+void TrayController::ensureMenu()
+{
+    if (m_menu)
+        return;
+    m_menu = new QMenu();
+    m_menu->setSeparatorsCollapsible(false);
+    m_menu->setPalette(QApplication::palette());
+    connect(m_menu.data(), &QMenu::aboutToShow, this, &TrayController::rebuildMenu);
 }
 
 void TrayController::runClickAction(bool secondary)
@@ -224,9 +253,12 @@ void TrayController::refreshTooltipAndIcon()
 
 void TrayController::rebuildMenu()
 {
-    // Rebuild the whole menu on aboutToShow (the DBusMenu host asks for the
-    // layout then), so captures never pay for a menu nobody is looking at.
+    if (!m_menu)
+        return;
+    // Rebuild the whole menu on aboutToShow, so captures never pay for a menu
+    // nobody is looking at.
     // Both surfaces share this menu, so SNI and fallback always match.
+    m_menu->setPalette(QApplication::palette());
     const auto actions = m_menu->actions();
     for (QAction *action : actions) {
         if (action == m_pauseAction)

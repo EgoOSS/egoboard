@@ -77,12 +77,12 @@ EncryptionManager::Status EncryptionManager::readKeyInto(QByteArray *outKey) con
     KWallet::Wallet *wallet = KWallet::Wallet::openWallet(KWallet::Wallet::NetworkWallet(), 0, KWallet::Wallet::Synchronous);
     if (!wallet)
         return Status::WalletOpenFailed;
-    if (!wallet->hasFolder(QStringLiteral(kWalletFolder))) {
+    if (!wallet->hasFolder(QString::fromLatin1(kWalletFolder))) {
         delete wallet;
         return Status::EntryMissing;
     }
-    wallet->setFolder(QStringLiteral(kWalletFolder));
-    if (!wallet->hasEntry(QStringLiteral(kWalletEntry))) {
+    wallet->setFolder(QString::fromLatin1(kWalletFolder));
+    if (!wallet->hasEntry(QString::fromLatin1(kWalletEntry))) {
         delete wallet;
         return Status::EntryMissing;
     }
@@ -91,7 +91,7 @@ EncryptionManager::Status EncryptionManager::readKeyInto(QByteArray *outKey) con
     // Keep the two distinct so callers can offer re-provisioning for a
     // missing key but an error/retry for a read failure.
     QByteArray data;
-    const int rc = wallet->readEntry(QStringLiteral(kWalletEntry), data);
+    const int rc = wallet->readEntry(QString::fromLatin1(kWalletEntry), data);
     delete wallet;
     if (rc != 0) {
         wipeBytes(data);
@@ -157,13 +157,13 @@ EncryptionManager::Status EncryptionManager::writeKey(const QString &key) const
     KWallet::Wallet *wallet = KWallet::Wallet::openWallet(KWallet::Wallet::NetworkWallet(), 0, KWallet::Wallet::Synchronous);
     if (!wallet)
         return Status::WalletOpenFailed;
-    if (!wallet->hasFolder(QStringLiteral(kWalletFolder)))
-        wallet->createFolder(QStringLiteral(kWalletFolder));
-    wallet->setFolder(QStringLiteral(kWalletFolder));
+    if (!wallet->hasFolder(QString::fromLatin1(kWalletFolder)))
+        wallet->createFolder(QString::fromLatin1(kWalletFolder));
+    wallet->setFolder(QString::fromLatin1(kWalletFolder));
     // Copy to bytes instead of holding the key as QString longer than
     // the D-Bus call, then wipe the working copy.
     QByteArray bytes = key.toUtf8();
-    const int rc = wallet->writeEntry(QStringLiteral(kWalletEntry), bytes);
+    const int rc = wallet->writeEntry(QString::fromLatin1(kWalletEntry), bytes);
     wipeBytes(bytes);
     delete wallet;
     if (rc != 0)
@@ -183,10 +183,10 @@ EncryptionManager::Status EncryptionManager::removeKey() const
     KWallet::Wallet *wallet = KWallet::Wallet::openWallet(KWallet::Wallet::NetworkWallet(), 0, KWallet::Wallet::Synchronous);
     if (!wallet)
         return Status::WalletOpenFailed;
-    if (wallet->hasFolder(QStringLiteral(kWalletFolder))) {
-        wallet->setFolder(QStringLiteral(kWalletFolder));
-        if (wallet->hasEntry(QStringLiteral(kWalletEntry))) {
-            const int rc = wallet->removeEntry(QStringLiteral(kWalletEntry));
+    if (wallet->hasFolder(QString::fromLatin1(kWalletFolder))) {
+        wallet->setFolder(QString::fromLatin1(kWalletFolder));
+        if (wallet->hasEntry(QString::fromLatin1(kWalletEntry))) {
+            const int rc = wallet->removeEntry(QString::fromLatin1(kWalletEntry));
             delete wallet;
             return rc == 0 ? Status::Ok : Status::WalletOperationFailed;
         }

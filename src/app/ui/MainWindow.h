@@ -76,7 +76,9 @@ private:
     void saveSplitterForMode();
     void restoreSplitterForMode();
     void updateFilterBarMode();
-    void updateToolbarOverflow();
+    // Sizes the bottom/floating preview drawer to the window and caps it so
+    // the preview's content sizeHint cannot squeeze the list to one row.
+    void layoutPreviewDock();
     int activeFilterCount() const;
     // R2: removable filter chips, bulk-action bar, day headers.
     void rebuildFilterChips();
@@ -174,7 +176,8 @@ private:
     DesignTokens::ShellMode m_shellMode = DesignTokens::ShellMode::Wide;
 
     // toolbar / context actions
-    QToolBar *m_toolbar = nullptr;
+    QWidget *m_commandBar = nullptr; // slim primary-action bar over the search row
+    QVector<QToolButton *> m_commandButtons; // buttons mirroring the bar actions
     QAction *m_pinAction = nullptr;
     QAction *m_copyAction = nullptr;
     QAction *m_pasteAction = nullptr;

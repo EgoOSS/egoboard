@@ -15,6 +15,7 @@
 #include <QDateTime>
 #include <QFrame>
 #include <QGuiApplication>
+#include <QFont>
 #include <QIcon>
 #include <QKeyEvent>
 #include <QLabel>
@@ -40,10 +41,17 @@ public:
 
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
-        const QFontMetrics metrics(option.font);
-        const int padding = DesignTokens::RowPaddingCompact;
+        const QFont titleFont = DesignTokens::semibold(option.font, DesignTokens::TypeTitleOffset);
+        const QFontMetrics titleMetrics(titleFont);
+        const bool hasMeta = index.data(Qt::DisplayRole).toString().contains(QLatin1Char('\n'));
+        int textHeight = titleMetrics.height();
+        if (hasMeta) {
+            textHeight += DesignTokens::SpaceXs
+                + QFontMetrics(DesignTokens::captionFont(option.font)).height();
+        }
+        const int contentHeight = qMax(DesignTokens::IconTileSize, textHeight);
         return QSize(option.rect.width(),
-                     metrics.height() * 2 + 2 * padding + DesignTokens::SpaceXs);
+                     contentHeight + 2 * DesignTokens::QuickPasteRowPaddingV);
     }
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option,
@@ -56,8 +64,12 @@ public:
         opt.text.clear();
         opt.icon = QIcon();
         QStyle *style = opt.widget ? opt.widget->style() : QApplication::style();
-        style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, opt.widget);
         const bool selected = option.state & QStyle::State_Selected;
+        // Selected rows use the palette-driven item surface. Unselected rows
+        // stay transparent so the themed card shows through; drawing the
+        // native item background here can reintroduce the platform palette.
+        if (selected)
+            style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, opt.widget);
         if (selected) {
             painter->setPen(Qt::NoPen);
             painter->setBrush(DesignTokens::rowAccent(option.palette));
@@ -67,18 +79,29 @@ public:
                       option.rect.height() - 2 * DesignTokens::SpaceS),
                 DesignTokens::RadiusS, DesignTokens::RadiusS);
         }
-        const int left = option.rect.left() + DesignTokens::SpaceM;
+        const int left = option.rect.left() + DesignTokens::SpaceS;
         const int top = option.rect.top();
         const int height = option.rect.height();
         const QFontMetrics metrics(option.font);
+        const QFont titleFont = DesignTokens::semibold(option.font, DesignTokens::TypeTitleOffset);
+        const QFontMetrics titleMetrics(titleFont);
+        const bool hasMeta = index.data(Qt::DisplayRole).toString().contains(QLatin1Char('\n'));
+        const QFont metaFont = DesignTokens::captionFont(option.font);
+        const QFontMetrics metaMetrics(metaFont);
+        const int textBlockHeight = titleMetrics.height()
+            + (hasMeta ? DesignTokens::SpaceXs + metaMetrics.height() : 0);
+        const int textBlockTop = top + (height - textBlockHeight) / 2;
         const QString number = QString::number(index.row() + 1);
-        painter->setPen(DesignTokens::previewTextColor(option.palette, selected, true));
-        painter->setFont(option.font);
-        const int numberWidth = metrics.horizontalAdvance(number) + 2 * DesignTokens::SpaceS;
+        // The index is a quiet cue, not a heading: one point down and semibold.
+        QFont numberFont = option.font;
+        numberFont.setWeight(QFont::DemiBold);
+        painter->setPen(DesignTokens::metaTextColor(option.palette, selected, true));
+        painter->setFont(numberFont);
+        const int numberWidth = metrics.horizontalAdvance(number) + 2 * DesignTokens::SpaceXs;
         const QRect numberRect(left, top + (height - metrics.height()) / 2, numberWidth,
                                metrics.height());
         painter->drawText(numberRect, Qt::AlignCenter, number);
-        const QRect tile(left + numberWidth + DesignTokens::SpaceS,
+        const QRect tile(left + numberWidth + DesignTokens::SpaceXs,
                          top + (height - DesignTokens::IconTileSize) / 2,
                          DesignTokens::IconTileSize, DesignTokens::IconTileSize);
         painter->setPen(Qt::NoPen);
@@ -94,24 +117,23 @@ public:
         const QString title = index.data(Qt::DisplayRole).toString();
         const QStringList lines = title.split(QLatin1Char('\n'));
         const QString firstLine = lines.isEmpty() ? QString() : lines.first();
-        const int textLeft = tile.right() + DesignTokens::SpaceM;
-        const int textWidth = option.rect.right() - DesignTokens::SpaceM - textLeft;
-        QFont titleFont = option.font;
-        titleFont.setWeight(QFont::DemiBold);
+        const int textLeft = tile.right() + DesignTokens::SpaceS;
+        const int textWidth = option.rect.right() - DesignTokens::SpaceS - textLeft;
         painter->setFont(titleFont);
         painter->setPen(DesignTokens::previewTextColor(option.palette, selected, true));
-        painter->drawText(QRect(textLeft, top + DesignTokens::RowPaddingCompact, textWidth,
-                                metrics.height()),
+        painter->drawText(QRect(textLeft, textBlockTop, textWidth, titleMetrics.height()),
                           Qt::AlignVCenter | Qt::AlignLeft,
-                          metrics.elidedText(firstLine, Qt::ElideRight, qMax(0, textWidth)));
+                          titleMetrics.elidedText(firstLine, Qt::ElideRight,
+                                                  qMax(0, textWidth)));
         if (lines.size() > 1) {
-            painter->setFont(option.font);
+            painter->setFont(metaFont);
             painter->setPen(DesignTokens::metaTextColor(option.palette, selected, true));
-            painter->drawText(QRect(textLeft,
-                                    top + DesignTokens::RowPaddingCompact + metrics.height() + 2,
-                                    textWidth, metrics.height()),
+            painter->drawText(QRect(textLeft, textBlockTop + titleMetrics.height()
+                                               + DesignTokens::SpaceXs,
+                                    textWidth, metaMetrics.height()),
                               Qt::AlignVCenter | Qt::AlignLeft,
-                              metrics.elidedText(lines.at(1), Qt::ElideRight, qMax(0, textWidth)));
+                              metaMetrics.elidedText(lines.at(1), Qt::ElideRight,
+                                                     qMax(0, textWidth)));
         }
         painter->restore();
     }
@@ -146,17 +168,21 @@ QuickPasteMenu::QuickPasteMenu(StorageManager *storage, int itemCount, QWidget *
     setFocusPolicy(Qt::StrongFocus);
 
     auto *outer = new QVBoxLayout(this);
-    outer->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceM, DesignTokens::SpaceM,
-                              DesignTokens::SpaceM);
+    outer->setContentsMargins(DesignTokens::QuickPasteOuterMargin,
+                              DesignTokens::QuickPasteOuterMargin,
+                              DesignTokens::QuickPasteOuterMargin,
+                              DesignTokens::QuickPasteOuterMargin);
 
     auto *card = UiHelpers::makePopupPanel(this);
     card->setObjectName(QStringLiteral("quickPasteCard"));
     outer->addWidget(card);
 
     auto *layout = new QVBoxLayout(card);
-    layout->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceM, DesignTokens::SpaceL,
-                               DesignTokens::SpaceM);
-    layout->setSpacing(DesignTokens::SpaceS);
+    layout->setContentsMargins(DesignTokens::QuickPasteCardPaddingH,
+                               DesignTokens::QuickPasteCardPaddingV,
+                               DesignTokens::QuickPasteCardPaddingH,
+                               DesignTokens::QuickPasteCardPaddingV);
+    layout->setSpacing(DesignTokens::QuickPasteSpacing);
 
     // Minimal popup: no title row — the search field is the header and the
     // list is the content. Focus starts in the field.
@@ -165,6 +191,7 @@ QuickPasteMenu::QuickPasteMenu(StorageManager *storage, int itemCount, QWidget *
     m_search->setClearButtonEnabled(true);
     m_search->setAccessibleName(tr("Filter quick paste entries"));
     UiHelpers::styleSearchField(m_search);
+    m_search->setMinimumHeight(DesignTokens::QuickPasteSearchHeight);
     layout->addWidget(m_search);
 
     m_list = new QListWidget(card);
@@ -182,11 +209,19 @@ QuickPasteMenu::QuickPasteMenu(StorageManager *storage, int itemCount, QWidget *
                                       /*richText=*/false);
     m_emptyHint->setAlignment(Qt::AlignCenter);
     m_emptyHint->setAccessibleName(tr("No matching entries"));
+    m_emptyHint->setFont(DesignTokens::bodyFont(m_emptyHint->font()));
     m_emptyHint->hide();
     layout->addWidget(m_emptyHint);
 
-    layout->addWidget(UiHelpers::makeHint(
-        tr("Click to paste · type to filter · 1–9 paste · ↑↓ move · Esc close"), card));
+    // The footer is a rule plus one quiet line, not a second toolbar: it
+    // marks the edge of the popup without adding chrome.
+    m_footerHint = UiHelpers::makeHint(
+        tr("Click to paste · type to filter · 1–9 paste · ↑↓ move · Esc close"), card,
+        /*richText=*/false);
+    m_footerHint->setStyleSheet(QStringLiteral("QLabel { border-top: 1px solid palette(mid); "
+                                               "padding-top: %1px; }")
+                                    .arg(DesignTokens::SpaceXs));
+    layout->addWidget(m_footerHint);
 
     m_autoHide = new QTimer(this);
     m_autoHide->setSingleShot(true);
@@ -201,6 +236,7 @@ QuickPasteMenu::QuickPasteMenu(StorageManager *storage, int itemCount, QWidget *
     // ↑↓ in the search field move the selection; Enter pastes it.
     m_search->installEventFilter(this);
 
+    applyPanelFonts();
     refresh();
 }
 
@@ -347,6 +383,7 @@ void QuickPasteMenu::refreshList()
 
 void QuickPasteMenu::popupAtCursor()
 {
+    applyPanelFonts();
     refresh();
     // Size drives LayerShellQt's desiredSize — compute before attaching.
     adjustSize();
@@ -422,6 +459,8 @@ void QuickPasteMenu::popupAtCursor()
 void QuickPasteMenu::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
+    applyPanelFonts();
+    adjustSize();
     m_activated = false;
     // R3: focus starts in the search field so typing filters immediately.
     if (m_search) {
@@ -438,6 +477,23 @@ void QuickPasteMenu::hideEvent(QHideEvent *event)
     // Keep flag for diagnostics; LayerShellQt cleans its layer surface on hide.
     // Don't reset m_layerShellConfigured here — it reflects last popup mode.
     Q_UNUSED(event)
+}
+
+void QuickPasteMenu::applyPanelFonts()
+{
+    const QFont applicationFont = QApplication::font();
+    if (m_search)
+        m_search->setFont(DesignTokens::fontWithOffset(
+            applicationFont, DesignTokens::QuickPasteTitleFontOffset));
+    if (m_list)
+        m_list->setFont(DesignTokens::fontWithOffset(
+            applicationFont, DesignTokens::QuickPasteBodyFontOffset));
+    if (m_emptyHint)
+        m_emptyHint->setFont(DesignTokens::fontWithOffset(
+            applicationFont, DesignTokens::QuickPasteBodyFontOffset));
+    if (m_footerHint)
+        m_footerHint->setFont(DesignTokens::fontWithOffset(
+            applicationFont, DesignTokens::QuickPasteBodyFontOffset));
 }
 
 bool QuickPasteMenu::eventFilter(QObject *watched, QEvent *event)

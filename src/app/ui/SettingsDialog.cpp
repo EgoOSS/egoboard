@@ -46,6 +46,7 @@
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
+#include <QFrame>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -94,12 +95,10 @@ using UiHelpers::makeStatusPanel;
 // stack), so no page needs a horizontal scrollbar at any supported width.
 QWidget *makeScrollable(QWidget *page)
 {
-    // Same shell spacing as the main window: one outer margin and one gap
-    // between the page sections, so every page starts at the same inset.
-    if (auto *pageLayout = qobject_cast<QVBoxLayout *>(page->layout())) {
-        pageLayout->setContentsMargins(DesignTokens::WindowMargin, DesignTokens::WindowMargin,
-                                       DesignTokens::WindowMargin, DesignTokens::WindowMargin);
-        pageLayout->setSpacing(DesignTokens::SectionSpacing);
+    // Shared page chrome: the same margin and section rhythm on every page.
+    if (auto *pageLayout = page->layout()) {
+        UiHelpers::applyPageMargins(pageLayout);
+        UiHelpers::setPageSpacing(pageLayout);
     }
     // One tappable height for the controls in the rows (combos, spins, edits,
     // buttons), including the per-page reset buttons. Checkboxes and radios
@@ -214,7 +213,27 @@ SettingsDialog::SettingsDialog(ApplicationContext &context, QWidget *parent)
     setMinimumSize(560, 420); // narrow windows compress instead of clipping (R1)
 
     auto *layout = new QVBoxLayout(this);
-    UiHelpers::styleDialog(this);
+    UiHelpers::applyPageMargins(layout);
+    UiHelpers::setPageSpacing(layout);
+
+    // A quiet heading gives the modal a place to start; the search stays
+    // immediately below it so a long settings page is never more than one
+    // glance away.
+    auto *header = new QWidget(this);
+    auto *headerLayout = new QVBoxLayout(header);
+    headerLayout->setContentsMargins(0, 0, 0, 0);
+    headerLayout->setSpacing(DesignTokens::SpaceXs);
+    auto *title = UiHelpers::makeTitleLabel(tr("Settings"), header);
+    title->setFont(DesignTokens::displayFont(title->font()));
+    headerLayout->addWidget(title);
+    headerLayout->addWidget(UiHelpers::makeHint(
+        tr("Changes are saved when you click Apply or OK. Appearance previews update live."),
+        header, /*richText=*/false));
+    layout->addWidget(header);
+    auto *rule = new QFrame(this);
+    rule->setFrameShape(QFrame::HLine);
+    rule->setFrameShadow(QFrame::Plain);
+    layout->addWidget(rule);
 
     // U14 search box: filters the sidebar pages below; matching knobs on the
     // visible page are bolded. Same search-field look as the main window.
@@ -287,6 +306,17 @@ SettingsDialog::SettingsDialog(ApplicationContext &context, QWidget *parent)
     content->addWidget(sidebar);
     content->addWidget(stack, 1);
     layout->addLayout(content, 1);
+
+    // Section headings sit on the dialog background with one clear title
+    // level: no group frames, no filled cards, so a page reads as prose.
+    setStyleSheet(QStringLiteral(
+        "QGroupBox { border: none; margin: 0; padding: %1px 0 0 0; }"
+        "QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left;"
+        " left: 0; padding: 0 0 %2px 0; font-weight: 600;"
+        " color: palette(window-text); }")
+        .arg(DesignTokens::SpaceL)
+        .arg(DesignTokens::SpaceS));
+
     applyResponsiveLayout(); // honor the current width on first show (U14 narrow)
 
     auto *buttons = new QDialogButtonBox(
@@ -1138,9 +1168,10 @@ QWidget *SettingsDialog::buildSearchPreviewPage()
         m_previewSample->setText(
             tr("Sample: <code>{\"a\": 1}</code> → highlighted keys, "
                "<a href=\"https://example.com\">https://example.com</a> → 🔗, "
-               "<span style=\"background:%1; color:%2; padding:0 6px; border-radius:3px;\">%1</span> "
+               "<span style=\"background:%1; color:%2; padding:0 6px; border-radius:%3px;\">%1</span> "
                "→ 🎨. Toggle above to disable.")
-                .arg(accent.name(), onAccent.name()));
+                .arg(accent.name(), onAccent.name())
+                .arg(DesignTokens::RadiusM));
     }
     previewLayout->addWidget(m_previewSample);
     previewLayout->addWidget(makeHint(tr("All detectors are local regex. Disabling restores raw text preview and speeds up rendering for huge entries."), previewBox));
@@ -2186,7 +2217,7 @@ QWidget *SettingsDialog::buildHotkeysPage()
     paletteKey->setStyleSheet(QStringLiteral("font-family: monospace; background: palette(midlight); padding: %1px %2px; border-radius: %3px;")
                                    .arg(DesignTokens::SpaceXs)
                                    .arg(DesignTokens::SpaceS)
-                                   .arg(DesignTokens::RadiusM));
+                                   .arg(DesignTokens::RadiusS));
     hotkeyForm->addRow(tr("Command palette (in-app):"), paletteKey);
 
     auto *resetKeys = new QPushButton(tr("Reset to defaults (Meta+V quick paste / Meta+Shift+V window / Meta+Shift+D / Meta+Shift+P pause)"), hotkeyBox);

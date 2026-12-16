@@ -50,6 +50,7 @@ protected:
 private:
     void refresh();
     void refreshList(); // re-filter without touching the search text
+    void applyPanelFonts();
     void activateRow(int row);
     void moveSelection(int delta);
     static QString metaLine(const ClipboardRecord &record);
@@ -60,6 +61,7 @@ private:
     QLineEdit *m_search = nullptr;
     QListWidget *m_list = nullptr;
     QLabel *m_emptyHint = nullptr; // shown when the filter matches nothing
+    QLabel *m_footerHint = nullptr;
     QTimer *m_autoHide = nullptr;
     int m_itemCount;
     bool m_layerShellConfigured = false;

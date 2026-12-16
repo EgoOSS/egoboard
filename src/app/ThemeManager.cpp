@@ -11,6 +11,7 @@
 #include <QFont>
 #include <QPalette>
 #include <QStyle>
+#include <QWidget>
 
 namespace {
 // The platform's UI font, captured before any delta is applied, so repeated
@@ -52,7 +53,27 @@ void ThemeManager::apply(const QString &themeId, const TextAppearance::Overrides
 {
     // The scheme's palette is only a starting point: TextAppearance replaces the
     // text roles with readable ones (and the user's colors, when set).
-    QApplication::setPalette(TextAppearance::applyOverrides(schemePalette(themeId), overrides));
+    const QPalette palette = TextAppearance::applyOverrides(schemePalette(themeId), overrides);
+    QApplication::setPalette(palette);
+
+    // Existing children can retain a palette copied from the system before
+    // this theme was applied, even when their top-level parent is updated.
+    // Apply the active scheme to every live widget so embedded previews,
+    // Quick Paste controls and popup menus all repaint from the same palette.
+    const QWidgetList widgets = QApplication::allWidgets();
+    for (QWidget *widget : widgets)
+        widget->setPalette(palette);
+
+    // Qt stylesheets can resolve `palette(role)` colors when they are first
+    // polished and retain those values after a widget palette change. Reapply
+    // existing sheets after the new palette reaches every widget so custom
+    // surfaces (including popups created before the theme switch) repaint in
+    // the active scheme.
+    for (QWidget *widget : widgets) {
+        const QString styleSheet = widget->styleSheet();
+        if (!styleSheet.isEmpty())
+            widget->setStyleSheet(styleSheet);
+    }
 
     const QFont font =
         TextAppearance::withFontPointDelta(baseApplicationFont(), overrides.fontPointDelta);
