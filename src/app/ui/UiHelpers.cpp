@@ -391,6 +391,23 @@ void UiHelpers::styleItemList(QListView *list)
         list->setStyleSheet(itemListStyle());
 }
 
+void UiHelpers::styleSidebar(QListWidget *sidebar)
+{
+    if (!sidebar)
+        return;
+    // Same quiet list as the shared item style, with a roomier row and a wider
+    // gutter: the sidebar is navigation, so it should breathe more than a
+    // transient row list.
+    sidebar->setStyleSheet(QStringLiteral(
+        "QListWidget { border: none; background: transparent; }"
+        "QListWidget::item { padding: 6px 12px; border-radius: %1px; "
+        "min-height: %2px; }"
+        "QListWidget::item:selected { background: palette(highlight); "
+        "color: palette(highlighted-text); }")
+        .arg(DesignTokens::RadiusM)
+        .arg(DesignTokens::SidebarRowHeight));
+}
+
 void UiHelpers::applySidebarMode(QListWidget *sidebar, QBoxLayout *content, bool narrow,
                                  int sidebarWideWidth)
 {
@@ -491,13 +508,8 @@ QWidget *UiHelpers::makeEmptyState(const QString &iconName, const QString &title
         icon->setAccessibleName(title);
         layout->addWidget(icon);
     }
-    auto *titleLabel = new QLabel(title, box);
-    QFont titleFont = titleLabel->font();
-    titleFont.setWeight(QFont::DemiBold);
-    titleFont.setPointSizeF(titleFont.pointSizeF() + 2.0);
-    titleLabel->setFont(titleFont);
+    auto *titleLabel = makeTitleLabel(title, box);
     titleLabel->setAlignment(Qt::AlignCenter);
-    titleLabel->setTextFormat(Qt::PlainText);
     layout->addWidget(titleLabel);
 
     if (!subtitle.isEmpty()) {

@@ -88,6 +88,10 @@ void setPageSpacing(::QLayout *layout);
 void styleItemList(QListWidget *list);
 void styleItemList(QListView *list);
 
+// Settings navigation: the same quiet list, with a roomier row height and a
+// wider gutter so the icon and label read as one unit.
+void styleSidebar(QListWidget *sidebar);
+
 // U14 responsive sidebar (Settings dialog): Wide keeps the vertical icon
 // sidebar of sidebarWideWidth px; Narrow turns it into a horizontal top strip
 // (single row, scrolls when the pages overflow) above the page stack.

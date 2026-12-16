@@ -19,7 +19,7 @@ namespace SettingsStructure {
 // Wide-mode sidebar column width, shared by the factory clamp and the
 // dialog's responsive restore path. Fits the longest page label
 // ("Search & Preview") next to its icon on one line at the default font.
-inline constexpr int kSidebarWideWidth = 200;
+inline constexpr int kSidebarWideWidth = 224;
 
 // Page-row icon size (list rows, icon on the left).
 inline constexpr int kSidebarIconSize = 22;

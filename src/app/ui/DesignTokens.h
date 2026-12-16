@@ -33,6 +33,10 @@ inline constexpr int CommandBarHeight = 36;
 inline constexpr int SearchFieldHeight = 40;
 inline constexpr int HeaderPaddingH = 18;
 
+// Settings sidebar rows: a roomier hit area than the 24 px list default, so
+// the navigation stays comfortable without a second styling language.
+inline constexpr int SidebarRowHeight = 36;
+
 // Type scale as point offsets from the application font, so the "Text size"
 // accessibility setting moves every level with the UI instead of pinning px.
 inline constexpr int TypeDisplayOffset = 4;

@@ -326,7 +326,7 @@ QListWidget *createSidebar(QWidget *parent)
     sidebar->setFixedWidth(kSidebarWideWidth);
     sidebar->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     sidebar->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-    UiHelpers::styleItemList(sidebar);
+    UiHelpers::styleSidebar(sidebar);
     return sidebar;
 }
 
