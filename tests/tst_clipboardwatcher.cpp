@@ -30,6 +30,7 @@ private slots:
     void marksSensitiveHtmlWithoutPlainFlavor();
     void redactsSensitiveHtmlWithoutPlainFlavor();
     void redactsEntityEncodedHtmlSecretWithoutPlainFlavor();
+    void usesRenderedTextWhenHtmlMarkupLeaksIntoPlainFlavor();
     void truncatesOversizedText();
     void truncatesOversizedTextQuickly();
     void truncatesOnUtf8Boundary();
@@ -246,6 +247,42 @@ void TestClipboardWatcher::redactsSensitiveHtmlWithoutPlainFlavor()
     QVERIFY(record.sensitive);
     QVERIFY(!record.textData.contains(QStringLiteral("hunter-html")));
     QVERIFY(redactedSpy.count() >= 1);
+}
+
+void TestClipboardWatcher::usesRenderedTextWhenHtmlMarkupLeaksIntoPlainFlavor()
+{
+    SettingsManager settings;
+    settings.setSensitiveMode(SettingsManager::SensitiveMode::Off);
+    settings.setIgnoredSourceApps({});
+    settings.setDebounceMs(50);
+    Tracker tracker;
+    ClipboardWatcher watcher(QGuiApplication::clipboard(), &settings, &tracker);
+    QSignalSpy capturedSpy(&watcher, &ClipboardWatcher::captured);
+
+    const QString html = QStringLiteral(
+        "<h1 class=\"style-scope ytd-watch-metadata\"><span dir=\"auto\" "
+        "class=\"style-scope yt-formatted-string\">Astra çıktı</span></h1>");
+    auto *mime = new QMimeData;
+    mime->setHtml(html);
+    mime->setText(html);
+    setClipboardMime(watcher, mime);
+
+    QCOMPARE(capturedSpy.count(), 1);
+    const ClipboardRecord record = capturedSpy.last().at(0).value<ClipboardRecord>();
+    QCOMPARE(record.type, ContentType::RichText);
+    QCOMPARE(record.preview, QStringLiteral("Astra çıktı"));
+    QCOMPARE(record.textData, html); // preserve the formatted payload
+
+    // Genuine copied HTML source stays literal when its rich flavor renders
+    // different text (for example, escaped source in a code block).
+    auto *sourceMime = new QMimeData;
+    sourceMime->setHtml(QStringLiteral("<pre>&lt;h1&gt;Astra çıktı&lt;/h1&gt;</pre>"));
+    sourceMime->setText(QStringLiteral("<h1>Astra çıktı</h1>"));
+    setClipboardMime(watcher, sourceMime);
+
+    QCOMPARE(capturedSpy.count(), 2);
+    const ClipboardRecord sourceRecord = capturedSpy.last().at(0).value<ClipboardRecord>();
+    QCOMPARE(sourceRecord.preview, QStringLiteral("<h1>Astra çıktı</h1>"));
 }
 
 void TestClipboardWatcher::redactsEntityEncodedHtmlSecretWithoutPlainFlavor()

@@ -1,6 +1,7 @@
 #include "WlrDataControlHelper.h"
 #include "ActiveWindowTracker.h"
 #include "CaptureGate.h"
+#include "ClipboardText.h"
 #include "SettingsManager.h"
 #include "SensitiveDataDetector.h"
 
@@ -667,7 +668,7 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
 {
     // Privacy check + record build; the capture-type filter runs at the end.
     if (!mimeData) return;
-    const QString plainText = mimeData->text();
+    const QString plainText = ClipboardText::plainText(mimeData);
     ClipboardRecord record;
     const qint64 maxStore = m_settings ? m_settings->maxItemBytes() : kMaxOfferBytes;
 
@@ -720,7 +721,7 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
         record.textData = htmlStr;
         const QByteArray htmlUtf8 = htmlStr.toUtf8();
         record.sizeBytes = htmlUtf8.size();
-        QString plainForPreview = mimeData->text();
+        QString plainForPreview = plainText;
         if (plainForPreview.isEmpty()) {
             // Plain flavor missing (disabled or unreadable): derive the
             // preview from the HTML so the entry never shows up blank.

@@ -2,6 +2,7 @@
 
 #include "ActiveWindowTracker.h"
 #include "CaptureGate.h"
+#include "ClipboardText.h"
 #include "SettingsManager.h"
 #include "SensitiveDataDetector.h"
 
@@ -362,7 +363,7 @@ void ClipboardWatcher::processPending()
     // HTML-only copy has no text/plain flavor; derive its visible text from
     // the (already size-capped) stored HTML so omitting the plain flavor
     // cannot bypass Exclude/Mark/Redact.
-    QString text = mimeData->text();
+    QString text = ClipboardText::plainText(mimeData);
     if (text.isEmpty() && record.type == ContentType::RichText && !record.textData.isEmpty()) {
         QTextDocument document;
         document.setHtml(record.textData);
@@ -497,7 +498,7 @@ ClipboardRecord ClipboardWatcher::buildRecord(const QMimeData *mimeData) const
         record.textData = html.text;
         // One UTF-8 payload: size and hash come from the same bytes.
         record.sizeBytes = html.sizeBytes;
-        const QString plain = mimeData->text();
+        const QString plain = ClipboardText::plainText(mimeData);
         record.preview = singleLine(plain);
         if (html.truncated)
             record.preview += QStringLiteral(" …");
