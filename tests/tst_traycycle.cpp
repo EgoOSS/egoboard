@@ -18,6 +18,7 @@ private slots:
     void shorterHistoryClampsIntoRange();
     void resetStartsOverAtTheTop();
     void modeTransitionsFollowTheVisibilityPolicy();
+    void waylandContextMenusUseTheStatusNotifierHost();
     void headerNamesPauseStateAndCount();
     void tooltipUpdatesForPauseAndCapture();
     void emptyMenuOffersAClearDisabledState();
@@ -125,6 +126,15 @@ void TestTrayCycle::modeTransitionsFollowTheVisibilityPolicy()
     QVERIFY(TrayMenuModel::isVisible(Mode::Always, 7));
     QVERIFY(!TrayMenuModel::isVisible(Mode::Hidden, 0));
     QVERIFY(!TrayMenuModel::isVisible(Mode::Hidden, 50000));
+}
+
+void TestTrayCycle::waylandContextMenusUseTheStatusNotifierHost()
+{
+    // A local QMenu opened by the SNI D-Bus callback cannot be anchored on
+    // Wayland; Plasma must render the exported menu instead.
+    QVERIFY(TrayMenuModel::shouldUseDbusMenu(QStringLiteral("wayland")));
+    QVERIFY(!TrayMenuModel::shouldUseDbusMenu(QStringLiteral("xcb")));
+    QVERIFY(!TrayMenuModel::shouldUseDbusMenu(QStringLiteral("offscreen")));
 }
 
 void TestTrayCycle::headerNamesPauseStateAndCount()
