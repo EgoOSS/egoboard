@@ -14,6 +14,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QSet>
@@ -88,19 +89,27 @@ QString singleLinePreview(const QString &text, int maxLength = 180)
 
 bool writeTextFile(const QString &path, const QString &content, QString *error)
 {
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    // Write to a temporary file and rename only after a full write: a
+    // disk-full or interrupted export must not leave a truncated file that
+    // looks valid (and could later wipe history on an Overwrite import).
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
         if (error)
             *error = QObject::tr("Cannot write %1: %2").arg(path, file.errorString());
         return false;
     }
     const QByteArray payload = content.toUtf8();
     if (file.write(payload) != payload.size()) {
+        file.cancelWriting();
         if (error)
             *error = QObject::tr("Write to %1 failed: %2").arg(path, file.errorString());
         return false;
     }
-    file.close();
+    if (!file.commit()) {
+        if (error)
+            *error = QObject::tr("Cannot write %1: %2").arg(path, file.errorString());
+        return false;
+    }
     // Exports can hold passwords: never leave them world-readable.
     QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
     return true;
@@ -1248,8 +1257,10 @@ bool ExportImportManager::exportToFile(const ExportRequest &request, QString *er
     root.insert(QStringLiteral("snippets"), snippetArray);
     root.insert(QStringLiteral("savedSearches"), searchArray);
 
-    QFile file(request.path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    // Atomic replace: a failed/interrupted export must not truncate the
+    // previous good export (it could be imported later as Overwrite).
+    QSaveFile file(request.path);
+    if (!file.open(QIODevice::WriteOnly)) {
         if (error)
             *error = QObject::tr("Cannot write %1: %2")
                          .arg(request.path, file.errorString());
@@ -1257,11 +1268,17 @@ bool ExportImportManager::exportToFile(const ExportRequest &request, QString *er
     }
     const QByteArray payload = QJsonDocument(root).toJson(QJsonDocument::Indented);
     if (file.write(payload) != payload.size()) {
+        file.cancelWriting();
         if (error)
             *error = QObject::tr("Write to %1 failed: %2").arg(request.path, file.errorString());
         return false;
     }
-    file.close();
+    if (!file.commit()) {
+        if (error)
+            *error = QObject::tr("Cannot write %1: %2")
+                         .arg(request.path, file.errorString());
+        return false;
+    }
     // Full history (incl. secrets) as plaintext: owner-only.
     QFile::setPermissions(request.path, QFile::ReadOwner | QFile::WriteOwner);
     return true;
@@ -1747,6 +1764,12 @@ ExportImportManager::importFromFile(const QString &path, ImportMode mode,
         wipe.exec(QStringLiteral("DELETE FROM tags")); // entry links already cascaded
         wipe.exec(QStringLiteral("DELETE FROM snippets"));
         wipe.exec(QStringLiteral("DELETE FROM saved_searches"));
+        // Replace-everything must not leave the previous trash behind: a
+        // restored entry id must not come back from the old trash, and secrets
+        // deleted before the restore must not stay recoverable in it.
+        // purgeTrash joins the import transaction (SQLite does not nest), so a
+        // failure or cancel rolls the trash purge back with the rest.
+        m_storage->purgeTrash(QDateTime::currentMSecsSinceEpoch());
     }
 
     // --- groups: map imported ids to local ids by matching full path --------
@@ -1913,9 +1936,17 @@ ExportImportManager::importFromFile(const QString &path, ImportMode mode,
         record.hash = object.value(QStringLiteral("hash")).toString().toLatin1();
         // Hash is the dedup key (bound, never interpolated): accept the
         // historical non-hex test vectors too, but bound length so a crafted
-        // file cannot bloat memory. Empty still skips.
-        if (record.hash.isEmpty() || record.hash.size() > 256)
+        // file cannot bloat memory. An Overwrite replaces the whole history, so
+        // an entry without a usable hash must abort the import instead of
+        // being skipped after the wipe: that would report success with a
+        // damaged or empty restore.
+        if (record.hash.isEmpty() || record.hash.size() > 256) {
+            if (mode == ImportMode::Overwrite)
+                return abortImport(tr("Import aborted: entry %1 has a missing or invalid "
+                                     "content hash — nothing was imported.")
+                                       .arg(entryDone));
             continue;
+        }
         const double timestampValue =
             object.value(QStringLiteral("timestamp")).toDouble();
         record.timestamp = timestampValue > 0.0
@@ -1935,6 +1966,12 @@ ExportImportManager::importFromFile(const QString &path, ImportMode mode,
         record.sizeBytes = sizeValue > 0.0
             ? qint64(qMin(sizeValue, kMaxImportSizeBytes))
             : 0;
+        // Charge the payload that is actually stored, not the exporter's
+        // declaration (it can be stale or hand-edited): stats and the disk
+        // cap must see the real row cost.
+        record.sizeBytes = record.hasBlob && !record.blobData.isEmpty()
+            ? qint64(record.blobData.size())
+            : record.textData.toUtf8().size();
         record.pinned = object.value(QStringLiteral("pinned")).toBool(false);
         record.sensitive = object.value(QStringLiteral("sensitive")).toBool(false);
         record.useCount = qBound(0, object.value(QStringLiteral("useCount")).toInt(), 1000000000);
@@ -2097,6 +2134,9 @@ ExportImportManager::importFromFile(const QString &path, ImportMode mode,
         if (m_storage->addSavedSearch(name, filter) != 0)
             ++result.savedSearchesImported;
     }
+
+    if (isCanceled())
+        return abortImport(tr("Import canceled before it finished — nothing was imported."));
 
     if (bulk)
         m_storage->endBulk(true);

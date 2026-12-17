@@ -217,6 +217,11 @@ void BackupWorker::restore(const QString &path, ExportImportManager::ImportMode 
                     emit restoreFinished(false, path, error, 0, 0, 0, {});
                     return;
                 }
+                // The payload connection was schema-validated/migrated before
+                // the copy, but this connection prepared its statements
+                // against the previous schema: drop the cache so every
+                // statement is recompiled against the restored schema.
+                m_storage->resetPreparedStatements();
                 emit restoreFinished(true, path, {}, entryCount, 0, 0, settingsJson);
                 return;
             }

@@ -76,6 +76,9 @@ private slots:
     void unknownTypeTagFallsBackToText();
     void corruptBlobAndNonNumericFields();
     void clampsOutOfRangeNumbers();
+    void importChargesStoredPayloadNotDeclaredSize();
+    void overwriteRejectsEntryWithoutHashAndKeepsData();
+    void overwritePurgesPreviousTrash();
     void v1RichExportStillImports();
     void mergeTakesMaxOfFlagsAndCounts();
     void duplicateSnippetNameLeftUntouched();
@@ -1751,6 +1754,126 @@ void TestExportImport::clampsOutOfRangeNumbers()
         QVERIFY(full.timestamp > 0);
         QVERIFY(full.sizeBytes >= 0);
     }
+}
+
+void TestExportImport::importChargesStoredPayloadNotDeclaredSize()
+{
+    seed(m_storage, m_bookmarks);
+    const QByteArray blob(256 * 1024, 'x');
+    QVERIFY(seedImage(m_storage, QByteArrayLiteral("img-size"), blob, 2000,
+                      QStringLiteral("camera")) > 0);
+
+    const QString path = m_dir.filePath(QStringLiteral("sizes.json"));
+    ExportImportManager::ExportRequest request;
+    request.path = path;
+    request.scope = ExportImportManager::Scope::Everything;
+    QString error;
+    QVERIFY(m_io->exportToFile(request, &error));
+
+    // An older or hand-edited export may declare a stale size (or zero). The
+    // stored payload is the only value stats and the disk cap can trust.
+    QJsonDocument document;
+    {
+        QFile exported(path);
+        QVERIFY(exported.open(QIODevice::ReadOnly));
+        document = QJsonDocument::fromJson(exported.readAll());
+    }
+    QJsonObject root = document.object();
+    QJsonArray entries = root.value(QStringLiteral("entries")).toArray();
+    for (int i = 0; i < entries.size(); ++i) {
+        QJsonObject object = entries.at(i).toObject();
+        object.insert(QStringLiteral("sizeBytes"), 0.0);
+        entries[i] = object;
+    }
+    root.insert(QStringLiteral("entries"), entries);
+    document = QJsonDocument(root);
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(file.write(document.toJson(QJsonDocument::Indented)) > 0);
+    }
+
+    init(); // fresh destination: every entry must be imported
+    const auto result = m_io->importFromFile(path, ExportImportManager::ImportMode::Overwrite);
+    QVERIFY2(result.ok, qPrintable(result.error));
+    QCOMPARE(result.entriesImported, 4);
+    QCOMPARE(m_storage->stats().entryCount, qint64(4));
+
+    qint64 expectedTotal = 0;
+    for (const ClipboardRecord &row : m_storage->fetchAll(FilterSpec{})) {
+        ClipboardRecord full;
+        QVERIFY(m_storage->fetchFull(row.id, &full));
+        const qint64 actual = full.blobData.isEmpty()
+            ? full.textData.toUtf8().size()
+            : qint64(full.blobData.size());
+        QCOMPARE(full.sizeBytes, actual);
+        expectedTotal += actual;
+    }
+    QCOMPARE(m_storage->stats().totalBytes, expectedTotal);
+
+    // With honest sizes the configured cap actually prunes the oldest rows.
+    QVERIFY(m_storage->enforceDiskCap(expectedTotal / 2) > 0);
+    QVERIFY(m_storage->stats().totalBytes <= expectedTotal / 2);
+}
+
+void TestExportImport::overwriteRejectsEntryWithoutHashAndKeepsData()
+{
+    seed(m_storage, m_bookmarks);
+
+    const QString path = m_dir.filePath(QStringLiteral("overwrite-bad-hash.json"));
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        const QString json = QStringLiteral(
+            "{\"format\":\"egoboard-export\",\"version\":2,"
+            "\"entries\":[{\"hash\":\"hash-0\",\"pinned\":true},"
+            "{\"text\":\"this entry has no content hash\"}]}");
+        QVERIFY(file.write(json.toUtf8()) > 0);
+    }
+
+    const auto result = m_io->importFromFile(path, ExportImportManager::ImportMode::Overwrite);
+    QVERIFY2(!result.ok, qPrintable(result.error));
+    QVERIFY(result.error.contains(QStringLiteral("hash"), Qt::CaseInsensitive));
+
+    // The wipe must roll back with the abort: the original three rows and
+    // hash-0's original flags are intact, not a one-entry restore.
+    QCOMPARE(m_storage->stats().entryCount, qint64(3));
+    ClipboardRecord full;
+    for (const ClipboardRecord &row : m_storage->fetchAll(FilterSpec{})) {
+        if (row.hash == QByteArrayLiteral("hash-0")) {
+            QVERIFY(m_storage->fetchFull(row.id, &full));
+            QVERIFY(!full.pinned);
+            QCOMPARE(full.useCount, qint64(0));
+        }
+    }
+}
+
+void TestExportImport::overwritePurgesPreviousTrash()
+{
+    seed(m_storage, m_bookmarks);
+    const auto rows = m_storage->fetchAll(FilterSpec{});
+    QCOMPARE(rows.size(), qint64(3));
+    const qint64 trashedId = rows.first().id;
+    QCOMPARE(m_storage->softDeleteEntries({trashedId}).size(), 1);
+    QCOMPARE(m_storage->trashCount(), 1);
+
+    // The export carries live entries only, so this Overwrite must not leave
+    // the pre-restore deletion recoverable in the trash.
+    const QString path = m_dir.filePath(QStringLiteral("overwrite-without-trash.json"));
+    ExportImportManager::ExportRequest request;
+    request.path = path;
+    request.scope = ExportImportManager::Scope::Everything;
+    QString error;
+    QVERIFY(m_io->exportToFile(request, &error));
+
+    const auto result = m_io->importFromFile(path, ExportImportManager::ImportMode::Overwrite);
+    QVERIFY2(result.ok, qPrintable(result.error));
+    QCOMPARE(m_storage->stats().entryCount, qint64(2)); // the two live entries
+    QCOMPARE(m_storage->trashCount(), 0);
+
+    // The old trashed id is gone, not restorable.
+    QCOMPARE(m_storage->restoreTrashEntries({trashedId}), 0);
+    QCOMPARE(m_storage->stats().entryCount, qint64(2));
 }
 
 void TestExportImport::v1RichExportStillImports()
