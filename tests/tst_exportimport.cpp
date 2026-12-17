@@ -84,11 +84,14 @@ private slots:
     void backupListingIncludesZipAndBundleDirectories();
     void exportPathEdgeCases();
     void klipperTimestampFallbackAndBlankSkip();
+    void klipperClampsOutOfRangeTimestamps();
+    void imageExportSanitizesImportedHash();
     void importsCopyQUnencryptedTabs();
     void copyQMergeDedupsByContentHash();
     void copyQCancelRollsBack();
     void copyQRefusesEncryptedAndCorrupt();
     void copyQRefusesDecompressionBomb();
+    void copyQRejectsOversizedDeclaredLengths();
     void copyQTenThousandEntriesWithinBudget();
     void cleanupTestCase();
 
@@ -2089,6 +2092,64 @@ void TestExportImport::klipperTimestampFallbackAndBlankSkip()
     QCOMPARE(rows.first().preview, QStringLiteral("fallback time entry"));
 }
 
+void TestExportImport::klipperClampsOutOfRangeTimestamps()
+{
+    const QString klipperPath = m_dir.filePath(QStringLiteral("huge-history3.sqlite"));
+    const QString connectionName = QStringLiteral("klipper-huge-fixture");
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+        db.setDatabaseName(klipperPath);
+        QVERIFY(db.open());
+        QSqlQuery query(db);
+        QVERIFY(query.exec(QStringLiteral(
+            "CREATE TABLE main (uuid char(40) PRIMARY KEY, added_time REAL NOT NULL,"
+            " last_used_time REAL, mimetypes TEXT NOT NULL, text NTEXT, starred BOOLEAN)")));
+        QVERIFY(query.exec(QStringLiteral(
+            "INSERT INTO main (uuid, added_time, last_used_time, mimetypes, text, starred)"
+            " VALUES ('huge', 1e308, 1e308, 'text/plain', 'huge timestamp entry', 0)")));
+        QVERIFY(query.exec(QStringLiteral(
+            "INSERT INTO main (uuid, added_time, last_used_time, mimetypes, text, starred)"
+            " VALUES ('neg', -1e308, -1e308, 'text/plain', 'negative timestamp entry', 0)")));
+        db.close();
+        db = QSqlDatabase();
+        QSqlDatabase::removeDatabase(connectionName);
+    }
+    const auto result = m_io->importKlipperHistory(klipperPath);
+    QVERIFY2(result.ok, qPrintable(result.error));
+    QCOMPARE(result.entriesImported, 2);
+    const auto rows = m_storage->fetchAll(FilterSpec{});
+    QCOMPARE(rows.size(), 2);
+    for (const ClipboardRecord &row : rows) {
+        QVERIFY(row.timestamp > 0);
+        if (row.preview.contains(QStringLiteral("huge")))
+            QVERIFY(row.timestamp <= 9000000000000000LL);
+        else
+            QCOMPARE(row.timestamp, qint64(1));
+    }
+}
+
+void TestExportImport::imageExportSanitizesImportedHash()
+{
+    // Imported exports may carry a non-hex hash; it must not become a path
+    // component in image export file names.
+    const qint64 id = seedImage(m_storage,
+                                QByteArrayLiteral("/../../../../tmp/egoboard-evil"),
+                                QByteArrayLiteral("PNG-EVIL"), 1700000000000);
+    QVERIFY(id > 0);
+    ExportImportManager::ImageExportRequest request;
+    request.scope = ExportImportManager::ImageExportRequest::Scope::Selection;
+    request.entryIds = {id};
+    request.dir = m_dir.filePath(QStringLiteral("images-traversal"));
+    const auto result = m_io->exportImages(request);
+    QVERIFY2(result.ok, qPrintable(result.error));
+    QCOMPARE(result.exported, 1);
+    QCOMPARE(result.files.size(), 1);
+    const QFileInfo exported(result.files.first());
+    QCOMPARE(exported.absolutePath(), QFileInfo(request.dir).absoluteFilePath());
+    QVERIFY(!exported.fileName().contains(QLatin1Char('/')));
+    QVERIFY(exported.fileName().endsWith(QStringLiteral(".png")));
+}
+
 namespace {
 
 // Minimal CopyQ v4 writer mirroring upstream `exportDataV4` +
@@ -2365,6 +2426,56 @@ void TestExportImport::copyQRefusesDecompressionBomb()
     const auto result = m_io->importCopyQFile(path, ExportImportManager::ImportMode::Merge);
     QVERIFY(!result.ok);
     QVERIFY(result.error.contains(QStringLiteral("oversized"), Qt::CaseInsensitive));
+    QCOMPARE(m_storage->stats().entryCount, qint64(0));
+}
+
+void TestExportImport::copyQRejectsOversizedDeclaredLengths()
+{
+    const auto writeFixture = [this](const QString &name, bool badMimeLength) -> QString {
+        const QString path = m_dir.filePath(name);
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            return {};
+        QDataStream out(&file);
+        out.setVersion(QDataStream::Qt_4_7);
+        out << QByteArray("CopyQ v4");
+        QVariantMap settings;
+        settings.insert(QStringLiteral("tabs"), QStringList{QStringLiteral("Main")});
+        out << settings;
+        QVariantMap tabMap;
+        tabMap.insert(QStringLiteral("name"), QStringLiteral("Main"));
+        QByteArray tabBytes;
+        QDataStream tab(&tabBytes, QIODevice::WriteOnly);
+        tab.setVersion(QDataStream::Qt_4_7);
+        tab << qint32(1);  // one item
+        tab << qint32(-2); // v2 body
+        tab << qint32(1);  // one format
+        if (badMimeLength) {
+            tab << quint32(0x7FFFFFFFu); // bogus QString length prefix
+        } else {
+            tab << copyQCompressMime(QStringLiteral("text/plain"));
+            tab << false;
+            tab << quint32(0x7FFFFFFFu); // bogus QByteArray length prefix
+        }
+        tabMap.insert(QStringLiteral("data"), tabBytes);
+        out << tabMap;
+        file.close();
+        return out.status() == QDataStream::Ok ? path : QString();
+    };
+
+    const QString badMime = writeFixture(QStringLiteral("copyq-huge-mime.cpq"), true);
+    QVERIFY(!badMime.isEmpty());
+    const auto mimeResult = m_io->importCopyQFile(badMime, ExportImportManager::ImportMode::Merge);
+    QVERIFY(!mimeResult.ok);
+    QVERIFY(mimeResult.error.contains(QStringLiteral("invalid MIME"), Qt::CaseInsensitive));
+    QCOMPARE(m_storage->stats().entryCount, qint64(0));
+
+    const QString badPayload = writeFixture(QStringLiteral("copyq-huge-payload.cpq"), false);
+    QVERIFY(!badPayload.isEmpty());
+    const auto payloadResult =
+        m_io->importCopyQFile(badPayload, ExportImportManager::ImportMode::Merge);
+    QVERIFY(!payloadResult.ok);
+    QVERIFY(payloadResult.error.contains(QStringLiteral("size limit"), Qt::CaseInsensitive));
     QCOMPARE(m_storage->stats().entryCount, qint64(0));
 }
 

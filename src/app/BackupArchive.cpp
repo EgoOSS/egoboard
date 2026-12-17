@@ -567,10 +567,27 @@ bool readSmallFile(const QString &path, qint64 limit, QByteArray *bytes, QString
 bool verifyFile(const QString &path, const QJsonObject &manifestEntry, QString *error,
                 std::atomic<bool> *cancel, Progress progress)
 {
+    const double expectedSizeDouble =
+        manifestEntry.value(QStringLiteral("size")).toDouble(-1.0);
+    const qint64 expectedSize = expectedSizeDouble < 0.0
+        ? -1
+        : qint64(qMin(expectedSizeDouble, 9.0e15));
+    const QFileInfo info(path);
+    if (info.isSymLink()) {
+        if (error)
+            *error = QObject::tr("A backup cannot be restored through a symbolic link.");
+        return false;
+    }
+    if (!info.isFile() || expectedSize < 0 || info.size() != expectedSize) {
+        if (error)
+            *error = QObject::tr("The backup file %1 is not a regular file of the expected size.")
+                         .arg(info.fileName());
+        return false;
+    }
     ManifestEntry actual;
     if (!hashFile(path, &actual, error, cancel, std::move(progress)))
         return false;
-    if (actual.size != qint64(manifestEntry.value(QStringLiteral("size")).toDouble(-1.0))
+    if (actual.size != expectedSize
         || actual.sha256.compare(manifestEntry.value(QStringLiteral("sha256")).toString(),
                                  Qt::CaseInsensitive) != 0) {
         if (error)
@@ -832,7 +849,8 @@ bool extract(const QString &path, const QString &destinationFolder,
                                         QStringLiteral("manifest.json")};
         const QStringList actualFiles = QDir(path).entryList(QDir::Files | QDir::NoDotAndDotDot,
                                                              QDir::Name);
-        if (actualFiles.size() != expectedFiles.size()) {
+        const QStringList subdirs = QDir(path).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        if (!subdirs.isEmpty() || actualFiles.size() != expectedFiles.size()) {
             if (error)
                 *error = QObject::tr("The multi-file backup contains unexpected files.");
             return false;

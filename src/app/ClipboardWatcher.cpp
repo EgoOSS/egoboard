@@ -15,6 +15,7 @@
 #include <QJsonDocument>
 #include <QMimeData>
 #include <QRegularExpression>
+#include <QTextDocument>
 
 #include <climits>
 
@@ -203,8 +204,31 @@ QStringList applyRedaction(ClipboardRecord *record, const QString &plainSource,
     SensitiveDataDetector::RedactionResult html =
         SensitiveDataDetector::redact(record->textData, enabledKinds);
     const QStringList htmlCustom = redactCustomPatterns(&html.text, settings);
-    if (html.redactedCount == 0 && htmlCustom.isEmpty())
-        return {};
+    if (html.redactedCount == 0 && htmlCustom.isEmpty()) {
+        // The raw HTML did not match (for example an entity-encoded secret),
+        // but the visible text did. Never persist the unredacted payload in
+        // Redact mode: fall back to a redacted plain-text record.
+        SensitiveDataDetector::RedactionResult plain =
+            SensitiveDataDetector::redact(plainSource.left(1024 * 1024), enabledKinds);
+        const QStringList plainCustom = redactCustomPatterns(&plain.text, settings);
+        if (plain.redactedCount == 0 && plainCustom.isEmpty())
+            return {};
+        const bool truncated = record->preview.endsWith(QChar(0x2026));
+        record->type = ContentType::Text;
+        record->textData = plain.text;
+        const QByteArray plainUtf8 = plain.text.toUtf8();
+        record->sizeBytes = plainUtf8.size();
+        record->preview = singleLine(plain.text);
+        if (truncated)
+            record->preview += QStringLiteral(" …");
+        record->hash = hashPayload(ContentType::Text, plainUtf8);
+        record->sensitive = true;
+        redactedKinds = plain.redactedKinds;
+        for (const QString &kind : plainCustom)
+            if (!redactedKinds.contains(kind))
+                redactedKinds.append(kind);
+        return redactedKinds;
+    }
     // The plain text is used only for the preview (capped at 180 chars by
     // singleLine); redacting the whole source would repeat the HTML pass on
     // an unbounded string for a display label.
@@ -334,8 +358,16 @@ void ClipboardWatcher::processPending()
     if (m_settings && !record.sourceApp.isEmpty() && m_settings->isSourceIgnored(record.sourceApp))
         return; // per-app ignore rule (runs before any sensitive-data policy)
 
-    // Sensitive-data policy applies to anything that carries text.
-    const QString text = mimeData->text();
+    // Sensitive-data policy applies to anything that carries text. An
+    // HTML-only copy has no text/plain flavor; derive its visible text from
+    // the (already size-capped) stored HTML so omitting the plain flavor
+    // cannot bypass Exclude/Mark/Redact.
+    QString text = mimeData->text();
+    if (text.isEmpty() && record.type == ContentType::RichText && !record.textData.isEmpty()) {
+        QTextDocument document;
+        document.setHtml(record.textData);
+        text = document.toPlainText();
+    }
     if (!text.isEmpty()) {
         const auto mode = m_settings ? m_settings->sensitiveMode()
                                      : SettingsManager::SensitiveMode::Off;

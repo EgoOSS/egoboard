@@ -28,7 +28,7 @@ Type plain words (every word must match; prefix matching with diacritics folded)
 
 ## Privacy & encryption
 
-- **Sensitive data** (Settings ▸ Privacy): `Exclude` never stores matches (default on shared machines), `Mark` stores but flags, `Redact` stores with secrets replaced by `••••` (per-kind toggles + custom regex + live tester).
+- **Sensitive data** (Settings ▸ Privacy): scans text from both plain-text and HTML-only clipboard offers; `Exclude` never stores matches (default on shared machines), `Mark` stores but flags, `Redact` stores with secrets replaced by `••••` (per-kind toggles + custom regex + live tester).
 - **Per-app ignore** with `*`/`?` wildcards (password managers belong here) plus a live tester.
 - **Encryption at rest** (opt-in SQLCipher build, key in KWallet): tick the checkbox and Apply; the database is rekeyed in place.
 - **Previews**: sensitive entries blur until hovered/focused; everything blurs automatically while the screen is shared (status-bar indicator). **Plain-text-only previews** are on by default (`Settings ▸ Search and Preview`): text and HTML entries show as plain text (no syntax colours, links or swatches), images always show the image with recognized OCR text as secondary metadata when available, and files show a text list. “Show formatted” on an HTML entry reveals it; the setting never changes stored entries or paste output.

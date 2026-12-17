@@ -33,6 +33,7 @@ private slots:
     void cyclePreventionInDragAndDrop();
     void rebuildsOnGroupChanges();
     void rejectsInvalidDropPayloads();
+    void rejectsInflatedDragIdCount();
     void deduplicatesDraggedGroups();
     void dropEntryCountDecodesIds();
     void decorationRoleStaysHeadlessSafe();
@@ -405,6 +406,36 @@ void TestGroupTreeModel::rejectsInvalidDropPayloads()
     QMimeData validEntries;
     validEntries.setData(QStringLiteral("application/x-egoboard-entry-ids"), entryEncoded);
     QVERIFY(!model.dropMimeData(&validEntries, Qt::IgnoreAction, -1, -1, targetIndex));
+}
+
+void TestGroupTreeModel::rejectsInflatedDragIdCount()
+{
+    // A tiny payload can declare 2^32-1 list elements; decode must reject the
+    // count before QDataStream tries to reserve memory for it.
+    const qint64 target = m_bookmarks->createGroup(QStringLiteral("InflatedTarget"));
+    QVERIFY(target > 0);
+    GroupTreeModel model(m_bookmarks);
+    const QModelIndex targetIndex = model.indexForGroup(target);
+    QVERIFY(targetIndex.isValid());
+
+    QByteArray malicious;
+    {
+        QDataStream stream(&malicious, QIODevice::WriteOnly);
+        stream.setVersion(QDataStream::Qt_6_0);
+        stream << quint32(0xFFFFFFFFu);
+        stream << quint32(0xDEADBEEFu);
+    }
+    QMimeData entries;
+    entries.setData(QStringLiteral("application/x-egoboard-entry-ids"), malicious);
+    QCOMPARE(GroupTreeModel::entryCount(&entries), 0);
+    QVERIFY(!model.dropMimeData(&entries, Qt::CopyAction, -1, -1, targetIndex));
+
+    QMimeData groups;
+    groups.setData(QStringLiteral("application/x-egoboard-group-ids"), malicious);
+    QVERIFY(!model.dropMimeData(&groups, Qt::MoveAction, -1, -1, targetIndex));
+    const auto group = m_bookmarks->group(target);
+    QVERIFY(group.has_value());
+    QCOMPARE(group->parentId, qint64(0));
 }
 
 void TestGroupTreeModel::deduplicatesDraggedGroups()

@@ -26,6 +26,10 @@ private slots:
     void marksSensitiveText();
     void redactsSensitiveText();
     void appliesCustomSensitivePattern();
+    void excludesSensitiveHtmlWithoutPlainFlavor();
+    void marksSensitiveHtmlWithoutPlainFlavor();
+    void redactsSensitiveHtmlWithoutPlainFlavor();
+    void redactsEntityEncodedHtmlSecretWithoutPlainFlavor();
     void truncatesOversizedText();
     void truncatesOversizedTextQuickly();
     void truncatesOnUtf8Boundary();
@@ -183,6 +187,85 @@ void TestClipboardWatcher::appliesCustomSensitivePattern()
     QVERIFY(capturedWithText(capturedSpy, QStringLiteral("internal-SECRET")) < 0);
     QVERIFY(excludedSpy.count() >= 1);
     QVERIFY(excludedSpy.last().first().toString().contains(QStringLiteral("custom:")));
+}
+
+void TestClipboardWatcher::excludesSensitiveHtmlWithoutPlainFlavor()
+{
+    SettingsManager settings;
+    settings.setSensitiveMode(SettingsManager::SensitiveMode::Exclude);
+    settings.setIgnoredSourceApps({});
+    settings.setDebounceMs(50);
+    Tracker tracker;
+    ClipboardWatcher watcher(QGuiApplication::clipboard(), &settings, &tracker);
+    QSignalSpy capturedSpy(&watcher, &ClipboardWatcher::captured);
+    QSignalSpy excludedSpy(&watcher, &ClipboardWatcher::excludedSensitive);
+
+    auto *mime = new QMimeData;
+    mime->setHtml(QStringLiteral("<p>password=hunter-html</p>"));
+    setClipboardMime(watcher, mime);
+    QCOMPARE(capturedSpy.count(), 0);
+    QVERIFY(excludedSpy.count() >= 1);
+}
+
+void TestClipboardWatcher::marksSensitiveHtmlWithoutPlainFlavor()
+{
+    SettingsManager settings;
+    settings.setSensitiveMode(SettingsManager::SensitiveMode::Mark);
+    settings.setIgnoredSourceApps({});
+    settings.setDebounceMs(50);
+    Tracker tracker;
+    ClipboardWatcher watcher(QGuiApplication::clipboard(), &settings, &tracker);
+    QSignalSpy capturedSpy(&watcher, &ClipboardWatcher::captured);
+
+    auto *mime = new QMimeData;
+    mime->setHtml(QStringLiteral("<p>password=hunter-html</p>"));
+    setClipboardMime(watcher, mime);
+    QCOMPARE(capturedSpy.count(), 1);
+    const ClipboardRecord record = capturedSpy.last().at(0).value<ClipboardRecord>();
+    QCOMPARE(record.type, ContentType::RichText);
+    QVERIFY(record.sensitive);
+}
+
+void TestClipboardWatcher::redactsSensitiveHtmlWithoutPlainFlavor()
+{
+    SettingsManager settings;
+    settings.setSensitiveMode(SettingsManager::SensitiveMode::Redact);
+    settings.setRedactKinds({});
+    settings.setIgnoredSourceApps({});
+    settings.setDebounceMs(50);
+    Tracker tracker;
+    ClipboardWatcher watcher(QGuiApplication::clipboard(), &settings, &tracker);
+    QSignalSpy capturedSpy(&watcher, &ClipboardWatcher::captured);
+    QSignalSpy redactedSpy(&watcher, &ClipboardWatcher::redactedSensitive);
+
+    auto *mime = new QMimeData;
+    mime->setHtml(QStringLiteral("<p>password=hunter-html</p>"));
+    setClipboardMime(watcher, mime);
+    QCOMPARE(capturedSpy.count(), 1);
+    const ClipboardRecord record = capturedSpy.last().at(0).value<ClipboardRecord>();
+    QVERIFY(record.sensitive);
+    QVERIFY(!record.textData.contains(QStringLiteral("hunter-html")));
+    QVERIFY(redactedSpy.count() >= 1);
+}
+
+void TestClipboardWatcher::redactsEntityEncodedHtmlSecretWithoutPlainFlavor()
+{
+    SettingsManager settings;
+    settings.setSensitiveMode(SettingsManager::SensitiveMode::Redact);
+    settings.setRedactKinds({});
+    settings.setIgnoredSourceApps({});
+    settings.setDebounceMs(50);
+    Tracker tracker;
+    ClipboardWatcher watcher(QGuiApplication::clipboard(), &settings, &tracker);
+    QSignalSpy capturedSpy(&watcher, &ClipboardWatcher::captured);
+
+    auto *mime = new QMimeData;
+    mime->setHtml(QStringLiteral("<p>password&#61;hunter-entity</p>"));
+    setClipboardMime(watcher, mime);
+    QCOMPARE(capturedSpy.count(), 1);
+    const ClipboardRecord record = capturedSpy.last().at(0).value<ClipboardRecord>();
+    QVERIFY(record.sensitive);
+    QVERIFY(!record.textData.contains(QStringLiteral("hunter-entity")));
 }
 
 void TestClipboardWatcher::setClipboardMime(ClipboardWatcher &watcher, QMimeData *mime)

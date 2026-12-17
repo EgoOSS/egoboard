@@ -1275,8 +1275,11 @@ int ApplicationContext::benchmark(int entryCount, const QString &baselinePath, b
     }
 
     // --- export ---------------------------------------------------------------
+    // Keep scratch exports inside the owner-only database directory instead
+    // of fixed shared-/tmp names a local attacker could pre-symlink.
     const QString exportPath =
-        QDir(QDir::tempPath()).filePath(QStringLiteral("egoboard-bench-export.json"));
+        QDir(QFileInfo(m_storage->databasePath()).absolutePath())
+            .filePath(QStringLiteral("egoboard-bench-export.json"));
     ExportImportManager::ExportRequest request;
     request.path = exportPath;
     request.scope = ExportImportManager::Scope::Everything;
@@ -1442,7 +1445,8 @@ int ApplicationContext::benchmark(int entryCount, const QString &baselinePath, b
             && dragMime->hasFormat(QStringLiteral("application/x-egoboard-group-ids"));
     }
     const QString groupExportPath =
-        QDir(QDir::tempPath()).filePath(QStringLiteral("egoboard-bench-groups.json"));
+        QDir(QFileInfo(m_storage->databasePath()).absolutePath())
+            .filePath(QStringLiteral("egoboard-bench-groups.json"));
     ExportImportManager::ExportRequest groupExport;
     groupExport.scope = ExportImportManager::Scope::GroupSubtree;
     groupExport.groupId = rootGroupId;
@@ -1576,8 +1580,19 @@ int ApplicationContext::benchmark(int entryCount, const QString &baselinePath, b
             qCritical("benchmark: cannot read baseline %s", qPrintable(baselineFile));
             return 1;
         }
-        const QJsonDocument document = QJsonDocument::fromJson(file.readAll());
+        constexpr qint64 kMaxBaselineBytes = 16 * 1024 * 1024;
+        if (file.size() > kMaxBaselineBytes) {
+            file.close();
+            qCritical("benchmark: baseline %s is too large", qPrintable(baselineFile));
+            return 1;
+        }
+        const QByteArray baselineRaw = file.read(kMaxBaselineBytes + 1);
         file.close();
+        if (baselineRaw.size() > kMaxBaselineBytes) {
+            qCritical("benchmark: baseline %s is too large", qPrintable(baselineFile));
+            return 1;
+        }
+        const QJsonDocument document = QJsonDocument::fromJson(baselineRaw);
         const QJsonObject root = document.object();
         // A broken or foreign baseline must fail loudly, not silently disable
         // the regression gate.
@@ -1594,7 +1609,10 @@ int ApplicationContext::benchmark(int entryCount, const QString &baselinePath, b
             const QJsonObject entry = stageBaseline.value(stage.label).toObject();
             if (entry.isEmpty())
                 continue; // stage added after the baseline was recorded
-            const qint64 baselineP95 = qint64(entry.value(QStringLiteral("p95")).toDouble());
+            const double p95Raw = entry.value(QStringLiteral("p95")).toDouble(0.0);
+            const qint64 baselineP95 = std::isfinite(p95Raw)
+                ? qint64(qBound(0.0, p95Raw, 9.0e15))
+                : 0;
             const qint64 limit =
                 qMax(kBenchRegressionFloorMs,
                      qMax(qint64(std::ceil(double(baselineP95) * kBenchRegressionFactor)),
@@ -1667,7 +1685,9 @@ int ApplicationContext::smokeTest()
         return 1;
     }
 
-    const QString exportPath = QDir::temp().filePath(QStringLiteral("egoboard-smoke-export.json"));
+    const QString exportPath =
+        QDir(QFileInfo(m_storage->databasePath()).absolutePath())
+            .filePath(QStringLiteral("egoboard-smoke-export.json"));
     ExportImportManager::ExportRequest request;
     request.scope = ExportImportManager::Scope::Everything;
     request.path = exportPath;

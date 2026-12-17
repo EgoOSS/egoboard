@@ -622,31 +622,33 @@ bool fromJson(const QJsonObject &object, Data *data, QString *error)
         return false;
     *data = Data{};
     const QString tag = object.value(QStringLiteral("format")).toString();
-    if (!tag.isEmpty() && tag != data->formatTag) {
+    if (!tag.isEmpty() && tag.left(128) != data->formatTag) {
         if (error)
             *error = QStringLiteral("Not an Egoboard crash report (format=%1).").arg(tag);
         return false;
     }
-    const auto stringValue = [&](const char *key) {
-        return object.value(QLatin1String(key)).toString();
+    // Bound every field read from an untrusted report file so rendering and
+    // re-serialization cannot be amplified by a crafted bundle.
+    const auto stringValue = [&](const char *key, qsizetype maxChars) {
+        return object.value(QLatin1String(key)).toString().left(maxChars);
     };
-    data->formatTag = tag.isEmpty() ? data->formatTag : tag;
+    data->formatTag = tag.isEmpty() ? data->formatTag : tag.left(128);
     data->formatVersion = object.value(QStringLiteral("version")).toInt(1);
-    data->appVersion = stringValue("appVersion");
-    data->buildId = stringValue("buildId");
+    data->appVersion = stringValue("appVersion", 128);
+    data->buildId = stringValue("buildId", 128);
     data->hasDebugSymbols = object.value(QStringLiteral("hasDebugSymbols")).toBool(false);
-    data->symbolNote = stringValue("symbolNote");
-    data->qtVersion = stringValue("qtVersion");
-    data->kf6Version = stringValue("kf6Version");
-    data->qpa = stringValue("qpa");
-    data->sessionType = stringValue("sessionType");
-    data->sessionDesktop = stringValue("sessionDesktop");
-    data->kernel = stringValue("kernel");
-    data->architecture = stringValue("architecture");
-    data->executablePath = stringValue("executablePath");
+    data->symbolNote = stringValue("symbolNote", 1024);
+    data->qtVersion = stringValue("qtVersion", 128);
+    data->kf6Version = stringValue("kf6Version", 128);
+    data->qpa = stringValue("qpa", 64);
+    data->sessionType = stringValue("sessionType", 128);
+    data->sessionDesktop = stringValue("sessionDesktop", 128);
+    data->kernel = stringValue("kernel", 128);
+    data->architecture = stringValue("architecture", 64);
+    data->executablePath = stringValue("executablePath", 1024);
     data->signalNumber = object.value(QStringLiteral("signalNumber")).toInt(0);
-    data->signalName = stringValue("signalName");
-    data->crashingThread = stringValue("crashingThread");
+    data->signalName = stringValue("signalName", 64);
+    data->crashingThread = stringValue("crashingThread", 256);
     const QJsonArray frames = object.value(QStringLiteral("frames")).toArray();
     for (const auto &value : frames) {
         if (!value.isObject())
@@ -656,11 +658,11 @@ bool fromJson(const QJsonObject &object, Data *data, QString *error)
         const QJsonObject entry = value.toObject();
         Frame frame;
         frame.index = entry.value(QStringLiteral("index")).toInt(-1);
-        frame.function = entry.value(QStringLiteral("function")).toString();
-        frame.file = entry.value(QStringLiteral("file")).toString();
+        frame.function = entry.value(QStringLiteral("function")).toString().left(2048);
+        frame.file = entry.value(QStringLiteral("file")).toString().left(2048);
         frame.line = entry.value(QStringLiteral("line")).toInt(-1);
-        frame.address = entry.value(QStringLiteral("address")).toString();
-        frame.module = entry.value(QStringLiteral("module")).toString();
+        frame.address = entry.value(QStringLiteral("address")).toString().left(256);
+        frame.module = entry.value(QStringLiteral("module")).toString().left(2048);
         frame.isEgoboard = entry.value(QStringLiteral("isEgoboard")).toBool(false);
         if (frame.function.isEmpty())
             frame.function = QStringLiteral("??");
@@ -669,37 +671,47 @@ bool fromJson(const QJsonObject &object, Data *data, QString *error)
     data->firstEgoboardFrame = object.value(QStringLiteral("firstEgoboardFrame")).toInt(-1);
     if (data->firstEgoboardFrame < 0)
         data->firstEgoboardFrame = firstEgoboardFrameIndex(data->frames);
-    data->backtraceNote = stringValue("backtraceNote");
-    data->backtraceRaw = stringValue("backtraceRaw");
+    data->backtraceNote = stringValue("backtraceNote", 1024);
+    data->backtraceRaw =
+        object.value(QStringLiteral("backtraceRaw")).toString().left(kMaxBacktraceBytes);
     const QJsonArray logs = object.value(QStringLiteral("logs")).toArray();
+    qint64 logBytes = 0;
     for (const auto &value : logs) {
-        if (data->logs.size() >= kMaxLogLines)
+        if (data->logs.size() >= kMaxLogLines || logBytes >= kMaxLogBytes)
             break;
-        const QString line = value.toString();
-        if (!line.isNull())
-            data->logs.append(line);
+        const QString line = value.toString().left(2048);
+        if (line.isNull())
+            continue;
+        logBytes += line.toUtf8().size() + 1;
+        data->logs.append(line);
     }
-    data->logSource = stringValue("logSource");
-    data->kwinInfo = stringValue("kwinInfo");
+    data->logSource = stringValue("logSource", 512);
+    data->kwinInfo = stringValue("kwinInfo", 512);
     const QJsonArray tools = object.value(QStringLiteral("tools")).toArray();
+    constexpr int kMaxTools = 32;
     for (const auto &value : tools) {
         if (!value.isObject())
             continue;
+        if (data->tools.size() >= kMaxTools)
+            break;
         const QJsonObject entry = value.toObject();
         ToolInfo tool;
-        tool.name = entry.value(QStringLiteral("name")).toString();
+        tool.name = entry.value(QStringLiteral("name")).toString().left(128);
         tool.available = entry.value(QStringLiteral("available")).toBool(false);
-        tool.version = entry.value(QStringLiteral("version")).toString();
-        tool.note = entry.value(QStringLiteral("note")).toString();
+        tool.version = entry.value(QStringLiteral("version")).toString().left(512);
+        tool.note = entry.value(QStringLiteral("note")).toString().left(2048);
         data->tools.append(tool);
     }
     const QJsonArray sections = object.value(QStringLiteral("includedSections")).toArray();
+    constexpr int kMaxSections = 32;
     for (const auto &value : sections) {
-        const QString section = value.toString();
+        if (data->includedSections.size() >= kMaxSections)
+            break;
+        const QString section = value.toString().left(128);
         if (!section.isEmpty())
             data->includedSections.append(section);
     }
-    data->collectedAt = stringValue("collectedAt");
+    data->collectedAt = stringValue("collectedAt", 64);
     return true;
 }
 
