@@ -489,7 +489,7 @@ void MainWindow::buildUi()
     auto addCommand = [&](QAction *action) {
         auto *button = new QToolButton(m_commandBar);
         button->setDefaultAction(action);
-        UiHelpers::styleCommandButton(button, m_ctx.settings()->toolbarIconOnly());
+        UiHelpers::styleCommandPillButton(button, m_ctx.settings()->toolbarIconOnly());
         m_commandButtons.append(button);
         barLayout->addWidget(button);
     };
@@ -600,11 +600,11 @@ void MainWindow::buildUi()
     m_moreButton->setIcon(QIcon::fromTheme(QStringLiteral("application-menu")));
     m_moreButton->setPopupMode(QToolButton::InstantPopup);
     // Always show the label: a bare glyph would leave the only entry point to
-    // the secondary actions unreadable.
-    m_moreButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    // the secondary actions unreadable. Keep its frame and metrics in step with
+    // the primary command buttons.
+    UiHelpers::styleCommandPillButton(m_moreButton, false);
     m_moreButton->setToolTip(tr("More actions — audit, palette, snippets, transforms, clear"));
     m_moreButton->setAccessibleName(tr("More actions"));
-    m_moreButton->setMinimumHeight(DesignTokens::TouchTargetCompact);
     auto *overflow = new QMenu(m_moreButton);
     for (QAction *action : m_overflowActions)
         overflow->addAction(action);

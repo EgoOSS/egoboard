@@ -143,6 +143,7 @@ private slots:
     void modernShellSpacingAndTappableControls();
     void typeScaleAndSurfacesStayCoherent();
     void commandButtonMirrorsItsAction();
+    void commandPillUsesMoreButtonPresentation();
     void rowTileAndAccentFollowTheTokens();
     void dialogHelpersApplySharedSpacingAndHeights();
     void dialogPolishReachesGroupsSettingsAndPreviewDialogs();
@@ -2526,6 +2527,31 @@ void TestUiDesign::commandButtonMirrorsItsAction()
     UiHelpers::styleCommandButton(&button, true);
     QCOMPARE(button.toolButtonStyle(), Qt::ToolButtonIconOnly);
     QCOMPARE(action.isChecked(), false);
+}
+
+void TestUiDesign::commandPillUsesMoreButtonPresentation()
+{
+    QAction action(QIcon::fromTheme(QStringLiteral("bookmarks")), QStringLiteral("Pin"));
+    action.setCheckable(true);
+    QToolButton button;
+    button.setDefaultAction(&action);
+    UiHelpers::styleCommandPillButton(&button, false);
+
+    QCOMPARE(button.minimumHeight(), DesignTokens::CommandBarHeight);
+    QCOMPARE(button.iconSize(), QSize(DesignTokens::IconM, DesignTokens::IconM));
+    QCOMPARE(button.toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+    QCOMPARE(button.autoRaise(), false);
+    QCOMPARE(button.cursor().shape(), Qt::PointingHandCursor);
+    QCOMPARE(button.focusPolicy(), Qt::StrongFocus);
+    QVERIFY(button.styleSheet().contains(QStringLiteral("border-radius")));
+    QVERIFY(button.styleSheet().contains(QStringLiteral("QToolButton:hover")));
+    QVERIFY(button.styleSheet().contains(QStringLiteral("QToolButton:checked")));
+
+    action.setChecked(true);
+    QVERIFY(button.isChecked());
+    UiHelpers::styleCommandPillButton(&button, true);
+    QCOMPARE(button.toolButtonStyle(), Qt::ToolButtonIconOnly);
+    QVERIFY(button.isChecked());
 }
 
 QTEST_MAIN(TestUiDesign)

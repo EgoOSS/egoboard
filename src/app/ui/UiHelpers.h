@@ -49,6 +49,10 @@ QFrame *makeSurface(QWidget *parent, int radiusPx = DesignTokens::RadiusL);
 // toolbar setting). The native style supplies hover/press feedback.
 void styleCommandButton(QToolButton *button, bool iconOnly);
 
+// Framed command-bar pill for the main-window actions, matching the More
+// affordance while preserving the toolbar's responsive icon-only mode.
+void styleCommandPillButton(QToolButton *button, bool iconOnly);
+
 // Quiet pill used by header secondary actions (Filters, saved searches): a
 // Base-filled rounded button that answers the pointer with the accent border
 // and the selection fill while pressed/checkable. One shared style so the

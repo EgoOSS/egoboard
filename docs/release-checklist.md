@@ -47,6 +47,9 @@ in force.
 - At the narrowest supported window width, assign/remove entries in nested
   groups and confirm the full count pill remains visible at each depth, updates
   promptly, and does not collapse the tree.
+- Command bar (toolbar pill treatment): at 100%, 125% and 150%, confirm every
+  action has a distinct visible button frame, More stays labeled, and no control
+  clips or overflows at wide, medium and narrow window widths.
 - Settings ▸ Diagnostics (P7-17): refresh the report and confirm capture,
   privacy, OCR, automatic-backup and portal values match Settings; optional
   subsystem availability agrees with the fallback shown by its UI. PipeWire
