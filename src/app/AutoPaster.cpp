@@ -44,10 +44,12 @@ std::unique_ptr<QMimeData> buildMimeData(const ClipboardRecord &record,
         mime->setText(record.textData);
         break;
     case ContentType::RichText: {
-        mime->setHtml(record.textData);
         QTextDocument document;
         document.setHtml(record.textData);
+        // Clipboard consumers that select the first supported text flavor
+        // should get the plain fallback, not the HTML source.
         mime->setText(document.toPlainText());
+        mime->setHtml(record.textData);
         break;
     }
     case ContentType::Image: {
