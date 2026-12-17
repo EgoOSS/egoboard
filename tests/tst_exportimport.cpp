@@ -17,6 +17,7 @@
 #include <QJsonObject>
 #include <QRandomGenerator>
 #include <QSet>
+#include <QSqlError>
 #include <QSqlQuery>
 #include <QTemporaryDir>
 
@@ -31,6 +32,8 @@ private slots:
     void init();
     void exportImportRoundTrip();
     void mergeKeepsNewerTimestamp();
+    void blockedMergeAbortsImportAndRollsBack();
+    void blockedUseCountRestoreAbortsImportAndRollsBack();
     void overwriteReplacesEverything();
     void skipDuplicates();
     void pinnedOnlyExport();
@@ -238,6 +241,71 @@ void TestExportImport::mergeKeepsNewerTimestamp()
         }
     }
     QCOMPARE(full.timestamp, qint64(99999)); // local newer copy wins
+}
+
+void TestExportImport::blockedMergeAbortsImportAndRollsBack()
+{
+    seed(m_storage, m_bookmarks);
+
+    // A database that rejects updates (a leftover trigger, a locked or
+    // altered schema) must fail the import instead of reporting three
+    // successful merges that never happened.
+    QSqlQuery guard(m_storage->database());
+    QVERIFY2(guard.exec("CREATE TRIGGER trg_test_block_update BEFORE UPDATE ON entries "
+                       "BEGIN SELECT RAISE(ABORT, 'merge blocked by test'); END;"),
+             qPrintable(guard.lastError().text()));
+
+    const QString path = m_dir.filePath(QStringLiteral("blocked-merge.json"));
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(file.write(R"({"format":"egoboard-export","version":2,"entries":[
+            {"hash":"hash-0","pinned":true,"useCount":77},
+            {"hash":"hash-1","pinned":true,"useCount":77},
+            {"hash":"hash-2","pinned":true,"useCount":77}
+        ]})") > 0);
+    }
+
+    const auto result = m_io->importFromFile(path, ExportImportManager::ImportMode::Merge);
+    QVERIFY2(!result.ok, qPrintable(result.error));
+    QVERIFY(!result.error.isEmpty());
+    QCOMPARE(m_storage->stats().entryCount, qint64(3));
+
+    // Nothing merged, nothing partially applied: hash-0 is still the local
+    // row with its original flags.
+    ClipboardRecord full;
+    for (const ClipboardRecord &row : m_storage->fetchAll(FilterSpec{})) {
+        if (row.hash == QByteArrayLiteral("hash-0")) {
+            QVERIFY(m_storage->fetchFull(row.id, &full));
+            QVERIFY(!full.pinned);
+            QCOMPARE(full.useCount, qint64(0));
+        }
+    }
+}
+
+void TestExportImport::blockedUseCountRestoreAbortsImportAndRollsBack()
+{
+    seed(m_storage, m_bookmarks);
+
+    QSqlQuery guard(m_storage->database());
+    QVERIFY2(guard.exec("CREATE TRIGGER trg_test_block_update BEFORE UPDATE ON entries "
+                       "BEGIN SELECT RAISE(ABORT, 'use count blocked by test'); END;"),
+             qPrintable(guard.lastError().text()));
+
+    const QString path = m_dir.filePath(QStringLiteral("blocked-usecount.json"));
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(file.write(R"({"format":"egoboard-export","version":2,"entries":[
+            {"hash":"brand-new","timestamp":5000,"type":"text",
+             "text":"brand new","useCount":42}
+        ]})") > 0);
+    }
+
+    const auto result = m_io->importFromFile(path, ExportImportManager::ImportMode::Merge);
+    QVERIFY2(!result.ok, qPrintable(result.error));
+    // The insert and its use-count restore roll back as one unit.
+    QCOMPARE(m_storage->stats().entryCount, qint64(3));
 }
 void TestExportImport::overwriteReplacesEverything()
 {

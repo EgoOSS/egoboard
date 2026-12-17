@@ -1962,18 +1962,29 @@ ExportImportManager::importFromFile(const QString &path, ImportMode mode,
             }
             if (mode == ImportMode::Merge) {
                 ClipboardRecord existing;
-                if (m_storage->fetchFull(*existingId, &existing)) {
-                    mergeUpdate.bindValue(
+                if (!m_storage->fetchFull(*existingId, &existing)) {
+                    qWarning("egoboard: import could not read existing entry %llu",
+                             static_cast<unsigned long long>(*existingId));
+                    return abortImport(tr("Import failed while reading an existing entry."));
+                }
+                mergeUpdate.bindValue(
                         QStringLiteral(":ts"),
                         qMax(existing.timestamp, record.timestamp));
-                    mergeUpdate.bindValue(QStringLiteral(":p"), record.pinned ? 1 : 0);
-                    mergeUpdate.bindValue(QStringLiteral(":uc"), record.useCount);
-                    mergeUpdate.bindValue(QStringLiteral(":s"), record.sensitive ? 1 : 0);
-                    mergeUpdate.bindValue(QStringLiteral(":id"), *existingId);
-                    mergeUpdate.exec();
-                    if (!record.ocrText.isEmpty() && existing.ocrText.isEmpty())
-                        m_storage->setOcrText(*existingId, record.ocrText);
+                mergeUpdate.bindValue(QStringLiteral(":p"), record.pinned ? 1 : 0);
+                mergeUpdate.bindValue(QStringLiteral(":uc"), record.useCount);
+                mergeUpdate.bindValue(QStringLiteral(":s"), record.sensitive ? 1 : 0);
+                mergeUpdate.bindValue(QStringLiteral(":id"), *existingId);
+                if (!mergeUpdate.exec()) {
+                    // A failed metadata merge must not be reported as a
+                    // successful merge (or leave a partial row behind):
+                    // roll the whole import back and say so.
+                    qWarning("egoboard: import merge failed: %s",
+                             qPrintable(mergeUpdate.lastError().text()));
+                    return abortImport(tr("Import failed while merging an existing entry: %1")
+                                           .arg(mergeUpdate.lastError().text()));
                 }
+                if (!record.ocrText.isEmpty() && existing.ocrText.isEmpty())
+                    m_storage->setOcrText(*existingId, record.ocrText);
                 applyImportedTags(*existingId, tagNames);
                 ++result.entriesMerged;
                 continue;
@@ -1992,7 +2003,12 @@ ExportImportManager::importFromFile(const QString &path, ImportMode mode,
             // insertOrUpdate resets use_count; restore imported value.
             fixUseCount.bindValue(QStringLiteral(":uc"), record.useCount);
             fixUseCount.bindValue(QStringLiteral(":id"), insertedId);
-            fixUseCount.exec();
+            if (!fixUseCount.exec()) {
+                qWarning("egoboard: import use-count restore failed: %s",
+                         qPrintable(fixUseCount.lastError().text()));
+                return abortImport(tr("Import failed while restoring an imported entry: %1")
+                                       .arg(fixUseCount.lastError().text()));
+            }
             if (!record.ocrText.isEmpty())
                 m_storage->setOcrText(insertedId, record.ocrText);
             applyImportedTags(insertedId, tagNames);
