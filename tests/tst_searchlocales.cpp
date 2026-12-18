@@ -160,9 +160,12 @@ void TestSearchLocales::japaneseRunAndWidth()
     QEXPECT_FAIL("", "P10-34 gap: a CJK run is one token, so tail words miss", Continue);
     QVERIFY(matches(QStringLiteral("タワー"), tower));
 
+    // Full-width/half-width: the query-side width variant folds "abc" to
+    // "ＡＢＣ" (the CJK run gaps above stay open on a tokenizer).
     const qint64 fullWidth = insert(QByteArrayLiteral("ja-wide"), QStringLiteral("ＡＢＣ"));
-    QEXPECT_FAIL("", "P10-34 gap: full-width and half-width forms are not folded", Continue);
     QVERIFY(matches(QStringLiteral("abc"), fullWidth));
+    QVERIFY(matches(QStringLiteral("ＡＢＣ"), insert(QByteArrayLiteral("ja-half"),
+                                                    QStringLiteral("abc"))));
 }
 
 QTEST_GUILESS_MAIN(TestSearchLocales)

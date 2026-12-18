@@ -10,6 +10,40 @@
 #include <QSqlQuery>
 #include <QTemporaryDir>
 
+
+namespace {
+
+// P10-34: every plain token also offers its full-width spelling, so pinned
+// expressions carry both branches (letters/digits map to U+FF01..FF5E).
+QString fullWidth(const QString &text)
+{
+    QString out;
+    out.reserve(text.size());
+    for (const QChar c : text) {
+        const ushort u = c.unicode();
+        if (u >= 0x21 && u <= 0x7E && c.isLetterOrNumber())
+            out += QChar(u + 0xFEE0);
+        else
+            out += c;
+    }
+    return out;
+}
+
+QString quotedTerm(const QString &text)
+{
+    QString escaped = text;
+    escaped.replace(QStringLiteral("\""), QStringLiteral("\"\""));
+    return QStringLiteral("\"%1\"*").arg(escaped);
+}
+
+QString expectedTerm(const QString &token)
+{
+    return QStringLiteral("(%1 OR %2)")
+        .arg(quotedTerm(token), quotedTerm(fullWidth(token)));
+}
+
+} // namespace
+
 class TestSearchEngine : public QObject
 {
     Q_OBJECT
@@ -72,40 +106,49 @@ void TestSearchEngine::buildFtsQueryEmptyAndWhitespace()
 void TestSearchEngine::buildFtsQuerySingleToken()
 {
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("hello")),
-             QStringLiteral("\"hello\"*"));
-    // "clipboard" carries an i, so it expands to its dotless alternative
-    // (P10-34); the spelling alternatives are pinned in their own slot.
+             expectedTerm(QStringLiteral("hello")));
+    // "clipboard" carries an i, so it expands to its dotless alternative as
+    // well as the full-width spelling (P10-34).
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("   clipboard  ")),
-             QStringLiteral("(\"clipboard\"* OR \"clıpboard\"*)"));
+             QStringLiteral("(%1 OR %2 OR %3 OR %4)")
+                 .arg(quotedTerm(QStringLiteral("clipboard")),
+                      quotedTerm(QStringLiteral("clıpboard")),
+                      quotedTerm(fullWidth(QStringLiteral("clipboard"))),
+                      quotedTerm(fullWidth(QStringLiteral("clıpboard")))));
 }
 
 void TestSearchEngine::buildFtsQueryMultiToken()
 {
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("hello world")),
-             QStringLiteral("\"hello\"* AND \"world\"*"));
+             expectedTerm(QStringLiteral("hello")) + QStringLiteral(" AND ")
+                 + expectedTerm(QStringLiteral("world")));
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("qt6   kde   wayland")),
-             QStringLiteral("\"qt6\"* AND \"kde\"* AND \"wayland\"*"));
+             expectedTerm(QStringLiteral("qt6")) + QStringLiteral(" AND ")
+                 + expectedTerm(QStringLiteral("kde")) + QStringLiteral(" AND ")
+                 + expectedTerm(QStringLiteral("wayland")));
 }
 
 void TestSearchEngine::buildFtsQueryPunctuationHandling()
 {
     // Strips leading/trailing punctuation from tokens
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("(hello), [world]!")),
-             QStringLiteral("\"hello\"* AND \"world\"*"));
+             expectedTerm(QStringLiteral("hello")) + QStringLiteral(" AND ")
+                 + expectedTerm(QStringLiteral("world")));
 
     // Tokens without any letter or digit are discarded entirely
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("... ;;; !!! ???")), QString());
 
     // Mix of punctuation and words
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("--- #tag1 @user2 ---")),
-             QStringLiteral("\"tag1\"* AND \"user2\"*"));
+             expectedTerm(QStringLiteral("tag1")) + QStringLiteral(" AND ")
+                 + expectedTerm(QStringLiteral("user2")));
 }
 
 void TestSearchEngine::buildFtsQueryQuoteEscaping()
 {
     // Quotes inside a token are doubled for FTS5 string escaping
     const QString query = SearchEngine::buildFtsQuery(QStringLiteral("abc\"def"));
-    QCOMPARE(query, QStringLiteral("\"abc\"\"def\"*"));
+    QCOMPARE(query, expectedTerm(QStringLiteral("abc\"def")));
 }
 
 void TestSearchEngine::buildFtsQueryTruncation()
@@ -113,7 +156,7 @@ void TestSearchEngine::buildFtsQueryTruncation()
     // Tokens over 64 characters are capped at 64
     const QString longToken = QStringLiteral("a").repeated(100);
     const QString query = SearchEngine::buildFtsQuery(longToken);
-    QCOMPARE(query, QStringLiteral("\"%1\"*").arg(QStringLiteral("a").repeated(64)));
+    QCOMPARE(query, expectedTerm(QStringLiteral("a").repeated(64)));
 }
 
 void TestSearchEngine::buildFtsQueryOrthographicVariants()
@@ -121,12 +164,29 @@ void TestSearchEngine::buildFtsQueryOrthographicVariants()
     // P10-34: unicode61 keeps dotless ı apart from i and leaves ß unfolded, so
     // the query builder offers both spellings as OR-ed prefix terms inside one
     // parenthesized term (FTS5 binds AND tighter than OR).
+    // Letter variants come first, then their full-width spellings, capped at
+    // eight branches in total.
+    const auto variants = [](const QStringList &list) {
+        QStringList terms;
+        terms.reserve(list.size());
+        for (const QString &text : list)
+            terms << quotedTerm(text);
+        return QStringLiteral("(%1)").arg(terms.join(QStringLiteral(" OR ")));
+    };
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("isik")),
-             QStringLiteral("(\"isik\"* OR \"isık\"* OR \"ısik\"* OR \"ısık\"*)"));
+             variants({QStringLiteral("isik"), QStringLiteral("isık"),
+                       QStringLiteral("ısik"), QStringLiteral("ısık"),
+                       fullWidth(QStringLiteral("isik")), fullWidth(QStringLiteral("isık")),
+                       fullWidth(QStringLiteral("ısik")), fullWidth(QStringLiteral("ısık"))}));
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("straße")),
-             QStringLiteral("(\"straße\"* OR \"strasse\"*)"));
+             variants({QStringLiteral("straße"), QStringLiteral("strasse"),
+                       fullWidth(QStringLiteral("straße")), fullWidth(QStringLiteral("strasse"))}));
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("strasse")),
-             QStringLiteral("(\"strasse\"* OR \"straße\"*)"));
+             variants({QStringLiteral("strasse"), QStringLiteral("straße"),
+                       fullWidth(QStringLiteral("strasse")), fullWidth(QStringLiteral("straße"))}));
+    // Full-width input folds back to half-width (ja-JP "ＡＢＣ" vs "abc").
+    QVERIFY(SearchEngine::buildFtsQuery(QStringLiteral("ＡＢＣ"))
+                .contains(quotedTerm(QStringLiteral("abc"))));
 
     // Bounded: repeated letters must not multiply the alternatives past the
     // cap (2^n spellings for 8 i's or 8 s's would otherwise explode).
@@ -369,13 +429,19 @@ void TestSearchEngine::reportsUnusableFieldValues()
 void TestSearchEngine::buildFtsQueryKeepsPhrases()
 {
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("\"one two\"")),
-             QStringLiteral("\"one two\"*"));
+             expectedTerm(QStringLiteral("one two")));
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("alpha \"one two\" beta")),
-             QStringLiteral("\"alpha\"* AND \"one two\"* AND \"beta\"*"));
-    // Inner quotes are escaped, inner whitespace collapses; the phrase
-    // carries an i, so both dotless/dotted spellings are offered.
+             expectedTerm(QStringLiteral("alpha")) + QStringLiteral(" AND ")
+                 + expectedTerm(QStringLiteral("one two")) + QStringLiteral(" AND ")
+                 + expectedTerm(QStringLiteral("beta")));
+    // Inner quotes are escaped, inner whitespace collapses; the phrase carries
+    // an i, so both dotless/dotted spellings are offered (plus widths).
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("\"say \"hi\"  now\"")),
-             QStringLiteral("(\"say \"\"hi\"\" now\"* OR \"say \"\"hı\"\" now\"*)"));
+             QStringLiteral("(%1 OR %2 OR %3 OR %4)")
+                 .arg(quotedTerm(QStringLiteral("say \"hi\" now")),
+                      quotedTerm(QStringLiteral("say \"hı\" now")),
+                      quotedTerm(fullWidth(QStringLiteral("say \"hi\" now"))),
+                      quotedTerm(fullWidth(QStringLiteral("say \"hı\" now")))));
 }
 
 void TestSearchEngine::negatedTermsRoundTrip()
@@ -456,13 +522,13 @@ void TestSearchEngine::appliesSearchScope()
 {
     // The query shape carries the FTS5 column filter.
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("a"), FilterSpec::SearchScope::Ocr),
-             QStringLiteral("ocr_text : (\"a\"*)"));
+             QStringLiteral("ocr_text : (%1)").arg(expectedTerm(QStringLiteral("a"))));
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("a"), FilterSpec::SearchScope::Preview),
-             QStringLiteral("preview : (\"a\"*)"));
+             QStringLiteral("preview : (%1)").arg(expectedTerm(QStringLiteral("a"))));
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("a"), FilterSpec::SearchScope::FullText),
-             QStringLiteral("text_data : (\"a\"*)"));
+             QStringLiteral("text_data : (%1)").arg(expectedTerm(QStringLiteral("a"))));
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("a"), FilterSpec::SearchScope::All),
-             QStringLiteral("\"a\"*"));
+             expectedTerm(QStringLiteral("a")));
 
     ClipboardRecord inFullText;
     inFullText.hash = QByteArrayLiteral("scope-full");
@@ -515,12 +581,17 @@ void TestSearchEngine::parsesBooleanOperators()
 {
     // Uppercase OR separates alternatives; AND is implicit and binds tighter.
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("alpha OR beta")),
-             QStringLiteral("\"alpha\"* OR \"beta\"*"));
+             expectedTerm(QStringLiteral("alpha")) + QStringLiteral(" OR ")
+                 + expectedTerm(QStringLiteral("beta")));
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("a b OR c")),
-             QStringLiteral("\"a\"* AND \"b\"* OR \"c\"*"));
+             expectedTerm(QStringLiteral("a")) + QStringLiteral(" AND ")
+                 + expectedTerm(QStringLiteral("b")) + QStringLiteral(" OR ")
+                 + expectedTerm(QStringLiteral("c")));
     // Lowercase words stay terms, so searching for "or" still works.
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("cats or dogs")),
-             QStringLiteral("\"cats\"* AND \"or\"* AND \"dogs\"*"));
+             expectedTerm(QStringLiteral("cats")) + QStringLiteral(" AND ")
+                 + expectedTerm(QStringLiteral("or")) + QStringLiteral(" AND ")
+                 + expectedTerm(QStringLiteral("dogs")));
 
     const auto groups = SearchEngine::orGroups(QStringLiteral("a \"b c\" OR d"));
     QCOMPARE(groups.size(), 2);

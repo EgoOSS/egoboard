@@ -63,11 +63,12 @@ Run: `ctest --test-dir build -R '^tst_searchlocales$' --output-on-failure`.
 | ja-JP | `東京都` | `東京` | match | pass (prefix of the run) |
 | ja-JP | `東京都` | `京都` | **no match** | **gap**: a CJK run is one token |
 | ja-JP | `東京タワー` | `タワー` | **no match** | **gap**: no mid/tail matching |
-| ja-JP | `ＡＢＣ` | `abc` | **no match** | **gap**: full-width not folded |
+| ja-JP | `ＡＢＣ` | `abc` | match | pass (query width variant `abc`/`ａｂｃ`) |
 
-Summary after the query-side variant slice (2026-12-17): 12 of 15 cells pass,
-3 fail — the three ja-JP cells (CJK run splitting and full-width folding), which
-a query-side variant cannot fix. Before the slice: 8 of 15 passed. The tr-TR split is the most damaging one
+Summary after the query-side variant slices (2026-12-17 letter folds, 2026-12-18
+width fold): 13 of 15 cells pass, 2 fail — the two ja-JP CJK run cells
+(mid-run `京都` and tail `タワー`), which a query-side variant cannot fix.
+Before any slice: 8 of 15 passed. The tr-TR split is the most damaging one
 for a Turkish user: the same word typed in caps and in lowercase produces two
 tokens, so a search finds only the half of the history that matches the case it
 was typed in. de-DE and ja-JP fail in narrower ways but for the same reason:
@@ -118,15 +119,30 @@ Bounded by `kMaxOrthographicVariants = 8`: a term like `iiiiiiii` or `ssssssss`
 (2^n spellings) is capped at eight OR branches, pinned by
 `tst_searchengine::buildFtsQueryOrthographicVariants`. Terms without either
 letter (`hello`, `one two`) keep their exact single-term expression. The matrix
-`tst_searchlocales` now passes 12 of 15 cells; the ja-JP gaps stay as
-`QEXPECT_FAIL`.
+`tst_searchlocales` now passes 13 of 15 cells; the two ja-JP CJK run gaps stay
+as `QEXPECT_FAIL`.
+
+## 7b. Delivered slice: full-width folding (2026-12-18)
+
+`widthVariant` folds the full-width ASCII block (U+FF01–U+FF5E) to ASCII and
+ASCII letters/digits back to full width, applied after the letter folds and
+sharing the same `kMaxOrthographicVariants = 8` cap. `ＡＢＣ` ↔ `abc` now match
+in both directions (the matrix pins both). The consequence is explicit: every
+term containing letters or digits now carries a width twin, so a plain query
+`hello` builds `("hello"* OR "ｈｅｌｌｏ"*)`; `tst_searchengine` pins the shape via
+its `expectedTerm` helper rather than repeating full-width literals. Half-width
+katakana (U+FF61–U+FF9F) is not mapped — that needs a kana mapping table, not a
+range offset.
 
 ## 8. What this review did not settle
 
 - **CJK segmentation.** Query-side variants cannot split a run; only a
   tokenizer (trigram or a segmenter) can. It stays open with the evidence above.
-- **Full-width folding (ja-JP).** Width variants were not added to the query
-  builder; only `ı`/`i` and `ß`/`ss` were in this slice's scope.
+- **Half-width katakana (ja-JP).** The width fold covers the full-width ASCII
+  block only; half-width katakana needs a kana mapping table.
+- **Full-width folds cost a branch for every query.** Every term with letters or
+  digits doubles its FTS branches (letter fold × width fold, still capped at 8);
+  the `--bench=100000` FTS leg still holds (p95 334 ms vs limit 432 ms).
 - **LIKE fallback path.** The variant expansion lives in the FTS5 query
   builder; when FTS5 is unavailable the LIKE fallback still uses the literal
   term. The matrix skips without FTS5.

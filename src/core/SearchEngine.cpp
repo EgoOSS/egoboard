@@ -117,10 +117,33 @@ QString escapeQuotes(QString token)
     return token;
 }
 
+// Full-width/half-width spelling of one term (ja-JP "ＡＢＣ" vs "abc"):
+// unicode61 keeps the two widths as separate letters. Returns the opposite
+// width spelling, or an empty string when no character has a counterpart.
+QString widthVariant(const QString &term)
+{
+    QString out;
+    out.reserve(term.size() + 8);
+    bool changed = false;
+    for (const QChar c : term) {
+        const ushort u = c.unicode();
+        if (u >= 0xFF01 && u <= 0xFF5E) { // full-width ASCII block
+            out += QChar(u - 0xFEE0);
+            changed = true;
+        } else if (u >= 0x21 && u <= 0x7E && c.isLetterOrNumber()) {
+            out += QChar(u + 0xFEE0);
+            changed = true;
+        } else {
+            out += c;
+        }
+    }
+    return changed ? out : QString();
+}
+
 // Orthographic spellings of one term that unicode61 cannot connect on its own:
-// it keeps dotless ı apart from ASCII i and never folds ß to ss. Returns the
-// original spelling only when the term carries neither letter, so an ordinary
-// query keeps its exact single-term expression.
+// it keeps dotless ı apart from ASCII i, never folds ß to ss and keeps
+// full-width forms apart. Returns the original spelling only when the term has
+// no alternative at all, so an ordinary query keeps its exact expression.
 QStringList orthographicVariants(const QString &term)
 {
     // Case folding of the tokenizer already makes the query case-insensitive,
@@ -150,27 +173,38 @@ QStringList orthographicVariants(const QString &term)
             ++i;
         }
     }
-    if (sites.isEmpty())
-        return {term};
-
-    QStringList variants{lower};
-    for (const Site &site : sites) {
-        QStringList next;
-        for (const QString &base : variants) {
-            for (const QString &replacement : site.replacements) {
+    QStringList variants;
+    if (sites.isEmpty()) {
+        variants << term;
+    } else {
+        variants << lower;
+        for (const Site &site : sites) {
+            QStringList next;
+            for (const QString &base : variants) {
+                for (const QString &replacement : site.replacements) {
+                    if (next.size() >= kMaxOrthographicVariants)
+                        break;
+                    QString candidate = base;
+                    candidate.replace(site.pos, site.len, replacement);
+                    if (!next.contains(candidate))
+                        next << candidate;
+                }
                 if (next.size() >= kMaxOrthographicVariants)
                     break;
-                QString candidate = base;
-                candidate.replace(site.pos, site.len, replacement);
-                if (!next.contains(candidate))
-                    next << candidate;
             }
-            if (next.size() >= kMaxOrthographicVariants)
+            if (next.isEmpty())
                 break;
+            variants = next;
         }
-        if (next.isEmpty())
-            break;
-        variants = next;
+    }
+
+    // Width folding runs after the letter folds and shares the same cap, so a
+    // term never gains more than kMaxOrthographicVariants branches in total.
+    const int baseCount = variants.size();
+    for (int i = 0; i < baseCount && variants.size() < kMaxOrthographicVariants; ++i) {
+        const QString wide = widthVariant(variants.at(i).toLower());
+        if (!wide.isEmpty() && !variants.contains(wide))
+            variants << wide;
     }
     return variants;
 }
