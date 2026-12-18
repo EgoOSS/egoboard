@@ -16,6 +16,11 @@
 namespace {
 
 constexpr int kMaxTokenChars = 64;
+// P10-34 query-side orthographic variants: every spelling of one term is a
+// separate OR branch inside the FTS5 expression. Eight branches keep a query
+// like "iiiiiiii" or "ssssssss" (2^n combinations) bounded to a flat cost in
+// both expression length and MATCH planning.
+constexpr int kMaxOrthographicVariants = 8;
 
 bool tableExists(const QSqlDatabase &db, const QString &name)
 {
@@ -112,32 +117,102 @@ QString escapeQuotes(QString token)
     return token;
 }
 
+// Orthographic spellings of one term that unicode61 cannot connect on its own:
+// it keeps dotless ı apart from ASCII i and never folds ß to ss. Returns the
+// original spelling only when the term carries neither letter, so an ordinary
+// query keeps its exact single-term expression.
+QStringList orthographicVariants(const QString &term)
+{
+    // Case folding of the tokenizer already makes the query case-insensitive,
+    // so variants are generated from the lowered form (which also normalizes
+    // uppercase I/İ/ẞ into the foldable lowercase letters).
+    const QString lower = term.toLower();
+
+    struct Site {
+        int pos = 0;
+        int len = 1;
+        QStringList replacements;
+    };
+    QVector<Site> sites;
+    for (int i = 0; i < lower.size();) {
+        const QChar c = lower.at(i);
+        if (c == QLatin1Char('i') || c == QChar(0x0131)) { // i / dotless ı
+            sites.append({i, 1, {QStringLiteral("i"), QStringLiteral("ı")}});
+            ++i;
+        } else if (c == QChar(0x00DF)) { // ß
+            sites.append({i, 1, {QStringLiteral("ß"), QStringLiteral("ss")}});
+            ++i;
+        } else if (c == QLatin1Char('s') && i + 1 < lower.size()
+                   && lower.at(i + 1) == QLatin1Char('s')) {
+            sites.append({i, 2, {QStringLiteral("ss"), QStringLiteral("ß")}});
+            i += 2;
+        } else {
+            ++i;
+        }
+    }
+    if (sites.isEmpty())
+        return {term};
+
+    QStringList variants{lower};
+    for (const Site &site : sites) {
+        QStringList next;
+        for (const QString &base : variants) {
+            for (const QString &replacement : site.replacements) {
+                if (next.size() >= kMaxOrthographicVariants)
+                    break;
+                QString candidate = base;
+                candidate.replace(site.pos, site.len, replacement);
+                if (!next.contains(candidate))
+                    next << candidate;
+            }
+            if (next.size() >= kMaxOrthographicVariants)
+                break;
+        }
+        if (next.isEmpty())
+            break;
+        variants = next;
+    }
+    return variants;
+}
+
 // One FTS5 term: a quoted phrase keeps its words together, a word is stripped
-// of surrounding punctuation and prefix-matched. Empty when nothing is left.
+// of surrounding punctuation and prefix-matched. A term carrying ı/i or ß/ss
+// expands to its bounded spelling alternatives, OR-ed inside parentheses.
+// Empty when nothing is left.
 QString ftsTerm(const QString &raw)
 {
+    QString term;
     if (isQuotedPhrase(raw)) {
-        QString phrase = raw.mid(1, raw.size() - 2).simplified();
-        if (phrase.isEmpty())
+        term = raw.mid(1, raw.size() - 2).simplified();
+        if (term.size() > kMaxTokenChars)
+            term = term.left(kMaxTokenChars);
+    } else {
+        int start = 0;
+        while (start < raw.size() && !raw.at(start).isLetterOrNumber())
+            ++start;
+        int end = raw.size() - 1;
+        while (end >= start && !raw.at(end).isLetterOrNumber())
+            --end;
+        if (start > end)
             return {};
-        if (phrase.size() > kMaxTokenChars)
-            phrase = phrase.left(kMaxTokenChars);
-        return QStringLiteral("\"") + escapeQuotes(phrase) + QStringLiteral("\"*");
+        term = raw.mid(start, end - start + 1);
+        if (term.size() > kMaxTokenChars)
+            term = term.left(kMaxTokenChars);
     }
-
-    QString token = raw;
-    int start = 0;
-    while (start < token.size() && !token.at(start).isLetterOrNumber())
-        ++start;
-    int end = token.size() - 1;
-    while (end >= start && !token.at(end).isLetterOrNumber())
-        --end;
-    if (start > end)
+    if (term.isEmpty())
         return {};
-    token = token.mid(start, end - start + 1);
-    if (token.isEmpty() || token.size() > kMaxTokenChars)
-        token = token.left(kMaxTokenChars);
-    return QStringLiteral("\"") + escapeQuotes(token) + QStringLiteral("\"*");
+
+    const QStringList variants = orthographicVariants(term);
+    if (variants.size() <= 1)
+        return QStringLiteral("\"") + escapeQuotes(term) + QStringLiteral("\"*");
+    QStringList alternatives;
+    alternatives.reserve(variants.size());
+    for (const QString &variant : variants)
+        alternatives << QStringLiteral("\"") + escapeQuotes(variant) + QStringLiteral("\"*");
+    // Parenthesized: FTS5 binds AND tighter than OR, so the alternatives stay
+    // one term when buildFtsQuery joins terms with AND.
+    return QStringLiteral("(") + alternatives.join(QStringLiteral(" OR "))
+        + QLatin1Char(')');
 }
 
 // Strips one pair of surrounding quotes (if present) and unescapes doubled ones.

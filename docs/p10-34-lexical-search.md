@@ -1,8 +1,8 @@
 # P10-34 — scoped proposal review: lexical search truth for non-ASCII scripts
 
-Status: **scoped, first step delivered (2026-12-13)**. The proposal stays out of
-the Open-work queue until the decision below is revisited; only the evidence
-matrix shipped.
+Status: **scoped; second slice delivered (query-side orthographic variants)**.
+The proposal stays out of the Open-work queue until the decision below is
+revisited; the evidence matrix and the query-side variant layer shipped.
 
 ## 1. Scope and bounds
 
@@ -54,18 +54,20 @@ Run: `ctest --test-dir build -R '^tst_searchlocales$' --output-on-failure`.
 | tr-TR | `şirket` | `SIRKET` | match | pass (I → i) |
 | tr-TR | `ışık` | `ışık` | match | pass (same spelling) |
 | tr-TR | `IŞIK` | `IŞIK` | match | pass (same spelling) |
-| tr-TR | `ışık` | `isik` | **no match** | **gap**: dotless ı stays a separate token |
-| tr-TR | `IŞIK` | `ışık` | **no match** | **gap**: uppercase I folds to i, stored ı does not |
+| tr-TR | `ışık` | `isik` | match | pass (query variant `isik`/`ısık`) |
+| tr-TR | `IŞIK` | `ışık` | match | pass (query variant `isik`/`ısık`) |
 | de-DE | `Über` | `uber` | match | pass (Ü → u) |
 | de-DE | `Straße` | `straße` | match | pass (same spelling) |
-| de-DE | `Straße` | `strasse` | **no match** | **gap**: ß is not folded to ss |
-| de-DE | `STRASSE` | `straße` | **no match** | **gap**: ss is not folded to ß |
+| de-DE | `Straße` | `strasse` | match | pass (query variant `strasse`/`straße`) |
+| de-DE | `STRASSE` | `straße` | match | pass (query variant `strasse`/`straße`) |
 | ja-JP | `東京都` | `東京` | match | pass (prefix of the run) |
 | ja-JP | `東京都` | `京都` | **no match** | **gap**: a CJK run is one token |
 | ja-JP | `東京タワー` | `タワー` | **no match** | **gap**: no mid/tail matching |
 | ja-JP | `ＡＢＣ` | `abc` | **no match** | **gap**: full-width not folded |
 
-Summary: 8 of 15 cells pass, 7 fail. The tr-TR split is the most damaging one
+Summary after the query-side variant slice (2026-12-17): 12 of 15 cells pass,
+3 fail — the three ja-JP cells (CJK run splitting and full-width folding), which
+a query-side variant cannot fix. Before the slice: 8 of 15 passed. The tr-TR split is the most damaging one
 for a Turkish user: the same word typed in caps and in lowercase produces two
 tokens, so a search finds only the half of the history that matches the case it
 was typed in. de-DE and ja-JP fail in narrower ways but for the same reason:
@@ -84,7 +86,7 @@ surface yet.
 | `unicode61 remove_diacritics 2` | none (measured) | index rebuild for nothing | rejected |
 | ICU tokenizer | tr/de segmentation, no ß↔ss | **not available**: SQLite is built without the ICU tokenizer extension (`no such tokenizer: icu`); shipping it means bundling ICU and a custom SQLite build | rejected for now |
 | `trigram` tokenizer | mid-run CJK and ß cells improve | substring MATCH only for ≥3-char queries; changes prefix semantics for every script; index cost; full behavior change | defer, needs its own review |
-| Query-side orthographic variants | generates `ı`/`i` and `ß`/`ss` alternatives per term in `buildFtsQuery` | no migration, no new dependency; widens recall for every query that contains those letters; must stay bounded and test-pinned | **recommended next slice** |
+| Query-side orthographic variants | generates `ı`/`i` and `ß`/`ss` alternatives per term in `buildFtsQuery` | no migration, no new dependency; widens recall for every query that contains those letters; must stay bounded and test-pinned | **delivered (2026-12-17)** |
 | Index-side normalization column | one canonical form for index and query | schema change plus rebuild; needs the migration review | defer |
 
 ## 6. Decision
@@ -102,13 +104,35 @@ surface yet.
 4. **Any tokenizer change stays gated** on an FTS leg in `--bench=100000`, per
    the proposal's acceptance clause.
 
-## 7. What this review did not settle
+## 7. Delivered slice: query-side orthographic variants (2026-12-17)
+
+`SearchEngine::buildFtsQuery` (via `orthographicVariants`/`ftsTerm` in
+`src/core/SearchEngine.cpp`) expands any term carrying `i`/`ı` or `ß`/`ss` into
+its alternative spellings and ORs them inside one parenthesized FTS5 term, e.g.
+`isik` → `("isik"* OR "isık"* OR "ısik"* OR "ısık"*)`. No migration, no
+dependency, no index change; the stored bytes and paste payloads are untouched.
+Exclusions (`buildFtsTerm`) expand the same way so a `-strasse` exclusion also
+drops `Straße`.
+
+Bounded by `kMaxOrthographicVariants = 8`: a term like `iiiiiiii` or `ssssssss`
+(2^n spellings) is capped at eight OR branches, pinned by
+`tst_searchengine::buildFtsQueryOrthographicVariants`. Terms without either
+letter (`hello`, `one two`) keep their exact single-term expression. The matrix
+`tst_searchlocales` now passes 12 of 15 cells; the ja-JP gaps stay as
+`QEXPECT_FAIL`.
+
+## 8. What this review did not settle
 
 - **CJK segmentation.** Query-side variants cannot split a run; only a
   tokenizer (trigram or a segmenter) can. It stays open with the evidence above.
+- **Full-width folding (ja-JP).** Width variants were not added to the query
+  builder; only `ı`/`i` and `ß`/`ss` were in this slice's scope.
+- **LIKE fallback path.** The variant expansion lives in the FTS5 query
+  builder; when FTS5 is unavailable the LIKE fallback still uses the literal
+  term. The matrix skips without FTS5.
 - **Locale-aware sort.** No shipped surface uses a collation yet. A locale-sort
   row is needed before this can be claimed.
 - **Mixed-script entries** and emoji-only queries are not in the matrix.
-- **Cost of variants on the query builder**: the next slice must prove the
-  expression stays bounded (no combinatorial blow-up on `ssss` or repeated `i`)
-  and that FTS query planning cost stays flat in the existing bench leg.
+- **Recall widening** is now intentional for every query containing those
+  letters (e.g. `clipboard` also matches `clıpboard`); pinned by exact
+  expression assertions in `tst_searchengine`.

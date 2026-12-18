@@ -22,6 +22,7 @@ private slots:
     void buildFtsQueryPunctuationHandling();
     void buildFtsQueryQuoteEscaping();
     void buildFtsQueryTruncation();
+    void buildFtsQueryOrthographicVariants();
     void likeEscapeRules();
     void ftsAvailabilityAndExecution();
     void ftsMatchesOcrText();
@@ -72,8 +73,10 @@ void TestSearchEngine::buildFtsQuerySingleToken()
 {
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("hello")),
              QStringLiteral("\"hello\"*"));
+    // "clipboard" carries an i, so it expands to its dotless alternative
+    // (P10-34); the spelling alternatives are pinned in their own slot.
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("   clipboard  ")),
-             QStringLiteral("\"clipboard\"*"));
+             QStringLiteral("(\"clipboard\"* OR \"clıpboard\"*)"));
 }
 
 void TestSearchEngine::buildFtsQueryMultiToken()
@@ -111,6 +114,28 @@ void TestSearchEngine::buildFtsQueryTruncation()
     const QString longToken = QStringLiteral("a").repeated(100);
     const QString query = SearchEngine::buildFtsQuery(longToken);
     QCOMPARE(query, QStringLiteral("\"%1\"*").arg(QStringLiteral("a").repeated(64)));
+}
+
+void TestSearchEngine::buildFtsQueryOrthographicVariants()
+{
+    // P10-34: unicode61 keeps dotless ı apart from i and leaves ß unfolded, so
+    // the query builder offers both spellings as OR-ed prefix terms inside one
+    // parenthesized term (FTS5 binds AND tighter than OR).
+    QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("isik")),
+             QStringLiteral("(\"isik\"* OR \"isık\"* OR \"ısik\"* OR \"ısık\"*)"));
+    QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("straße")),
+             QStringLiteral("(\"straße\"* OR \"strasse\"*)"));
+    QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("strasse")),
+             QStringLiteral("(\"strasse\"* OR \"straße\"*)"));
+
+    // Bounded: repeated letters must not multiply the alternatives past the
+    // cap (2^n spellings for 8 i's or 8 s's would otherwise explode).
+    const QString manyI = SearchEngine::buildFtsQuery(QStringLiteral("iiiiiiii"));
+    QVERIFY(manyI.count(QLatin1Char('*')) <= 8);
+    QVERIFY(manyI.size() < 300);
+    const QString manyS = SearchEngine::buildFtsQuery(QStringLiteral("ssssssss"));
+    QVERIFY(manyS.count(QLatin1Char('*')) <= 8);
+    QVERIFY(manyS.size() < 300);
 }
 
 void TestSearchEngine::likeEscapeRules()
@@ -347,9 +372,10 @@ void TestSearchEngine::buildFtsQueryKeepsPhrases()
              QStringLiteral("\"one two\"*"));
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("alpha \"one two\" beta")),
              QStringLiteral("\"alpha\"* AND \"one two\"* AND \"beta\"*"));
-    // Inner quotes are escaped, inner whitespace collapses.
+    // Inner quotes are escaped, inner whitespace collapses; the phrase
+    // carries an i, so both dotless/dotted spellings are offered.
     QCOMPARE(SearchEngine::buildFtsQuery(QStringLiteral("\"say \"hi\"  now\"")),
-             QStringLiteral("\"say \"\"hi\"\" now\"*"));
+             QStringLiteral("(\"say \"\"hi\"\" now\"* OR \"say \"\"hı\"\" now\"*)"));
 }
 
 void TestSearchEngine::negatedTermsRoundTrip()

@@ -102,10 +102,10 @@ void TestSearchLocales::turkishDotlessI()
     QVERIFY(matches(QStringLiteral("ışık"), lower));
     QVERIFY(matches(QStringLiteral("IŞIK"), caps));
 
-    // Case-insensitivity across the dotted/dotless pair is the gap.
-    QEXPECT_FAIL("", "P10-34 gap: dotless ı and ASCII i stay separate tokens", Continue);
+    // Case-insensitivity across the dotted/dotless pair: the query-side
+    // variant layer offers both spellings for any term carrying i/ı, so the two
+    // spellings meet without an index change.
     QVERIFY(matches(QStringLiteral("isik"), lower));
-    QEXPECT_FAIL("", "P10-34 gap: uppercase I folds to i, dotless ı does not", Continue);
     QVERIFY(matches(QStringLiteral("ışık"), caps));
 
     // The diacritic folds that do work are pinned here so a tokenizer change
@@ -131,9 +131,8 @@ void TestSearchLocales::germanSharpS()
     QVERIFY(matches(QStringLiteral("straße"), sharp));
     QVERIFY(matches(QStringLiteral("strasse"), doubleS));
 
-    QEXPECT_FAIL("", "P10-34 gap: ß is not folded to ss", Continue);
+    // The query-side variant layer offers ß/ss for any term carrying either.
     QVERIFY(matches(QStringLiteral("strasse"), sharp));
-    QEXPECT_FAIL("", "P10-34 gap: ss is not folded to ß", Continue);
     QVERIFY(matches(QStringLiteral("straße"), doubleS));
 
     // Umlaut folding already works and stays pinned.
