@@ -353,6 +353,14 @@ void UiHelpers::stylePillButton(QToolButton *button, bool square)
                                    .arg(DesignTokens::RadiusL));
 }
 
+void UiHelpers::styleCommandPillButton(QToolButton *button, bool iconOnly)
+{
+    if (!button)
+        return;
+    styleCommandButton(button, iconOnly);
+    stylePillButton(button, false);
+}
+
 QLabel *UiHelpers::makeTitleLabel(const QString &text, QWidget *parent)
 {
     auto *label = new QLabel(text, parent);

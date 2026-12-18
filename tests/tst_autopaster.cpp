@@ -22,6 +22,7 @@ class TestAutoPaster : public QObject
 private slots:
     void copiesTextPayload();
     void copiesRichTextWithPlainTextFallback();
+    void advertisesPlainTextBeforeHtmlForBrowserHeading();
     void copiesFilePayload();
     void copiesValidImagePayload();
     void rejectsMissingAndInvalidImagePayloads();
@@ -61,6 +62,33 @@ void TestAutoPaster::copiesRichTextWithPlainTextFallback()
     QVERIFY(mime->hasHtml());
     QVERIFY(mime->html().contains(QStringLiteral("<b>")));
     QCOMPARE(mime->text(), QStringLiteral("Hello world"));
+    const QStringList formats = mime->formats();
+    QVERIFY(formats.indexOf(QStringLiteral("text/plain")) >= 0);
+    QVERIFY(formats.indexOf(QStringLiteral("text/html")) >= 0);
+    QVERIFY(formats.indexOf(QStringLiteral("text/plain"))
+            < formats.indexOf(QStringLiteral("text/html")));
+}
+
+void TestAutoPaster::advertisesPlainTextBeforeHtmlForBrowserHeading()
+{
+    AutoPaster paster(nullptr);
+    ClipboardRecord record;
+    record.type = ContentType::RichText;
+    record.textData = QStringLiteral(
+        "<meta http-equiv=\"content-type\" content=\"text/html; charset=utf-8\">"
+        "<h1 class=\"style-scope ytd-watch-metadata\"><span dir=\"auto\" "
+        "class=\"style-scope yt-formatted-string\">Astra çıktı</span></h1>");
+
+    QVERIFY(paster.copyToClipboard(record));
+    const QMimeData *mime = QGuiApplication::clipboard()->mimeData();
+    QVERIFY(mime != nullptr);
+    QCOMPARE(mime->text(), QStringLiteral("Astra çıktı"));
+    QVERIFY(mime->html().contains(QStringLiteral("ytd-watch-metadata")));
+    const QStringList formats = mime->formats();
+    QVERIFY(formats.indexOf(QStringLiteral("text/plain")) >= 0);
+    QVERIFY(formats.indexOf(QStringLiteral("text/html")) >= 0);
+    QVERIFY(formats.indexOf(QStringLiteral("text/plain"))
+            < formats.indexOf(QStringLiteral("text/html")));
 }
 
 void TestAutoPaster::copiesFilePayload()

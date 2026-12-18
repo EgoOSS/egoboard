@@ -95,17 +95,21 @@ void TrayController::setupTrayIntegration()
         m_sni->setToolTipIconByPixmap(m_appIcon);
         m_sni->setStandardActionsEnabled(false);
         ensureMenu();
-        // Plasma normally imports this QMenu as a D-Bus menu and paints it
-        // with the shell palette. Ask KStatusNotifierItem to keep it local so
-        // it inherits Egoboard's active color scheme.
-        const bool hadNoDbusMenuFlag = qEnvironmentVariableIsSet("KSNI_NO_DBUSMENU");
-        const QByteArray previousNoDbusMenuFlag = qgetenv("KSNI_NO_DBUSMENU");
-        qputenv("KSNI_NO_DBUSMENU", QByteArrayLiteral("1"));
-        m_sni->setContextMenu(m_menu.data());
-        if (hadNoDbusMenuFlag)
-            qputenv("KSNI_NO_DBUSMENU", previousNoDbusMenuFlag);
-        else
-            qunsetenv("KSNI_NO_DBUSMENU");
+        if (TrayMenuModel::shouldUseDbusMenu(QGuiApplication::platformName())) {
+            // Plasma must render the menu: a local QMenu cannot be anchored to
+            // the Wayland click that arrived through D-Bus.
+            m_sni->setContextMenu(m_menu.data());
+        } else {
+            // On X11, the local menu preserves Egoboard's active color scheme.
+            const bool hadNoDbusMenuFlag = qEnvironmentVariableIsSet("KSNI_NO_DBUSMENU");
+            const QByteArray previousNoDbusMenuFlag = qgetenv("KSNI_NO_DBUSMENU");
+            qputenv("KSNI_NO_DBUSMENU", QByteArrayLiteral("1"));
+            m_sni->setContextMenu(m_menu.data());
+            if (hadNoDbusMenuFlag)
+                qputenv("KSNI_NO_DBUSMENU", previousNoDbusMenuFlag);
+            else
+                qunsetenv("KSNI_NO_DBUSMENU");
+        }
         connect(m_sni, &KStatusNotifierItem::activateRequested, this,
                 [this](bool active, const QPoint &) {
                     if (active)

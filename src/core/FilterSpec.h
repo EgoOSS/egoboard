@@ -104,16 +104,16 @@ struct FilterSpec {
     static FilterSpec fromJson(const QJsonObject &json)
     {
         FilterSpec filter;
-        filter.searchText = json.value(QLatin1String("searchText")).toString();
-        filter.excludeText = json.value(QLatin1String("excludeText")).toString();
-        filter.regexText = json.value(QLatin1String("regexText")).toString();
+        filter.searchText = json.value(QLatin1String("searchText")).toString().left(512);
+        filter.excludeText = json.value(QLatin1String("excludeText")).toString().left(512);
+        filter.regexText = json.value(QLatin1String("regexText")).toString().left(256);
         const int contentType = json.value(QLatin1String("contentType")).toInt(-1);
         filter.contentType = (contentType >= -1 && contentType <= int(ContentType::Files))
                                  ? contentType
                                  : -1;
         filter.fromMs = qMax<qint64>(0, json.value(QLatin1String("fromMs")).toInteger());
         filter.toMs = qMax<qint64>(0, json.value(QLatin1String("toMs")).toInteger());
-        filter.sourceApp = json.value(QLatin1String("sourceApp")).toString();
+        filter.sourceApp = json.value(QLatin1String("sourceApp")).toString().left(256);
         if (json.contains(QLatin1String("groupId"))) {
             const qint64 groupId = json.value(QLatin1String("groupId")).toInteger();
             // A non-positive group id matches nothing; dropping it keeps the

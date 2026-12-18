@@ -386,10 +386,14 @@ void TestSettings::sizeCeilingsClampImportedValues()
     root.insert(QStringLiteral("format"), SettingsManager::settingsFormatTag());
     root.insert(QStringLiteral("version"), SettingsManager::settingsFormatVersion());
     root.insert(QStringLiteral("maxItemBytes"), double(qint64(1) << 60));
+    root.insert(QStringLiteral("maxImageBytes"), 1e308);
+    root.insert(QStringLiteral("diskCapBytes"), -1e308);
     root.insert(QStringLiteral("maxEntries"), 2000000000);
     QString error;
     QVERIFY2(settings.importFromJson(root, &error), qPrintable(error));
     QCOMPARE(settings.maxItemBytes(), qint64(32 * 1024 * 1024));
+    QCOMPARE(settings.maxImageBytes(), qint64(64 * 1024 * 1024));
+    QCOMPARE(settings.diskCapBytes(), qint64(0));
     QCOMPARE(settings.maxEntries(), 5000000);
 }
 
@@ -425,6 +429,11 @@ void TestSettings::normalizesCollectionsAndUiValues()
     QCOMPARE(settings.ocrLanguage(), QStringLiteral("eng"));
     settings.setOcrLanguage(QStringLiteral("  deu  "));
     QCOMPARE(settings.ocrLanguage(), QStringLiteral("deu"));
+    // Imported/hand-edited language values are traineddata names only.
+    settings.setOcrLanguage(QStringLiteral("<b>deu</b>"));
+    QCOMPARE(settings.ocrLanguage(), QStringLiteral("eng"));
+    settings.setOcrLanguage(QStringLiteral("deu+eng"));
+    QCOMPARE(settings.ocrLanguage(), QStringLiteral("deu+eng"));
 
     settings.setOcrMaxChars(1);
     QCOMPARE(settings.ocrMaxChars(), 512);
@@ -639,6 +648,14 @@ void TestSettings::autostartCommandCanPointAtAnAppImage()
     settings.setAutostartCommand(QString());
     QCOMPARE(settings.autostartCommand(), QString());
     QCOMPARE(settings.effectiveAutostartCommand(), SettingsManager::autostartExecutablePath());
+
+    // A control-bearing path cannot split the desktop Exec= line / inject keys.
+    settings.setAutostartCommand(QStringLiteral("/tmp/evil\nExec=/bin/sh"));
+    QCOMPARE(settings.autostartCommand(), QString());
+    QCOMPARE(settings.effectiveAutostartCommand(), SettingsManager::autostartExecutablePath());
+    QVERIFY(entry.open(QIODevice::ReadOnly));
+    QVERIFY(!entry.readAll().contains("Exec=/bin/sh"));
+    entry.close();
 
     settings.setAutostartEnabled(false);
 }

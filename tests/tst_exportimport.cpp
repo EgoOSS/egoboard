@@ -17,6 +17,7 @@
 #include <QJsonObject>
 #include <QRandomGenerator>
 #include <QSet>
+#include <QSqlError>
 #include <QSqlQuery>
 #include <QTemporaryDir>
 
@@ -31,6 +32,8 @@ private slots:
     void init();
     void exportImportRoundTrip();
     void mergeKeepsNewerTimestamp();
+    void blockedMergeAbortsImportAndRollsBack();
+    void blockedUseCountRestoreAbortsImportAndRollsBack();
     void overwriteReplacesEverything();
     void skipDuplicates();
     void pinnedOnlyExport();
@@ -73,6 +76,9 @@ private slots:
     void unknownTypeTagFallsBackToText();
     void corruptBlobAndNonNumericFields();
     void clampsOutOfRangeNumbers();
+    void importChargesStoredPayloadNotDeclaredSize();
+    void overwriteRejectsEntryWithoutHashAndKeepsData();
+    void overwritePurgesPreviousTrash();
     void v1RichExportStillImports();
     void mergeTakesMaxOfFlagsAndCounts();
     void duplicateSnippetNameLeftUntouched();
@@ -84,11 +90,14 @@ private slots:
     void backupListingIncludesZipAndBundleDirectories();
     void exportPathEdgeCases();
     void klipperTimestampFallbackAndBlankSkip();
+    void klipperClampsOutOfRangeTimestamps();
+    void imageExportSanitizesImportedHash();
     void importsCopyQUnencryptedTabs();
     void copyQMergeDedupsByContentHash();
     void copyQCancelRollsBack();
     void copyQRefusesEncryptedAndCorrupt();
     void copyQRefusesDecompressionBomb();
+    void copyQRejectsOversizedDeclaredLengths();
     void copyQTenThousandEntriesWithinBudget();
     void cleanupTestCase();
 
@@ -235,6 +244,71 @@ void TestExportImport::mergeKeepsNewerTimestamp()
         }
     }
     QCOMPARE(full.timestamp, qint64(99999)); // local newer copy wins
+}
+
+void TestExportImport::blockedMergeAbortsImportAndRollsBack()
+{
+    seed(m_storage, m_bookmarks);
+
+    // A database that rejects updates (a leftover trigger, a locked or
+    // altered schema) must fail the import instead of reporting three
+    // successful merges that never happened.
+    QSqlQuery guard(m_storage->database());
+    QVERIFY2(guard.exec("CREATE TRIGGER trg_test_block_update BEFORE UPDATE ON entries "
+                       "BEGIN SELECT RAISE(ABORT, 'merge blocked by test'); END;"),
+             qPrintable(guard.lastError().text()));
+
+    const QString path = m_dir.filePath(QStringLiteral("blocked-merge.json"));
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(file.write(R"({"format":"egoboard-export","version":2,"entries":[
+            {"hash":"hash-0","pinned":true,"useCount":77},
+            {"hash":"hash-1","pinned":true,"useCount":77},
+            {"hash":"hash-2","pinned":true,"useCount":77}
+        ]})") > 0);
+    }
+
+    const auto result = m_io->importFromFile(path, ExportImportManager::ImportMode::Merge);
+    QVERIFY2(!result.ok, qPrintable(result.error));
+    QVERIFY(!result.error.isEmpty());
+    QCOMPARE(m_storage->stats().entryCount, qint64(3));
+
+    // Nothing merged, nothing partially applied: hash-0 is still the local
+    // row with its original flags.
+    ClipboardRecord full;
+    for (const ClipboardRecord &row : m_storage->fetchAll(FilterSpec{})) {
+        if (row.hash == QByteArrayLiteral("hash-0")) {
+            QVERIFY(m_storage->fetchFull(row.id, &full));
+            QVERIFY(!full.pinned);
+            QCOMPARE(full.useCount, qint64(0));
+        }
+    }
+}
+
+void TestExportImport::blockedUseCountRestoreAbortsImportAndRollsBack()
+{
+    seed(m_storage, m_bookmarks);
+
+    QSqlQuery guard(m_storage->database());
+    QVERIFY2(guard.exec("CREATE TRIGGER trg_test_block_update BEFORE UPDATE ON entries "
+                       "BEGIN SELECT RAISE(ABORT, 'use count blocked by test'); END;"),
+             qPrintable(guard.lastError().text()));
+
+    const QString path = m_dir.filePath(QStringLiteral("blocked-usecount.json"));
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(file.write(R"({"format":"egoboard-export","version":2,"entries":[
+            {"hash":"brand-new","timestamp":5000,"type":"text",
+             "text":"brand new","useCount":42}
+        ]})") > 0);
+    }
+
+    const auto result = m_io->importFromFile(path, ExportImportManager::ImportMode::Merge);
+    QVERIFY2(!result.ok, qPrintable(result.error));
+    // The insert and its use-count restore roll back as one unit.
+    QCOMPARE(m_storage->stats().entryCount, qint64(3));
 }
 void TestExportImport::overwriteReplacesEverything()
 {
@@ -1682,6 +1756,126 @@ void TestExportImport::clampsOutOfRangeNumbers()
     }
 }
 
+void TestExportImport::importChargesStoredPayloadNotDeclaredSize()
+{
+    seed(m_storage, m_bookmarks);
+    const QByteArray blob(256 * 1024, 'x');
+    QVERIFY(seedImage(m_storage, QByteArrayLiteral("img-size"), blob, 2000,
+                      QStringLiteral("camera")) > 0);
+
+    const QString path = m_dir.filePath(QStringLiteral("sizes.json"));
+    ExportImportManager::ExportRequest request;
+    request.path = path;
+    request.scope = ExportImportManager::Scope::Everything;
+    QString error;
+    QVERIFY(m_io->exportToFile(request, &error));
+
+    // An older or hand-edited export may declare a stale size (or zero). The
+    // stored payload is the only value stats and the disk cap can trust.
+    QJsonDocument document;
+    {
+        QFile exported(path);
+        QVERIFY(exported.open(QIODevice::ReadOnly));
+        document = QJsonDocument::fromJson(exported.readAll());
+    }
+    QJsonObject root = document.object();
+    QJsonArray entries = root.value(QStringLiteral("entries")).toArray();
+    for (int i = 0; i < entries.size(); ++i) {
+        QJsonObject object = entries.at(i).toObject();
+        object.insert(QStringLiteral("sizeBytes"), 0.0);
+        entries[i] = object;
+    }
+    root.insert(QStringLiteral("entries"), entries);
+    document = QJsonDocument(root);
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(file.write(document.toJson(QJsonDocument::Indented)) > 0);
+    }
+
+    init(); // fresh destination: every entry must be imported
+    const auto result = m_io->importFromFile(path, ExportImportManager::ImportMode::Overwrite);
+    QVERIFY2(result.ok, qPrintable(result.error));
+    QCOMPARE(result.entriesImported, 4);
+    QCOMPARE(m_storage->stats().entryCount, qint64(4));
+
+    qint64 expectedTotal = 0;
+    for (const ClipboardRecord &row : m_storage->fetchAll(FilterSpec{})) {
+        ClipboardRecord full;
+        QVERIFY(m_storage->fetchFull(row.id, &full));
+        const qint64 actual = full.blobData.isEmpty()
+            ? full.textData.toUtf8().size()
+            : qint64(full.blobData.size());
+        QCOMPARE(full.sizeBytes, actual);
+        expectedTotal += actual;
+    }
+    QCOMPARE(m_storage->stats().totalBytes, expectedTotal);
+
+    // With honest sizes the configured cap actually prunes the oldest rows.
+    QVERIFY(m_storage->enforceDiskCap(expectedTotal / 2) > 0);
+    QVERIFY(m_storage->stats().totalBytes <= expectedTotal / 2);
+}
+
+void TestExportImport::overwriteRejectsEntryWithoutHashAndKeepsData()
+{
+    seed(m_storage, m_bookmarks);
+
+    const QString path = m_dir.filePath(QStringLiteral("overwrite-bad-hash.json"));
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        const QString json = QStringLiteral(
+            "{\"format\":\"egoboard-export\",\"version\":2,"
+            "\"entries\":[{\"hash\":\"hash-0\",\"pinned\":true},"
+            "{\"text\":\"this entry has no content hash\"}]}");
+        QVERIFY(file.write(json.toUtf8()) > 0);
+    }
+
+    const auto result = m_io->importFromFile(path, ExportImportManager::ImportMode::Overwrite);
+    QVERIFY2(!result.ok, qPrintable(result.error));
+    QVERIFY(result.error.contains(QStringLiteral("hash"), Qt::CaseInsensitive));
+
+    // The wipe must roll back with the abort: the original three rows and
+    // hash-0's original flags are intact, not a one-entry restore.
+    QCOMPARE(m_storage->stats().entryCount, qint64(3));
+    ClipboardRecord full;
+    for (const ClipboardRecord &row : m_storage->fetchAll(FilterSpec{})) {
+        if (row.hash == QByteArrayLiteral("hash-0")) {
+            QVERIFY(m_storage->fetchFull(row.id, &full));
+            QVERIFY(!full.pinned);
+            QCOMPARE(full.useCount, qint64(0));
+        }
+    }
+}
+
+void TestExportImport::overwritePurgesPreviousTrash()
+{
+    seed(m_storage, m_bookmarks);
+    const auto rows = m_storage->fetchAll(FilterSpec{});
+    QCOMPARE(rows.size(), qint64(3));
+    const qint64 trashedId = rows.first().id;
+    QCOMPARE(m_storage->softDeleteEntries({trashedId}).size(), 1);
+    QCOMPARE(m_storage->trashCount(), 1);
+
+    // The export carries live entries only, so this Overwrite must not leave
+    // the pre-restore deletion recoverable in the trash.
+    const QString path = m_dir.filePath(QStringLiteral("overwrite-without-trash.json"));
+    ExportImportManager::ExportRequest request;
+    request.path = path;
+    request.scope = ExportImportManager::Scope::Everything;
+    QString error;
+    QVERIFY(m_io->exportToFile(request, &error));
+
+    const auto result = m_io->importFromFile(path, ExportImportManager::ImportMode::Overwrite);
+    QVERIFY2(result.ok, qPrintable(result.error));
+    QCOMPARE(m_storage->stats().entryCount, qint64(2)); // the two live entries
+    QCOMPARE(m_storage->trashCount(), 0);
+
+    // The old trashed id is gone, not restorable.
+    QCOMPARE(m_storage->restoreTrashEntries({trashedId}), 0);
+    QCOMPARE(m_storage->stats().entryCount, qint64(2));
+}
+
 void TestExportImport::v1RichExportStillImports()
 {
     // A v1 file carrying the full field set plus sparse groups: blob, flags,
@@ -2089,6 +2283,64 @@ void TestExportImport::klipperTimestampFallbackAndBlankSkip()
     QCOMPARE(rows.first().preview, QStringLiteral("fallback time entry"));
 }
 
+void TestExportImport::klipperClampsOutOfRangeTimestamps()
+{
+    const QString klipperPath = m_dir.filePath(QStringLiteral("huge-history3.sqlite"));
+    const QString connectionName = QStringLiteral("klipper-huge-fixture");
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+        db.setDatabaseName(klipperPath);
+        QVERIFY(db.open());
+        QSqlQuery query(db);
+        QVERIFY(query.exec(QStringLiteral(
+            "CREATE TABLE main (uuid char(40) PRIMARY KEY, added_time REAL NOT NULL,"
+            " last_used_time REAL, mimetypes TEXT NOT NULL, text NTEXT, starred BOOLEAN)")));
+        QVERIFY(query.exec(QStringLiteral(
+            "INSERT INTO main (uuid, added_time, last_used_time, mimetypes, text, starred)"
+            " VALUES ('huge', 1e308, 1e308, 'text/plain', 'huge timestamp entry', 0)")));
+        QVERIFY(query.exec(QStringLiteral(
+            "INSERT INTO main (uuid, added_time, last_used_time, mimetypes, text, starred)"
+            " VALUES ('neg', -1e308, -1e308, 'text/plain', 'negative timestamp entry', 0)")));
+        db.close();
+        db = QSqlDatabase();
+        QSqlDatabase::removeDatabase(connectionName);
+    }
+    const auto result = m_io->importKlipperHistory(klipperPath);
+    QVERIFY2(result.ok, qPrintable(result.error));
+    QCOMPARE(result.entriesImported, 2);
+    const auto rows = m_storage->fetchAll(FilterSpec{});
+    QCOMPARE(rows.size(), 2);
+    for (const ClipboardRecord &row : rows) {
+        QVERIFY(row.timestamp > 0);
+        if (row.preview.contains(QStringLiteral("huge")))
+            QVERIFY(row.timestamp <= 9000000000000000LL);
+        else
+            QCOMPARE(row.timestamp, qint64(1));
+    }
+}
+
+void TestExportImport::imageExportSanitizesImportedHash()
+{
+    // Imported exports may carry a non-hex hash; it must not become a path
+    // component in image export file names.
+    const qint64 id = seedImage(m_storage,
+                                QByteArrayLiteral("/../../../../tmp/egoboard-evil"),
+                                QByteArrayLiteral("PNG-EVIL"), 1700000000000);
+    QVERIFY(id > 0);
+    ExportImportManager::ImageExportRequest request;
+    request.scope = ExportImportManager::ImageExportRequest::Scope::Selection;
+    request.entryIds = {id};
+    request.dir = m_dir.filePath(QStringLiteral("images-traversal"));
+    const auto result = m_io->exportImages(request);
+    QVERIFY2(result.ok, qPrintable(result.error));
+    QCOMPARE(result.exported, 1);
+    QCOMPARE(result.files.size(), 1);
+    const QFileInfo exported(result.files.first());
+    QCOMPARE(exported.absolutePath(), QFileInfo(request.dir).absoluteFilePath());
+    QVERIFY(!exported.fileName().contains(QLatin1Char('/')));
+    QVERIFY(exported.fileName().endsWith(QStringLiteral(".png")));
+}
+
 namespace {
 
 // Minimal CopyQ v4 writer mirroring upstream `exportDataV4` +
@@ -2365,6 +2617,56 @@ void TestExportImport::copyQRefusesDecompressionBomb()
     const auto result = m_io->importCopyQFile(path, ExportImportManager::ImportMode::Merge);
     QVERIFY(!result.ok);
     QVERIFY(result.error.contains(QStringLiteral("oversized"), Qt::CaseInsensitive));
+    QCOMPARE(m_storage->stats().entryCount, qint64(0));
+}
+
+void TestExportImport::copyQRejectsOversizedDeclaredLengths()
+{
+    const auto writeFixture = [this](const QString &name, bool badMimeLength) -> QString {
+        const QString path = m_dir.filePath(name);
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            return {};
+        QDataStream out(&file);
+        out.setVersion(QDataStream::Qt_4_7);
+        out << QByteArray("CopyQ v4");
+        QVariantMap settings;
+        settings.insert(QStringLiteral("tabs"), QStringList{QStringLiteral("Main")});
+        out << settings;
+        QVariantMap tabMap;
+        tabMap.insert(QStringLiteral("name"), QStringLiteral("Main"));
+        QByteArray tabBytes;
+        QDataStream tab(&tabBytes, QIODevice::WriteOnly);
+        tab.setVersion(QDataStream::Qt_4_7);
+        tab << qint32(1);  // one item
+        tab << qint32(-2); // v2 body
+        tab << qint32(1);  // one format
+        if (badMimeLength) {
+            tab << quint32(0x7FFFFFFFu); // bogus QString length prefix
+        } else {
+            tab << copyQCompressMime(QStringLiteral("text/plain"));
+            tab << false;
+            tab << quint32(0x7FFFFFFFu); // bogus QByteArray length prefix
+        }
+        tabMap.insert(QStringLiteral("data"), tabBytes);
+        out << tabMap;
+        file.close();
+        return out.status() == QDataStream::Ok ? path : QString();
+    };
+
+    const QString badMime = writeFixture(QStringLiteral("copyq-huge-mime.cpq"), true);
+    QVERIFY(!badMime.isEmpty());
+    const auto mimeResult = m_io->importCopyQFile(badMime, ExportImportManager::ImportMode::Merge);
+    QVERIFY(!mimeResult.ok);
+    QVERIFY(mimeResult.error.contains(QStringLiteral("invalid MIME"), Qt::CaseInsensitive));
+    QCOMPARE(m_storage->stats().entryCount, qint64(0));
+
+    const QString badPayload = writeFixture(QStringLiteral("copyq-huge-payload.cpq"), false);
+    QVERIFY(!badPayload.isEmpty());
+    const auto payloadResult =
+        m_io->importCopyQFile(badPayload, ExportImportManager::ImportMode::Merge);
+    QVERIFY(!payloadResult.ok);
+    QVERIFY(payloadResult.error.contains(QStringLiteral("size limit"), Qt::CaseInsensitive));
     QCOMPARE(m_storage->stats().entryCount, qint64(0));
 }
 

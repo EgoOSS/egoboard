@@ -21,17 +21,27 @@ constexpr int kMaxDragIds = 1024;
 
 bool decodeIdList(const QByteArray &encoded, QList<qint64> *out)
 {
-    if (!out || encoded.isEmpty() || encoded.size() > kMaxDragBytes)
+    if (!out || encoded.size() < 4 || encoded.size() > kMaxDragBytes)
         return false;
     QDataStream stream(encoded);
     stream.setVersion(QDataStream::Qt_6_0);
-    QList<qint64> ids;
-    stream >> ids;
-    if (stream.status() != QDataStream::Ok || ids.size() > kMaxDragIds)
+    // Read the container's count prefix before the list operator can reserve
+    // memory from an attacker-controlled length (a tiny blob can claim 2^32-1
+    // elements; QDataStream would allocate before our size check ran).
+    quint32 count = 0;
+    stream >> count;
+    if (stream.status() != QDataStream::Ok || count > quint32(kMaxDragIds))
         return false;
-    for (const qint64 id : ids) {
-        if (id <= 0)
+    if (quint64(count) * sizeof(qint64) > quint64(encoded.size() - 4))
+        return false;
+    QList<qint64> ids;
+    ids.reserve(int(count));
+    for (quint32 i = 0; i < count; ++i) {
+        qint64 id = 0;
+        stream >> id;
+        if (stream.status() != QDataStream::Ok || id <= 0)
             return false;
+        ids.append(id);
     }
     *out = ids;
     return true;

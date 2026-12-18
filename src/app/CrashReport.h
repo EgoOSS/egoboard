@@ -26,6 +26,9 @@ constexpr qint64 kMaxLogBytes = 65536;
 constexpr int kMaxFrames = 64;
 constexpr qint64 kMaxBacktraceBytes = 32768;
 constexpr int kMaxToolOutputBytes = 16384;
+// A crash report JSON file is small by construction; refuse larger picks
+// before reading them into memory.
+constexpr qint64 kMaxReportFileBytes = 1024 * 1024;
 
 struct Frame {
     int index = -1;

@@ -15,6 +15,8 @@
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QStandardPaths>
+
+#include <cmath>
 namespace {
 const QString kGroupCapture = QStringLiteral("Capture");
 const QString kGroupGeneral = QStringLiteral("General");
@@ -60,6 +62,30 @@ QString normalizedColor(const QString &value)
 {
     const QColor color = QColor::fromString(value);
     return color.isValid() ? color.name(QColor::HexRgb) : QString();
+}
+
+// Paths written into a desktop entry must not carry control characters that
+// could split the Exec= line or inject extra keys into the autostart file.
+bool hasControlChars(const QString &path)
+{
+    for (const QChar c : path) {
+        const ushort u = c.unicode();
+        if (u < 0x20 || u == 0x7f)
+            return true;
+    }
+    return false;
+}
+
+// OCR language codes are traineddata names, not paths: keep the same alphabet
+// as OcrWorker::sanitizeLanguage so imported settings cannot store markup or
+// traversal-shaped values.
+QString sanitizedOcrLanguage(const QString &lang)
+{
+    const QString trimmed = lang.trimmed();
+    const QString value = trimmed.isEmpty() ? QStringLiteral("eng") : trimmed;
+    static const QRegularExpression allowed(
+        QStringLiteral("^[A-Za-z_@-]{2,32}(\\+[A-Za-z_@-]{2,32})*$"));
+    return allowed.match(value).hasMatch() ? value : QStringLiteral("eng");
 }
 
 // Desktop-entry argument quoting: Exec= is parsed without a shell, so quotes,
@@ -428,12 +454,17 @@ QString SettingsManager::autostartCommand() const
     const QString stored = m_config->group(kGroupGeneral).readEntry("AutostartCommand", QString());
     if (stored.isEmpty())
         return QString();
-    return QFileInfo(stored).absoluteFilePath();
+    const QString absolute = QFileInfo(stored).absoluteFilePath();
+    return hasControlChars(absolute) ? QString() : absolute;
 }
 
 void SettingsManager::setAutostartCommand(const QString &path)
 {
-    const QString normalized = path.isEmpty() ? QString() : QFileInfo(path).absoluteFilePath();
+    QString normalized;
+    if (!path.isEmpty()) {
+        const QString absolute = QFileInfo(path).absoluteFilePath();
+        normalized = hasControlChars(absolute) ? QString() : absolute;
+    }
     m_config->group(kGroupGeneral).writeEntry("AutostartCommand", normalized);
     // Keep the entry in step with the choice right away, not just on next start.
     ensureAutostartEntry();
@@ -497,12 +528,18 @@ QStringList SettingsManager::redactKinds() const
 
 void SettingsManager::setRedactKinds(const QStringList &kinds)
 {
+    constexpr int kMaxKinds = 64;
+    constexpr int kMaxKindChars = 64;
     QStringList cleaned;
-    cleaned.reserve(kinds.size());
+    cleaned.reserve(qMin(kinds.size(), kMaxKinds));
     for (QString kind : kinds) {
         kind = kind.trimmed();
-        if (!kind.isEmpty() && !cleaned.contains(kind))
+        if (kind.isEmpty() || kind.size() > kMaxKindChars)
+            continue;
+        if (!cleaned.contains(kind))
             cleaned << kind;
+        if (cleaned.size() >= kMaxKinds)
+            break;
     }
     m_config->group(kGroupHistory).writeEntry("RedactKinds", cleaned);
     save();
@@ -574,16 +611,49 @@ void SettingsManager::setMaxEntries(int maxEntries)
 
 QStringList SettingsManager::ignoredSourceApps() const
 {
-    return m_config->group(kGroupHistory).readEntry("IgnoredApps", QStringList());
+    const QStringList stored =
+        m_config->group(kGroupHistory).readEntry("IgnoredApps", QStringList());
+    constexpr int kMaxApps = 256;
+    constexpr int kMaxAppChars = 256;
+    if (stored.size() <= kMaxApps) {
+        // Fast path: only sanity-trim oversized entries from a hand-edited file.
+        bool clean = true;
+        for (const QString &a : stored) {
+            if (a.size() > kMaxAppChars) {
+                clean = false;
+                break;
+            }
+        }
+        if (clean)
+            return stored;
+    }
+    QStringList cleaned;
+    cleaned.reserve(qMin(stored.size(), kMaxApps));
+    for (const QString &raw : stored) {
+        const QString a = raw.trimmed();
+        if (a.isEmpty() || a.size() > kMaxAppChars || cleaned.contains(a))
+            continue;
+        cleaned << a;
+        if (cleaned.size() >= kMaxApps)
+            break;
+    }
+    return cleaned;
 }
 
 void SettingsManager::setIgnoredSourceApps(const QStringList &apps)
 {
+    constexpr int kMaxApps = 256;
+    constexpr int kMaxAppChars = 256;
     QStringList cleaned;
-    cleaned.reserve(apps.size());
+    cleaned.reserve(qMin(apps.size(), kMaxApps));
     for (QString a : apps) {
         a = a.trimmed();
-        if (!a.isEmpty()) cleaned << a;
+        if (a.isEmpty() || a.size() > kMaxAppChars)
+            continue;
+        if (!cleaned.contains(a))
+            cleaned << a;
+        if (cleaned.size() >= kMaxApps)
+            break;
     }
     cleaned.removeDuplicates();
     m_config->group(kGroupHistory).writeEntry("IgnoredApps", cleaned);
@@ -679,13 +749,13 @@ void SettingsManager::setOcrEnabled(bool enabled)
 
 QString SettingsManager::ocrLanguage() const
 {
-    return m_config->group(kGroupOcr).readEntry("Language", QStringLiteral("eng"));
+    return sanitizedOcrLanguage(
+        m_config->group(kGroupOcr).readEntry("Language", QStringLiteral("eng")));
 }
 
 void SettingsManager::setOcrLanguage(const QString &lang)
 {
-    const QString v = lang.trimmed().isEmpty() ? QStringLiteral("eng") : lang.trimmed();
-    m_config->group(kGroupOcr).writeEntry("Language", v);
+    m_config->group(kGroupOcr).writeEntry("Language", sanitizedOcrLanguage(lang));
     save();
 }
 
@@ -1716,8 +1786,18 @@ bool SettingsManager::importFromJson(const QJsonObject &root, QString *error)
     const auto getInt = [&root](const char *key) {
         return root.value(QLatin1String(key)).toInt();
     };
-    const auto getLong = [&root](const char *key) {
-        return qint64(root.value(QLatin1String(key)).toDouble());
+    const auto getLong = [&root](const char *key) -> qint64 {
+        const double value = root.value(QLatin1String(key)).toDouble();
+        if (!std::isfinite(value))
+            return 0;
+        // Converting an out-of-range double to qint64 is undefined behaviour;
+        // all byte-count settings clamp far below this bound anyway.
+        constexpr double kLimit = 9.0e15;
+        if (value >= kLimit)
+            return qint64(kLimit);
+        if (value <= -kLimit)
+            return qint64(-kLimit);
+        return qint64(value);
     };
     const auto getString = [&root](const char *key) {
         return root.value(QLatin1String(key)).toString();
@@ -1759,11 +1839,17 @@ bool SettingsManager::importFromJson(const QJsonObject &root, QString *error)
                 ui.deleteEntry(key);
         }
         const QJsonObject positions = root.value(QStringLiteral("quickPastePositions")).toObject();
-        for (auto it = positions.constBegin(); it != positions.constEnd(); ++it) {
+        constexpr int kMaxPositions = 32;
+        constexpr int kMaxScreenChars = 128;
+        int imported = 0;
+        for (auto it = positions.constBegin();
+             it != positions.constEnd() && imported < kMaxPositions; ++it) {
             const QJsonArray point = it.value().toArray();
-            if (it.key().isEmpty() || point.size() != 2)
+            if (it.key().isEmpty() || it.key().size() > kMaxScreenChars
+                || point.size() != 2)
                 continue;
             setQuickPastePos(it.key(), QPoint(point.at(0).toInt(), point.at(1).toInt()));
+            ++imported;
         }
     }
     if (has("autostartEnabled"))

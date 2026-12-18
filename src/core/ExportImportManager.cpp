@@ -9,10 +9,12 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QIODevice>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QSet>
@@ -21,6 +23,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <functional>
 #include <queue>
 #include <vector>
@@ -30,6 +33,48 @@ namespace {
 // Automatic backups: egoboard-backup-20260918-034512.json (name order is
 // chronological, which is what pruning relies on).
 constexpr auto kBackupPrefix = "egoboard-backup-";
+
+// JSON numbers are doubles; converting an out-of-range value to qint64 is
+// undefined behaviour. Clamp in double space before the cast (same policy as
+// the entry timestamp/size fields).
+qint64 clampedJsonInt64(const QJsonValue &value)
+{
+    const double raw = value.toDouble(0.0);
+    if (!std::isfinite(raw))
+        return 0;
+    constexpr double kLimit = 9.0e15;
+    if (raw >= kLimit)
+        return qint64(kLimit);
+    if (raw <= -kLimit)
+        return qint64(-kLimit);
+    return qint64(raw);
+}
+
+// Filename-safe prefix for image export: imported exports may carry a
+// non-hex historical hash, which must never contribute path separators or
+// dots. Hyphens/underscores stay allowed so pre-existing names are stable.
+QString safeHashPrefix(const QByteArray &hash)
+{
+    QString out;
+    out.reserve(8);
+    for (const QChar c : QString::fromLatin1(hash.left(8))) {
+        if (c.isLetterOrNumber() || c == QLatin1Char('-') || c == QLatin1Char('_'))
+            out.append(c);
+        if (out.size() >= 8)
+            break;
+    }
+    return out.isEmpty() ? QStringLiteral("nohash") : out;
+}
+
+QString safeExtension(const QString &extension)
+{
+    QString out;
+    for (const QChar c : extension.trimmed().toLower()) {
+        if (c.isLetterOrNumber() && out.size() < 8)
+            out.append(c);
+    }
+    return out.isEmpty() ? QStringLiteral("png") : out;
+}
 
 // One list line for an imported entry, matching the capture previews.
 QString singleLinePreview(const QString &text, int maxLength = 180)
@@ -44,19 +89,27 @@ QString singleLinePreview(const QString &text, int maxLength = 180)
 
 bool writeTextFile(const QString &path, const QString &content, QString *error)
 {
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    // Write to a temporary file and rename only after a full write: a
+    // disk-full or interrupted export must not leave a truncated file that
+    // looks valid (and could later wipe history on an Overwrite import).
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
         if (error)
             *error = QObject::tr("Cannot write %1: %2").arg(path, file.errorString());
         return false;
     }
     const QByteArray payload = content.toUtf8();
     if (file.write(payload) != payload.size()) {
+        file.cancelWriting();
         if (error)
             *error = QObject::tr("Write to %1 failed: %2").arg(path, file.errorString());
         return false;
     }
-    file.close();
+    if (!file.commit()) {
+        if (error)
+            *error = QObject::tr("Cannot write %1: %2").arg(path, file.errorString());
+        return false;
+    }
     // Exports can hold passwords: never leave them world-readable.
     QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
     return true;
@@ -275,7 +328,7 @@ QString imageFileBaseName(const ClipboardRecord &record)
 {
     const QString stamp = QDateTime::fromMSecsSinceEpoch(record.timestamp)
                               .toString(QStringLiteral("yyyyMMdd-HHmmss-zzz"));
-    const QString hash = QString::fromLatin1(record.hash.left(8));
+    const QString hash = safeHashPrefix(record.hash);
     return QStringLiteral("egoboard-%1-%2-%3").arg(stamp).arg(record.id).arg(hash);
 }
 
@@ -321,6 +374,77 @@ constexpr int kMaxBlobBytes = 10 * 1024 * 1024;
 // file whose header promises more than this cap — nothing that passes the
 // downstream kMaxTextChars/kMaxBlobBytes limits can ever need that much.
 constexpr qint64 kMaxUncompressedBytes = 32LL * 1024 * 1024;
+
+// Reads a Qt length-prefixed QByteArray/QString only after validating the
+// declared length against both the caller's cap and the bytes actually left
+// in the stream. QDataStream's own operators allocate from the prefix before
+// checking the device, so a tiny crafted CopyQ file could announce gigabytes.
+bool readBoundedBytes(QDataStream *stream, qint64 capBytes, QByteArray *out)
+{
+    quint32 length = 0;
+    *stream >> length;
+    if (stream->status() != QDataStream::Ok)
+        return false;
+    if (length == 0xffffffffu) { // Qt null QByteArray
+        out->clear();
+        return true;
+    }
+    if (qint64(length) > capBytes) {
+        stream->setStatus(QDataStream::ReadCorruptData);
+        return false;
+    }
+    QIODevice *device = stream->device();
+    if (device && !device->isSequential() && qint64(length) > device->bytesAvailable()) {
+        stream->setStatus(QDataStream::ReadPastEnd);
+        return false;
+    }
+    QByteArray bytes;
+    bytes.resize(qsizetype(length));
+    if (length > 0) {
+        const int got = stream->readRawData(bytes.data(), int(length));
+        if (got != int(length)) {
+            stream->setStatus(QDataStream::ReadPastEnd);
+            return false;
+        }
+    }
+    *out = bytes;
+    return true;
+}
+
+bool readBoundedString(QDataStream *stream, qint64 capBytes, QString *out)
+{
+    QByteArray raw;
+    if (!readBoundedBytes(stream, capBytes, &raw))
+        return false;
+    if (raw.size() % 2 != 0) {
+        stream->setStatus(QDataStream::ReadCorruptData);
+        return false;
+    }
+    // Re-frame the already bounded bytes with the length prefix QDataStream
+    // expects and decode through it, so byte order/version follow the outer
+    // stream exactly. The allocation is bounded by capBytes either way.
+    QByteArray framed;
+    framed.reserve(4 + raw.size());
+    {
+        QDataStream prefix(&framed, QIODevice::WriteOnly);
+        prefix.setVersion(stream->version());
+        prefix.setByteOrder(stream->byteOrder());
+        prefix << quint32(raw.size());
+    }
+    framed.append(raw);
+    QDataStream inner(framed);
+    inner.setVersion(stream->version());
+    inner.setByteOrder(stream->byteOrder());
+    inner.setFloatingPointPrecision(stream->floatingPointPrecision());
+    QString decoded;
+    inner >> decoded;
+    if (inner.status() != QDataStream::Ok) {
+        stream->setStatus(QDataStream::ReadCorruptData);
+        return false;
+    }
+    *out = decoded;
+    return true;
+}
 
 // Reads the qCompress header (4-byte big-endian expected size) and refuses
 // payloads that announce an expansion past the cap. Malformed/short payloads
@@ -393,7 +517,12 @@ bool readItemV2Body(QDataStream *stream, QVariantMap *data, QString *error)
     }
     for (qint32 i = 0; i < mapSize; ++i) {
         QString compressed;
-        *stream >> compressed;
+        constexpr qint64 kMaxMimeChars = 4096;
+        if (!readBoundedString(stream, kMaxMimeChars, &compressed)) {
+            if (error)
+                *error = QObject::tr("Corrupt CopyQ export: invalid MIME type.");
+            return false;
+        }
         bool mimeOk = false;
         const QString mime = decompressMime(compressed, &mimeOk);
         if (stream->status() != QDataStream::Ok || !mimeOk) {
@@ -405,7 +534,11 @@ bool readItemV2Body(QDataStream *stream, QVariantMap *data, QString *error)
         bool compressFlag = false;
         *stream >> compressFlag;
         QByteArray payload;
-        *stream >> payload;
+        if (!readBoundedBytes(stream, kMaxPayloadBytes, &payload)) {
+            if (error)
+                *error = QObject::tr("Corrupt CopyQ export: item payload exceeds the size limit.");
+            return false;
+        }
         if (stream->status() != QDataStream::Ok) {
             if (error)
                 *error = QObject::tr("Corrupt CopyQ export: cannot read item data.");
@@ -479,9 +612,18 @@ bool readOneItem(QDataStream *stream, QVariantMap *data, QString *error)
     }
     for (qint32 i = 0; i < marker; ++i) {
         QString mime;
-        *stream >> mime;
+        constexpr qint64 kMaxMimeChars = 4096;
+        if (!readBoundedString(stream, kMaxMimeChars, &mime)) {
+            if (error)
+                *error = QObject::tr("Corrupt CopyQ export: invalid MIME type.");
+            return false;
+        }
         QByteArray payload;
-        *stream >> payload;
+        if (!readBoundedBytes(stream, kMaxPayloadBytes, &payload)) {
+            if (error)
+                *error = QObject::tr("Corrupt CopyQ export: item payload exceeds the size limit.");
+            return false;
+        }
         if (stream->status() != QDataStream::Ok) {
             if (error)
                 *error = QObject::tr("Corrupt CopyQ export: cannot read item data.");
@@ -562,8 +704,7 @@ bool readTabs(const QString &path, QVector<Tab> *tabs, QString *error)
     QDataStream in(&file);
     in.setVersion(QDataStream::Qt_4_7);
     QByteArray header;
-    in >> header;
-    if (in.status() != QDataStream::Ok) {
+    if (!readBoundedBytes(&in, 1024, &header) || in.status() != QDataStream::Ok) {
         if (error)
             *error = QObject::tr("%1 is not a CopyQ export (cannot read its header).").arg(path);
         return false;
@@ -658,8 +799,8 @@ bool readTabs(const QString &path, QVector<Tab> *tabs, QString *error)
     }
     if (header.startsWith("CopyQ v2") || header.startsWith("CopyQ v1")) {
         QString tabName;
-        in >> tabName;
-        if (in.status() != QDataStream::Ok || tabName.isEmpty()) {
+        if (!readBoundedString(&in, 4096, &tabName) || in.status() != QDataStream::Ok
+            || tabName.isEmpty()) {
             if (error)
                 *error = QObject::tr("Corrupt CopyQ export: cannot read its tab.");
             return false;
@@ -1116,8 +1257,10 @@ bool ExportImportManager::exportToFile(const ExportRequest &request, QString *er
     root.insert(QStringLiteral("snippets"), snippetArray);
     root.insert(QStringLiteral("savedSearches"), searchArray);
 
-    QFile file(request.path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    // Atomic replace: a failed/interrupted export must not truncate the
+    // previous good export (it could be imported later as Overwrite).
+    QSaveFile file(request.path);
+    if (!file.open(QIODevice::WriteOnly)) {
         if (error)
             *error = QObject::tr("Cannot write %1: %2")
                          .arg(request.path, file.errorString());
@@ -1125,11 +1268,17 @@ bool ExportImportManager::exportToFile(const ExportRequest &request, QString *er
     }
     const QByteArray payload = QJsonDocument(root).toJson(QJsonDocument::Indented);
     if (file.write(payload) != payload.size()) {
+        file.cancelWriting();
         if (error)
             *error = QObject::tr("Write to %1 failed: %2").arg(request.path, file.errorString());
         return false;
     }
-    file.close();
+    if (!file.commit()) {
+        if (error)
+            *error = QObject::tr("Cannot write %1: %2")
+                         .arg(request.path, file.errorString());
+        return false;
+    }
     // Full history (incl. secrets) as plaintext: owner-only.
     QFile::setPermissions(request.path, QFile::ReadOwner | QFile::WriteOwner);
     return true;
@@ -1319,8 +1468,9 @@ ExportImportManager::exportImages(const ImageExportRequest &request,
                 return false;
             }
             if (!encodedExtension.trimmed().isEmpty())
-                extension = encodedExtension.trimmed().toLower();
+                extension = encodedExtension;
         }
+        extension = safeExtension(extension);
         const QString stem = imageFileBaseName(record);
         QString name = stem + QLatin1Char('.') + extension;
         QString path;
@@ -1599,6 +1749,12 @@ ExportImportManager::importFromFile(const QString &path, ImportMode mode,
     // One transaction and no per-row signals for the whole import: the single
     // storageReset() at the end tells every view to reload.
     const bool bulk = m_storage->beginBulk();
+    if (!bulk) {
+        // Continuing without the transaction would let Overwrite wipe data
+        // with no rollback if a later step fails or is canceled.
+        result.error = tr("Cannot start the import transaction — nothing was imported.");
+        return result;
+    }
 
     if (mode == ImportMode::Overwrite) {
         // A self-contained backup replaces every piece of user data it carries.
@@ -1608,6 +1764,12 @@ ExportImportManager::importFromFile(const QString &path, ImportMode mode,
         wipe.exec(QStringLiteral("DELETE FROM tags")); // entry links already cascaded
         wipe.exec(QStringLiteral("DELETE FROM snippets"));
         wipe.exec(QStringLiteral("DELETE FROM saved_searches"));
+        // Replace-everything must not leave the previous trash behind: a
+        // restored entry id must not come back from the old trash, and secrets
+        // deleted before the restore must not stay recoverable in it.
+        // purgeTrash joins the import transaction (SQLite does not nest), so a
+        // failure or cancel rolls the trash purge back with the rest.
+        m_storage->purgeTrash(QDateTime::currentMSecsSinceEpoch());
     }
 
     // --- groups: map imported ids to local ids by matching full path --------
@@ -1616,11 +1778,11 @@ ExportImportManager::importFromFile(const QString &path, ImportMode mode,
     for (const auto &value : groupArray) {
         const QJsonObject object = value.toObject();
         BookmarkGroup group;
-        group.id = qint64(object.value(QStringLiteral("id")).toDouble());
-        group.parentId = qint64(object.value(QStringLiteral("parentId")).toDouble());
-        group.name = object.value(QStringLiteral("name")).toString();
-        group.color = object.value(QStringLiteral("color")).toString();
-        group.icon = object.value(QStringLiteral("icon")).toString();
+        group.id = clampedJsonInt64(object.value(QStringLiteral("id")));
+        group.parentId = clampedJsonInt64(object.value(QStringLiteral("parentId")));
+        group.name = object.value(QStringLiteral("name")).toString().left(256);
+        group.color = object.value(QStringLiteral("color")).toString().left(64);
+        group.icon = object.value(QStringLiteral("icon")).toString().left(128);
         if (group.id != 0 && !group.name.isEmpty())
             importedGroups.append(group);
     }
@@ -1774,9 +1936,17 @@ ExportImportManager::importFromFile(const QString &path, ImportMode mode,
         record.hash = object.value(QStringLiteral("hash")).toString().toLatin1();
         // Hash is the dedup key (bound, never interpolated): accept the
         // historical non-hex test vectors too, but bound length so a crafted
-        // file cannot bloat memory. Empty still skips.
-        if (record.hash.isEmpty() || record.hash.size() > 256)
+        // file cannot bloat memory. An Overwrite replaces the whole history, so
+        // an entry without a usable hash must abort the import instead of
+        // being skipped after the wipe: that would report success with a
+        // damaged or empty restore.
+        if (record.hash.isEmpty() || record.hash.size() > 256) {
+            if (mode == ImportMode::Overwrite)
+                return abortImport(tr("Import aborted: entry %1 has a missing or invalid "
+                                     "content hash — nothing was imported.")
+                                       .arg(entryDone));
             continue;
+        }
         const double timestampValue =
             object.value(QStringLiteral("timestamp")).toDouble();
         record.timestamp = timestampValue > 0.0
@@ -1796,6 +1966,12 @@ ExportImportManager::importFromFile(const QString &path, ImportMode mode,
         record.sizeBytes = sizeValue > 0.0
             ? qint64(qMin(sizeValue, kMaxImportSizeBytes))
             : 0;
+        // Charge the payload that is actually stored, not the exporter's
+        // declaration (it can be stale or hand-edited): stats and the disk
+        // cap must see the real row cost.
+        record.sizeBytes = record.hasBlob && !record.blobData.isEmpty()
+            ? qint64(record.blobData.size())
+            : record.textData.toUtf8().size();
         record.pinned = object.value(QStringLiteral("pinned")).toBool(false);
         record.sensitive = object.value(QStringLiteral("sensitive")).toBool(false);
         record.useCount = qBound(0, object.value(QStringLiteral("useCount")).toInt(), 1000000000);
@@ -1823,18 +1999,29 @@ ExportImportManager::importFromFile(const QString &path, ImportMode mode,
             }
             if (mode == ImportMode::Merge) {
                 ClipboardRecord existing;
-                if (m_storage->fetchFull(*existingId, &existing)) {
-                    mergeUpdate.bindValue(
+                if (!m_storage->fetchFull(*existingId, &existing)) {
+                    qWarning("egoboard: import could not read existing entry %llu",
+                             static_cast<unsigned long long>(*existingId));
+                    return abortImport(tr("Import failed while reading an existing entry."));
+                }
+                mergeUpdate.bindValue(
                         QStringLiteral(":ts"),
                         qMax(existing.timestamp, record.timestamp));
-                    mergeUpdate.bindValue(QStringLiteral(":p"), record.pinned ? 1 : 0);
-                    mergeUpdate.bindValue(QStringLiteral(":uc"), record.useCount);
-                    mergeUpdate.bindValue(QStringLiteral(":s"), record.sensitive ? 1 : 0);
-                    mergeUpdate.bindValue(QStringLiteral(":id"), *existingId);
-                    mergeUpdate.exec();
-                    if (!record.ocrText.isEmpty() && existing.ocrText.isEmpty())
-                        m_storage->setOcrText(*existingId, record.ocrText);
+                mergeUpdate.bindValue(QStringLiteral(":p"), record.pinned ? 1 : 0);
+                mergeUpdate.bindValue(QStringLiteral(":uc"), record.useCount);
+                mergeUpdate.bindValue(QStringLiteral(":s"), record.sensitive ? 1 : 0);
+                mergeUpdate.bindValue(QStringLiteral(":id"), *existingId);
+                if (!mergeUpdate.exec()) {
+                    // A failed metadata merge must not be reported as a
+                    // successful merge (or leave a partial row behind):
+                    // roll the whole import back and say so.
+                    qWarning("egoboard: import merge failed: %s",
+                             qPrintable(mergeUpdate.lastError().text()));
+                    return abortImport(tr("Import failed while merging an existing entry: %1")
+                                           .arg(mergeUpdate.lastError().text()));
                 }
+                if (!record.ocrText.isEmpty() && existing.ocrText.isEmpty())
+                    m_storage->setOcrText(*existingId, record.ocrText);
                 applyImportedTags(*existingId, tagNames);
                 ++result.entriesMerged;
                 continue;
@@ -1853,7 +2040,12 @@ ExportImportManager::importFromFile(const QString &path, ImportMode mode,
             // insertOrUpdate resets use_count; restore imported value.
             fixUseCount.bindValue(QStringLiteral(":uc"), record.useCount);
             fixUseCount.bindValue(QStringLiteral(":id"), insertedId);
-            fixUseCount.exec();
+            if (!fixUseCount.exec()) {
+                qWarning("egoboard: import use-count restore failed: %s",
+                         qPrintable(fixUseCount.lastError().text()));
+                return abortImport(tr("Import failed while restoring an imported entry: %1")
+                                       .arg(fixUseCount.lastError().text()));
+            }
             if (!record.ocrText.isEmpty())
                 m_storage->setOcrText(insertedId, record.ocrText);
             applyImportedTags(insertedId, tagNames);
@@ -1867,7 +2059,8 @@ ExportImportManager::importFromFile(const QString &path, ImportMode mode,
     for (const auto &value : membershipArray) {
         const QJsonObject object = value.toObject();
         const QByteArray hash = object.value(QStringLiteral("entryHash")).toString().toLatin1();
-        const qint64 importedGroupId = qint64(object.value(QStringLiteral("groupId")).toDouble());
+        const qint64 importedGroupId =
+            clampedJsonInt64(object.value(QStringLiteral("groupId")));
         const qint64 localGroupId = groupIdMap.value(importedGroupId, 0);
         const qint64 localEntryId = entryIdByHash.value(hash, 0);
         if (localGroupId != 0 && localEntryId != 0)
@@ -1908,9 +2101,10 @@ ExportImportManager::importFromFile(const QString &path, ImportMode mode,
         insert.bindValue(QStringLiteral(":name"), name);
         insert.bindValue(QStringLiteral(":template"), plainTemplate);
         insert.bindValue(QStringLiteral(":shortcut"),
-                         object.value(QStringLiteral("shortcut")).toString());
+                         object.value(QStringLiteral("shortcut")).toString().left(128));
         insert.bindValue(QStringLiteral(":created"),
-                         qint64(object.value(QStringLiteral("createdMs")).toDouble()));
+                         qMax<qint64>(0, clampedJsonInt64(
+                                              object.value(QStringLiteral("createdMs")))));
         if (insert.exec()) {
             importedSnippetNames.insert(key);
             ++result.snippetsImported;
@@ -1940,6 +2134,9 @@ ExportImportManager::importFromFile(const QString &path, ImportMode mode,
         if (m_storage->addSavedSearch(name, filter) != 0)
             ++result.savedSearchesImported;
     }
+
+    if (isCanceled())
+        return abortImport(tr("Import canceled before it finished — nothing was imported."));
 
     if (bulk)
         m_storage->endBulk(true);
@@ -2151,19 +2348,30 @@ ExportImportManager::importKlipperHistory(const QString &databasePath, std::atom
                 result.error = tr("%1 is not a Klipper history database (%2)")
                                    .arg(databasePath, query.lastError().text());
             } else {
+                constexpr int kMaxKlipperRows = 500000;
+                constexpr int kMaxKlipperTextChars = 1024 * 1024;
                 int readRows = 0;
+                bool tooManyRows = false;
                 while (query.next()) {
                     if (++readRows % 256 == 0 && isCanceled())
                         break; // the isCanceled() check below aborts before any import
-                    const QString text = query.value(0).toString();
+                    if (records.size() >= kMaxKlipperRows) {
+                        tooManyRows = true;
+                        break;
+                    }
+                    const QString text =
+                        query.value(0).toString().left(kMaxKlipperTextChars);
                     if (text.trimmed().isEmpty()) {
                         ++result.entriesSkipped; // image items carry no text
                         continue;
                     }
                     double added = query.value(1).toDouble();
                     const double used = query.value(2).toDouble();
-                    if (added <= 0)
+                    if (!std::isfinite(added) || added <= 0)
                         added = used;
+                    qint64 timestampMs = 1;
+                    if (std::isfinite(added) && added > 0.0)
+                        timestampMs = qint64(qMin(added * 1000.0, 9.0e15));
 
                     ClipboardRecord record;
                     record.type = ContentType::Text;
@@ -2171,7 +2379,7 @@ ExportImportManager::importKlipperHistory(const QString &databasePath, std::atom
                     record.preview = singleLinePreview(text);
                     const QByteArray textUtf8 = text.toUtf8();
                     record.sizeBytes = textUtf8.size();
-                    record.timestamp = qMax<qint64>(1, qint64(added * 1000.0));
+                    record.timestamp = timestampMs;
                     record.sourceApp = QStringLiteral("klipper");
                     record.pinned = query.value(3).toBool();
                     QCryptographicHash entryHash(QCryptographicHash::Sha256);
@@ -2179,6 +2387,11 @@ ExportImportManager::importKlipperHistory(const QString &databasePath, std::atom
                     entryHash.addData(textUtf8);
                     record.hash = entryHash.result().toHex();
                     records.append(record);
+                }
+                if (tooManyRows) {
+                    result.error = tr("%1 holds too many entries to import (max %2).")
+                                       .arg(databasePath)
+                                       .arg(kMaxKlipperRows);
                 }
             }
             db.close();
@@ -2195,6 +2408,10 @@ ExportImportManager::importKlipperHistory(const QString &databasePath, std::atom
 
     // One transaction and one refresh for the whole import.
     const bool bulk = m_storage->beginBulk();
+    if (!bulk) {
+        result.error = tr("Cannot start the import transaction — nothing was imported.");
+        return result;
+    }
     const int klipperTotal = records.size();
     int klipperDone = 0;
     for (const ClipboardRecord &record : records) {
@@ -2312,6 +2529,12 @@ ExportImportManager::ImportResult ExportImportManager::importCopyQFile(
     // CopyQ carries history only (tabs are flattened, groups have no mapping):
     // Overwrite replaces the history and keeps the user's groups/tags.
     const bool bulk = m_storage->beginBulk();
+    if (!bulk) {
+        // Without the transaction, Overwrite's clearHistory would commit on
+        // its own and a later cancel/failure could leave partial data.
+        result.error = tr("Cannot start the import transaction — nothing was imported.");
+        return result;
+    }
     if (mode == ImportMode::Overwrite)
         m_storage->clearHistory(true);
     const int total = pending.size() + result.entriesSkipped;

@@ -44,6 +44,13 @@ inline bool isVisible(Mode mode, qint64 entryCount)
     return entryCount > 0;
 }
 
+// Wayland requires the shell to own tray popups; local QMenu popups from a
+// D-Bus callback have no input event to anchor them.
+inline bool shouldUseDbusMenu(const QString &platformName)
+{
+    return platformName == QLatin1String("wayland");
+}
+
 inline QString tr(const char *text)
 {
     return QCoreApplication::translate("TrayController", text);

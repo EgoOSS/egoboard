@@ -13,6 +13,7 @@
 #include <QIcon>
 #include <QImageReader>
 #include <QJsonDocument>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QTimer>
@@ -34,8 +35,19 @@ int runCrashReportMode(const QString &targetDir, const QString &reportFile, bool
             QTextStream(stderr) << QStringLiteral("Cannot read %1.\n").arg(reportFile);
             return 1;
         }
+        if (file.size() > CrashReport::kMaxReportFileBytes) {
+            QTextStream(stderr)
+                << QStringLiteral("%1 is too large to be a crash report.\n").arg(reportFile);
+            return 1;
+        }
+        const QByteArray raw = file.read(CrashReport::kMaxReportFileBytes + 1);
+        if (raw.size() > CrashReport::kMaxReportFileBytes) {
+            QTextStream(stderr)
+                << QStringLiteral("%1 is too large to be a crash report.\n").arg(reportFile);
+            return 1;
+        }
         QJsonParseError parseError{};
-        const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &parseError);
+        const QJsonDocument document = QJsonDocument::fromJson(raw, &parseError);
         if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
             QTextStream(stderr)
                 << QStringLiteral("%1 is not a valid report file.\n").arg(reportFile);
@@ -65,19 +77,18 @@ int runCrashReportMode(const QString &targetDir, const QString &reportFile, bool
         QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz"));
     const QString path =
         dir.filePath(QStringLiteral("egoboard-report-%1.json").arg(stamp));
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
         QTextStream(stderr)
             << QStringLiteral("Cannot write %1: %2.\n").arg(path, file.errorString());
         return 1;
     }
     const QByteArray payload = QJsonDocument(CrashReport::toJson(data)).toJson(QJsonDocument::Indented);
-    if (file.write(payload) != payload.size()) {
+    if (file.write(payload) != payload.size() || !file.commit()) {
         QTextStream(stderr)
             << QStringLiteral("Write to %1 failed: %2.\n").arg(path, file.errorString());
         return 1;
     }
-    file.close();
     // The bundle is redacted, but it still lists apps and session details:
     // keep it owner-only instead of the umask's typical 0644 in /tmp.
     QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);

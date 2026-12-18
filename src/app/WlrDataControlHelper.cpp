@@ -1,6 +1,7 @@
 #include "WlrDataControlHelper.h"
 #include "ActiveWindowTracker.h"
 #include "CaptureGate.h"
+#include "ClipboardText.h"
 #include "SettingsManager.h"
 #include "SensitiveDataDetector.h"
 
@@ -37,6 +38,10 @@ namespace {
 constexpr qint64 kMaxOfferBytes = 5 * 1024 * 1024;
 constexpr qint64 kReadBudgetMs = 1200; // total mime-read budget per selection
 constexpr qint64 kMaxImagePixels = 16 * 1024 * 1024;
+// A clipboard source can advertise an unbounded list of MIME types. Keep only
+// a bounded, sane set per offer so the capture path cannot be flooded.
+constexpr int kMaxOfferMimes = 256;
+constexpr int kMaxMimeChars = 256;
 // wl_seat may not exist yet when the manager becomes active (the seat
 // registry entry races us); retry on a timer, but bounded — a compositor
 // that never publishes a seat must not keep the helper polling forever.
@@ -121,10 +126,12 @@ QHash<QString, QByteArray> readMimeFdsOffThread(QVector<QPair<QString, int>> job
     QElapsedTimer budget;
     budget.start();
     for (const auto &job : jobs) {
-        if (budget.elapsed() >= budgetMs)
-            break;
         const QString mime = job.first;
         const int fd = job.second;
+        if (budget.elapsed() >= budgetMs) {
+            close(fd); // never leak a pipe fd when the shared budget runs out
+            continue;
+        }
         QByteArray data;
         data.reserve(4096);
         while (data.size() < cap && budget.elapsed() < budgetMs) {
@@ -259,7 +266,28 @@ QStringList applyRedactionLocal(ClipboardRecord *record, const QString &plainSou
     SensitiveDataDetector::RedactionResult html =
         SensitiveDataDetector::redact(record->textData, enabledKinds);
     const QStringList htmlCustom = redactCustomPatterns(&html.text, settings);
-    if (html.redactedCount == 0 && htmlCustom.isEmpty()) return {};
+    if (html.redactedCount == 0 && htmlCustom.isEmpty()) {
+        // The raw HTML did not match (for example an entity-encoded secret),
+        // but the visible text did. Never persist the unredacted payload in
+        // Redact mode: fall back to a redacted plain-text record.
+        SensitiveDataDetector::RedactionResult plain =
+            SensitiveDataDetector::redact(plainSource.left(1024 * 1024), enabledKinds);
+        const QStringList plainCustom = redactCustomPatterns(&plain.text, settings);
+        if (plain.redactedCount == 0 && plainCustom.isEmpty()) return {};
+        const bool truncated = record->preview.endsWith(QChar(0x2026));
+        record->type = ContentType::Text;
+        record->textData = plain.text;
+        const QByteArray plainUtf8 = plain.text.toUtf8();
+        record->sizeBytes = plainUtf8.size();
+        record->preview = singleLineLocal(plain.text);
+        if (truncated) record->preview += QStringLiteral(" …");
+        record->hash = hashPayloadLocal(ContentType::Text, plainUtf8);
+        record->sensitive = true;
+        redactedKinds = plain.redactedKinds;
+        for (const QString &kind : plainCustom)
+            if (!redactedKinds.contains(kind)) redactedKinds.append(kind);
+        return redactedKinds;
+    }
     SensitiveDataDetector::RedactionResult plain =
         SensitiveDataDetector::redact(plainSource, enabledKinds);
     (void)redactCustomPatterns(&plain.text, settings);
@@ -613,22 +641,34 @@ void WlrDataControlHelper::onExtDeviceSelection(void *offerId, bool primary) {
 }
 
 void WlrDataControlHelper::onOfferMime(void *offerId, const QString &mime) {
+    if (mime.isEmpty() || mime.size() > kMaxMimeChars)
+        return;
     auto it = m_offers.find(offerId);
-    if (it == m_offers.end()) { OfferState st; st.id = offerId; st.mimes.append(mime); m_offers.insert(offerId, st); }
-    else it->mimes.append(mime);
+    if (it == m_offers.end()) {
+        OfferState st; st.id = offerId; st.mimes.append(mime); m_offers.insert(offerId, st);
+        return;
+    }
+    if (it->mimes.size() < kMaxOfferMimes && !it->mimes.contains(mime))
+        it->mimes.append(mime);
 }
 
 void WlrDataControlHelper::onExtOfferMime(void *offerId, const QString &mime) {
+    if (mime.isEmpty() || mime.size() > kMaxMimeChars)
+        return;
     auto it = m_extOffers.find(offerId);
-    if (it == m_extOffers.end()) { OfferState st; st.id = offerId; st.mimes.append(mime); m_extOffers.insert(offerId, st); }
-    else it->mimes.append(mime);
+    if (it == m_extOffers.end()) {
+        OfferState st; st.id = offerId; st.mimes.append(mime); m_extOffers.insert(offerId, st);
+        return;
+    }
+    if (it->mimes.size() < kMaxOfferMimes && !it->mimes.contains(mime))
+        it->mimes.append(mime);
 }
 
 void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
 {
     // Privacy check + record build; the capture-type filter runs at the end.
     if (!mimeData) return;
-    const QString text = mimeData->text();
+    const QString plainText = ClipboardText::plainText(mimeData);
     ClipboardRecord record;
     const qint64 maxStore = m_settings ? m_settings->maxItemBytes() : kMaxOfferBytes;
 
@@ -681,7 +721,7 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
         record.textData = htmlStr;
         const QByteArray htmlUtf8 = htmlStr.toUtf8();
         record.sizeBytes = htmlUtf8.size();
-        QString plainForPreview = mimeData->text();
+        QString plainForPreview = plainText;
         if (plainForPreview.isEmpty()) {
             // Plain flavor missing (disabled or unreadable): derive the
             // preview from the HTML so the entry never shows up blank.
@@ -731,6 +771,14 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
     }
     delete mimeData;
     if (record.hash.isEmpty()) return;
+    // An HTML-only offer has no text/plain flavor. Derive its visible text
+    // from the stored HTML so the sensitive-data policy still runs on it.
+    QString text = plainText;
+    if (text.isEmpty() && record.type == ContentType::RichText && !record.textData.isEmpty()) {
+        QTextDocument document;
+        document.setHtml(record.textData);
+        text = document.toPlainText();
+    }
     // Shared self-write gate: egoboard's own clipboard writes registered the
     // hash they produce (see AutoPaster::copyToClipboard); drop the echo here
     // on whichever capture path sees it.

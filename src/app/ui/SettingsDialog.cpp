@@ -64,6 +64,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QSqlDatabase>
@@ -2535,7 +2536,7 @@ void SettingsDialog::refreshDiagnostics()
             // U19: snapshot the DB values on the owning (GUI) thread first — the
             // worker below only runs the external tesseract probe and never
             // touches StorageManager/SettingsManager off-thread.
-            m_ocrStatus->setText(tr("<b>tesseract OK</b> — checking version… — <b>%1</b> images, <b>%2</b> with OCR text. Lang: <b>%3</b>").arg(stats.imageCount).arg(stats.ocrCount).arg(m_ctx.settings()->ocrLanguage()));
+            m_ocrStatus->setText(tr("<b>tesseract OK</b> — checking version… — <b>%1</b> images, <b>%2</b> with OCR text. Lang: <b>%3</b>").arg(stats.imageCount).arg(stats.ocrCount).arg(m_ctx.settings()->ocrLanguage().toHtmlEscaped()));
             const StorageStats ocrStatsSnap = stats;
             const QString ocrLangSnap = m_ctx.settings()->ocrLanguage();
             QPointer<SettingsDialog> guard(this);
@@ -2544,7 +2545,7 @@ void SettingsDialog::refreshDiagnostics()
                 QMetaObject::invokeMethod(qApp, [guard, ver, ocrStatsSnap, ocrLangSnap]{
                     if (!guard) return;
                     if (!guard->m_ocrStatus) return;
-                    guard->m_ocrStatus->setText(tr("<b>tesseract OK</b> — %1 — <b>%2</b> images, <b>%3</b> with OCR text. Lang: <b>%4</b>").arg(ver.isEmpty() ? QStringLiteral("found in PATH") : ver).arg(ocrStatsSnap.imageCount).arg(ocrStatsSnap.ocrCount).arg(ocrLangSnap));
+                    guard->m_ocrStatus->setText(tr("<b>tesseract OK</b> — %1 — <b>%2</b> images, <b>%3</b> with OCR text. Lang: <b>%4</b>").arg(ver.isEmpty() ? QStringLiteral("found in PATH") : ver.toHtmlEscaped()).arg(ocrStatsSnap.imageCount).arg(ocrStatsSnap.ocrCount).arg(ocrLangSnap.toHtmlEscaped()));
                 }, Qt::QueuedConnection);
             });
         }
@@ -2796,8 +2797,19 @@ void SettingsDialog::openCrashReport()
                              tr("Cannot read %1: %2").arg(path, file.errorString()));
         return;
     }
+    if (file.size() > CrashReport::kMaxReportFileBytes) {
+        QMessageBox::warning(this, tr("Open crash report"),
+                             tr("%1 is too large to be a crash report.").arg(path));
+        return;
+    }
+    const QByteArray raw = file.read(CrashReport::kMaxReportFileBytes + 1);
+    if (raw.size() > CrashReport::kMaxReportFileBytes) {
+        QMessageBox::warning(this, tr("Open crash report"),
+                             tr("%1 is too large to be a crash report.").arg(path));
+        return;
+    }
     QJsonParseError parseError{};
-    const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &parseError);
+    const QJsonDocument document = QJsonDocument::fromJson(raw, &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
         QMessageBox::warning(this, tr("Open crash report"),
                              tr("%1 is not a valid report file.").arg(path));
@@ -2845,15 +2857,17 @@ void SettingsDialog::previewCrashReport(const CrashReport::Data &data, const QSt
             QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz"));
         const QString path =
             QDir(saveDir).filePath(QStringLiteral("egoboard-report-%1.json").arg(stamp));
-        QFile file(path);
+        QSaveFile file(path);
         const QByteArray payload =
             QJsonDocument(CrashReport::toJson(data)).toJson(QJsonDocument::Indented);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)
-            || file.write(payload) != payload.size()) {
+        if (!file.open(QIODevice::WriteOnly)
+            || file.write(payload) != payload.size()
+            || !file.commit()) {
             QMessageBox::warning(this, tr("Crash report"),
                                  tr("Cannot write %1: %2").arg(path, file.errorString()));
             return;
         }
+        QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
         QMessageBox::information(this, tr("Crash report"),
                                  tr("Report written to %1.").arg(path));
         preview.accept();

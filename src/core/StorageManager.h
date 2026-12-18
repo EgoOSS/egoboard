@@ -116,6 +116,12 @@ public:
     bool endBulk(bool commit = true);
     bool isBulkActive() const { return m_bulkDepth > 0; }
 
+    // Drops the fixed-statement cache. Call after the underlying database
+    // file/schema is replaced (e.g. a backup restore) so statements are
+    // recompiled against the new schema; the next preparedStatement call
+    // re-prepares them.
+    void resetPreparedStatements() { m_prepared.clear(); }
+
 private:
     static ClipboardRecord recordFromSummary(const QSqlQuery &query);
     // Row parsers for the two column sets (list summary vs. full payload).
