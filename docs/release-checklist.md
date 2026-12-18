@@ -224,7 +224,9 @@ acceptance; record exact environment blockers rather than inferring success.
   validate capture/find/preview/paste, quick-paste, command palette,
   pin/group/delete/undo, settings search, and backup/import/restore on Wayland.
   Verify keyboard path, focus recovery, empty/error states, and destructive
-  recovery. Complete matching X11 manual checks at P9-31.
+  recovery. Automated coverage is in `tst_taskflows` and `tst_quickpaste`;
+  those offscreen tests do not close the Wayland manual row. Complete matching
+  X11 manual checks at P9-31.
 - [ ] **P9-21 — Accessibility:** complete keyboard-only and Orca passes across
   the inventory; check focus order/restoration, names/roles, selected/disabled
   state, contrast, pseudo-long text, touch targets, and `Reduce motion`.

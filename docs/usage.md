@@ -4,7 +4,7 @@
 
 | Keys | Action |
 |------|--------|
-| `Meta+V` | Quick-paste popup (number keys `1–9` paste directly) |
+| `Meta+V` | Quick-paste popup (`1–9` choose entries with an empty filter; `Ctrl+1–9` choose while filtering) |
 | `Meta+Shift+V` | Show/hide the history window |
 | `Meta+Shift+D` | Delete the newest entry |
 | `Meta+Shift+P` | Pause/resume capture |
@@ -15,6 +15,10 @@
 | `?` | Shortcut cheatsheet |
 
 Global shortcuts are registered with KGlobalAccel and work while Egoboard is hidden; the Shortcuts settings page resets them to defaults.
+
+Quick Paste opens with its filter focused. Up/Down changes the selected row, Enter pastes it, and Escape closes the popup. When the filter is empty, `1–9` pastes the matching row; after typing a filter, digits remain part of the query and `Ctrl+1–9` pastes a filtered result.
+
+In Settings, `Ctrl+F` focuses the settings search. Escape clears a non-empty search and returns to the page selected before searching; press Escape again to close Settings.
 
 ## Search syntax
 

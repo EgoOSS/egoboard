@@ -1,0 +1,538 @@
+// P9-20: integrated task-flow and interaction-contract checks across MainWindow,
+// CommandPalette, GroupsDock, SettingsDialog, and BackupService. Runs offscreen
+// in an isolated XDG/SQLite directory with D-Bus disconnected.
+
+#include <QtTest>
+
+#include "ApplicationContext.h"
+#include "BackupService.h"
+#include "BookmarkManager.h"
+#include "ClipboardListModel.h"
+#include "CommandPalette.h"
+#include "ContentType.h"
+#include "ExportImportDialogs.h"
+#include "GroupsDock.h"
+#include "MainWindow.h"
+#include "PreviewPane.h"
+#include "SettingsDialog.h"
+#include "SettingsManager.h"
+#include "StorageManager.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QCheckBox>
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListView>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QSignalSpy>
+#include <QSqlQuery>
+#include <QStackedWidget>
+#include <QTemporaryDir>
+#include <QTimer>
+#include <QToolButton>
+#include <QTreeView>
+
+namespace {
+
+struct EnvRestore {
+    QByteArray config = qgetenv("XDG_CONFIG_HOME");
+    QByteArray data = qgetenv("XDG_DATA_HOME");
+    QByteArray cache = qgetenv("XDG_CACHE_HOME");
+    QByteArray dbus = qgetenv("DBUS_SESSION_BUS_ADDRESS");
+    ~EnvRestore()
+    {
+        auto restore = [](const char *name, const QByteArray &val) {
+            if (val.isNull())
+                qunsetenv(name);
+            else
+                qputenv(name, val);
+        };
+        restore("XDG_CONFIG_HOME", config);
+        restore("XDG_DATA_HOME", data);
+        restore("XDG_CACHE_HOME", cache);
+        restore("DBUS_SESSION_BUS_ADDRESS", dbus);
+    }
+};
+
+struct IsolatedContext {
+    QTemporaryDir dir;
+    std::unique_ptr<ApplicationContext> ctx;
+
+    bool init(bool startCtx = false)
+    {
+        if (!dir.isValid())
+            return false;
+        qputenv("XDG_CONFIG_HOME", dir.filePath(QStringLiteral("config")).toUtf8());
+        qputenv("XDG_DATA_HOME", dir.filePath(QStringLiteral("data")).toUtf8());
+        qputenv("XDG_CACHE_HOME", dir.filePath(QStringLiteral("cache")).toUtf8());
+        qputenv("DBUS_SESSION_BUS_ADDRESS", QByteArray());
+        ctx = std::make_unique<ApplicationContext>(dir.filePath(QStringLiteral("history.db")), true);
+        // Suppress the first-run tour modal so tests interact directly with MainWindow.
+        ctx->settings()->setTourSeen(true);
+        // Keep MainWindow visible on offscreen focus loss or paste.
+        ctx->settings()->setCloseAfterPaste(false);
+        ctx->settings()->setHideOnFocusOut(false);
+        ctx->settings()->setBackupFolder(dir.filePath(QStringLiteral("backups")));
+        if (startCtx)
+            ctx->start();
+        return ctx->storage()->database().isOpen();
+    }
+
+    qint64 addText(const QString &text, qint64 ts)
+    {
+        ClipboardRecord r;
+        r.type = ContentType::Text;
+        r.textData = text;
+        r.preview = text;
+        r.timestamp = ts;
+        r.sizeBytes = text.toUtf8().size();
+        r.hash = r.computeHash();
+        return ctx->storage()->insertOrUpdate(r);
+    }
+};
+
+QLineEdit *findSearchField(QWidget *root, const QString &accessibleName)
+{
+    for (QLineEdit *edit : root->findChildren<QLineEdit *>()) {
+        if (edit->accessibleName() == accessibleName)
+            return edit;
+    }
+    return nullptr;
+}
+
+QListView *findHistoryList(QWidget *root)
+{
+    for (QListView *view : root->findChildren<QListView *>()) {
+        if (view->accessibleName() == MainWindow::tr("Clipboard history"))
+            return view;
+    }
+    return nullptr;
+}
+
+QAction *findActionByText(QObject *root, const QString &text)
+{
+    for (QAction *action : root->findChildren<QAction *>()) {
+        if (action->text() == text)
+            return action;
+    }
+    return nullptr;
+}
+
+QPushButton *findButtonByText(QWidget *root, const QString &text)
+{
+    for (QPushButton *btn : root->findChildren<QPushButton *>()) {
+        if (btn->text() == text)
+            return btn;
+    }
+    return nullptr;
+}
+
+} // namespace
+
+class TestTaskFlows : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void cleanupTestCase();
+
+    void flow1CaptureFindPreviewPasteAndStaleRecovery();
+    void flow3PaletteEscapeRestoresFocusAndEmptySelectionNoOps();
+    void flow4PinGroupDeleteUndoAndDeletedGroupFilter();
+    void flow5SettingsSearchEscapeAndRestorePage();
+    void flow6RestoreMissingBackupWarnsBeforeOverwrite();
+
+private:
+    std::unique_ptr<EnvRestore> m_envRestore;
+};
+
+void TestTaskFlows::initTestCase()
+{
+    m_envRestore = std::make_unique<EnvRestore>();
+}
+
+void TestTaskFlows::cleanupTestCase()
+{
+    m_envRestore.reset();
+}
+
+void TestTaskFlows::flow1CaptureFindPreviewPasteAndStaleRecovery()
+{
+    IsolatedContext env;
+    QVERIFY(env.init());
+    const qint64 id1 = env.addText(QStringLiteral("alpha clipboard note"), 1700000001000LL);
+    const qint64 id2 = env.addText(QStringLiteral("beta release note"), 1700000002000LL);
+    QVERIFY(id1 > 0 && id2 > 0);
+
+    MainWindow *win = env.ctx->window();
+    QVERIFY(win);
+    win->show();
+    QVERIFY(QTest::qWaitForWindowExposed(win));
+
+    auto *list = findHistoryList(win);
+    auto *preview = win->findChild<PreviewPane *>();
+    QLineEdit *search = findSearchField(win, MainWindow::tr("Search history"));
+    QVERIFY(list && preview && search);
+    auto *model = qobject_cast<ClipboardListModel *>(list->model());
+    QVERIFY(model);
+    QTRY_COMPARE(model->rowCount(), 2);
+
+    // Ctrl+F focuses search; typing filters after debounce (or Return).
+    QTest::keyClick(list, Qt::Key_F, Qt::ControlModifier);
+    QVERIFY(search->hasFocus());
+    QTest::keyClicks(search, QStringLiteral("alpha"));
+    QTest::keyClick(search, Qt::Key_Return);
+    QTRY_COMPARE(model->rowCount(), 1);
+    QCOMPARE(model->index(0, 0).data(ClipboardListModel::IdRole).toLongLong(), id1);
+
+    // Selecting row updates PreviewPane.
+    list->setCurrentIndex(model->index(0, 0));
+    QTest::qWait(20);
+    auto *previewStack = preview->findChild<QStackedWidget *>();
+    auto *previewEdit = preview->findChild<QPlainTextEdit *>();
+    QVERIFY(previewStack && previewEdit);
+    QVERIFY(previewStack->currentIndex() != 0);
+    QCOMPARE(previewEdit->toPlainText(), QStringLiteral("alpha clipboard note"));
+
+    // Activating row pastes its payload onto the clipboard.
+    QGuiApplication::clipboard()->clear();
+    list->setFocus();
+    QTest::keyClick(list, Qt::Key_Return);
+    QTRY_COMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("alpha clipboard note"));
+
+    // Escape unwind order: active search -> active filter toggle -> hide window.
+    QAction *pinnedOnly = findActionByText(win, MainWindow::tr("Pinned only"));
+    QVERIFY(pinnedOnly);
+    pinnedOnly->setChecked(true);
+    QVERIFY(!search->text().isEmpty());
+
+    QTest::keyClick(win, Qt::Key_Escape);
+    QVERIFY(search->text().isEmpty());
+    QVERIFY(win->isVisible());
+    QVERIFY(pinnedOnly->isChecked());
+
+    QTest::keyClick(win, Qt::Key_Escape);
+    QVERIFY(!pinnedOnly->isChecked());
+    QVERIFY(win->isVisible());
+
+    QTest::keyClick(win, Qt::Key_Escape);
+    QVERIFY(!win->isVisible());
+
+    // Re-show and verify stale-record recovery: pasting id1 bumped id1 to row 0,
+    // so locate id1/id2 dynamically; select id2 first (preview populates),
+    // delete id1 directly from SQLite without model notification, then select
+    // the stale id1 row -> preview must clear, never keep id2's text.
+    win->show();
+    QVERIFY(QTest::qWaitForWindowExposed(win));
+    QTRY_COMPARE(model->rowCount(), 2);
+    const int rowOfId1 = model->rowForId(id1);
+    const int rowOfId2 = model->rowForId(id2);
+    QVERIFY(rowOfId1 >= 0 && rowOfId2 >= 0);
+    const QModelIndex idx2 = model->index(rowOfId2, 0);
+    const QModelIndex idx1 = model->index(rowOfId1, 0);
+
+    list->setCurrentIndex(idx2);
+    QTest::qWait(20);
+    QCOMPARE(previewEdit->toPlainText(), QStringLiteral("beta release note"));
+
+    {
+        QSqlQuery del(env.ctx->storage()->database());
+        del.prepare(QStringLiteral("DELETE FROM entries WHERE id = :id"));
+        del.bindValue(QStringLiteral(":id"), id1);
+        QVERIFY(del.exec());
+    }
+    list->setCurrentIndex(idx1);
+    QTest::qWait(20);
+    QCOMPARE(previewStack->currentIndex(), 0); // empty state, not stale beta text
+    QAction *pasteAction = findActionByText(win, MainWindow::tr("Paste"));
+    QAction *copyAction = findActionByText(win, MainWindow::tr("Copy"));
+    QAction *pinAction = findActionByText(win, MainWindow::tr("Pin"));
+    QAction *deleteAction = findActionByText(win, MainWindow::tr("Delete"));
+    QVERIFY(pasteAction && copyAction && pinAction && deleteAction);
+    QVERIFY(!pasteAction->isEnabled());
+    QVERIFY(!copyAction->isEnabled());
+    QVERIFY(!pinAction->isEnabled());
+    QVERIFY(!deleteAction->isEnabled());
+
+    // Activating the stale row refreshes the model instead of crashing or saving search.
+    win->pasteEntry(id1);
+    QTRY_COMPARE(model->rowCount(), 1);
+    QCOMPARE(model->index(0, 0).data(ClipboardListModel::IdRole).toLongLong(), id2);
+}
+
+void TestTaskFlows::flow3PaletteEscapeRestoresFocusAndEmptySelectionNoOps()
+{
+    IsolatedContext env;
+    QVERIFY(env.init());
+    const qint64 id1 = env.addText(QStringLiteral("palette target"), 1700000001000LL);
+    QVERIFY(id1 > 0);
+
+    MainWindow *win = env.ctx->window();
+    win->show();
+    QVERIFY(QTest::qWaitForWindowExposed(win));
+    auto *list = findHistoryList(win);
+    QVERIFY(list);
+
+    // Focus list, open palette via Ctrl+K, dismiss with Escape -> focus returns to list.
+    list->setFocus();
+    QVERIFY(list->hasFocus());
+    QTimer::singleShot(0, win, [&] {
+        auto *palette = qobject_cast<CommandPalette *>(QApplication::activeModalWidget());
+        QVERIFY(palette);
+        QTest::keyClick(palette, Qt::Key_Escape);
+    });
+    QTest::keyClick(win, Qt::Key_K, Qt::ControlModifier);
+    QTRY_VERIFY(QApplication::activeModalWidget() == nullptr);
+    QTRY_VERIFY(list->hasFocus());
+
+    // With no valid selection, selection-scoped palette commands safely no-op.
+    list->clearSelection();
+    QTest::qWait(20);
+    QTimer::singleShot(0, win, [&] {
+        auto *palette = qobject_cast<CommandPalette *>(QApplication::activeModalWidget());
+        QVERIFY(palette);
+        auto *input = palette->findChild<QLineEdit *>();
+        QVERIFY(input);
+        QTest::keyClicks(input, QStringLiteral(">pin"));
+        QTest::keyClick(input, Qt::Key_Return);
+    });
+    QTest::keyClick(win, Qt::Key_K, Qt::ControlModifier);
+    QTRY_VERIFY(QApplication::activeModalWidget() == nullptr);
+    QTRY_VERIFY(list->hasFocus());
+
+    ClipboardRecord afterPin;
+    QVERIFY(env.ctx->storage()->fetchFull(id1, &afterPin));
+    QVERIFY(!afterPin.pinned);
+
+    QTimer::singleShot(0, win, [&] {
+        auto *palette = qobject_cast<CommandPalette *>(QApplication::activeModalWidget());
+        QVERIFY(palette);
+        auto *input = palette->findChild<QLineEdit *>();
+        QVERIFY(input);
+        QTest::keyClicks(input, QStringLiteral(">group UnusedGroup"));
+        QTest::keyClick(input, Qt::Key_Return);
+    });
+    QTest::keyClick(win, Qt::Key_K, Qt::ControlModifier);
+    QTRY_VERIFY(QApplication::activeModalWidget() == nullptr);
+    QTRY_VERIFY(list->hasFocus());
+    QVERIFY(env.ctx->bookmarks()->groups().isEmpty());
+}
+
+void TestTaskFlows::flow4PinGroupDeleteUndoAndDeletedGroupFilter()
+{
+    IsolatedContext env;
+    QVERIFY(env.init());
+    const qint64 id1 = env.addText(QStringLiteral("organize me"), 1700000001000LL);
+    const qint64 id2 = env.addText(QStringLiteral("other entry"), 1700000002000LL);
+    QVERIFY(id1 > 0 && id2 > 0);
+
+    MainWindow *win = env.ctx->window();
+    win->show();
+    QVERIFY(QTest::qWaitForWindowExposed(win));
+    auto *list = findHistoryList(win);
+    QVERIFY(list);
+    auto *model = qobject_cast<ClipboardListModel *>(list->model());
+    QVERIFY(model);
+    QTRY_COMPARE(model->rowCount(), 2);
+
+    // Select id1 (row 1, older), pin it via toolbar action.
+    list->setCurrentIndex(model->index(1, 0));
+    QTest::qWait(20);
+    QAction *pinAction = findActionByText(win, MainWindow::tr("Pin"));
+    QVERIFY(pinAction && pinAction->isEnabled());
+    pinAction->trigger();
+    ClipboardRecord pinnedRec;
+    QVERIFY(env.ctx->storage()->fetchFull(id1, &pinnedRec));
+    QVERIFY(pinnedRec.pinned);
+    QVERIFY(pinAction->isChecked());
+
+    // Assign id1 to "FlowGroup" via Ctrl+K `>group FlowGroup`.
+    QTimer::singleShot(0, win, [&] {
+        auto *palette = qobject_cast<CommandPalette *>(QApplication::activeModalWidget());
+        QVERIFY(palette);
+        auto *input = palette->findChild<QLineEdit *>();
+        QVERIFY(input);
+        QTest::keyClicks(input, QStringLiteral(">group FlowGroup"));
+        QTest::keyClick(input, Qt::Key_Return);
+    });
+    QTest::keyClick(win, Qt::Key_K, Qt::ControlModifier);
+    QTRY_VERIFY(QApplication::activeModalWidget() == nullptr);
+    QCOMPARE(env.ctx->bookmarks()->groups().size(), 1);
+    const qint64 groupId = env.ctx->bookmarks()->groups().first().id;
+    QVERIFY(env.ctx->bookmarks()->groupIdsForEntry(id1).contains(groupId));
+
+    // Filter by FlowGroup via GroupsDock, then delete FlowGroup -> stale group
+    // filter must clear automatically so id2 becomes visible again.
+    auto *dock = win->findChild<GroupsDock *>();
+    QVERIFY(dock);
+    emit dock->groupSelected(groupId);
+    QVERIFY(model->filter().groupId.has_value());
+    QCOMPARE(model->filter().groupId.value(), groupId);
+    QTRY_COMPARE(model->rowCount(), 1);
+    QCOMPARE(model->index(0, 0).data(ClipboardListModel::IdRole).toLongLong(), id1);
+
+    QVERIFY(env.ctx->bookmarks()->deleteGroup(groupId));
+    QTRY_COMPARE(model->rowCount(), 2);
+    QVERIFY(!model->filter().groupId.has_value());
+
+    // Re-assign id1 to "KeepGroup", delete via Delete key while list has focus,
+    // then click Undo on the toast and confirm entry + pin + group return.
+    const qint64 keepId = env.ctx->bookmarks()->createGroup(QStringLiteral("KeepGroup"));
+    QVERIFY(keepId > 0);
+    QVERIFY(env.ctx->bookmarks()->assignEntry(id1, keepId));
+
+    const int row1 = model->index(0, 0).data(ClipboardListModel::IdRole).toLongLong() == id1 ? 0 : 1;
+    list->setCurrentIndex(model->index(row1, 0));
+    win->activateWindow();
+    list->setFocus();
+    QTRY_VERIFY(list->hasFocus());
+    QTest::keyClick(list, Qt::Key_Delete);
+    QTRY_COMPARE(model->rowCount(), 1);
+    QVERIFY(!env.ctx->storage()->fetchFull(id1, &pinnedRec));
+
+    QPushButton *undoBtn = findButtonByText(win, MainWindow::tr("Undo"));
+    QVERIFY(undoBtn);
+    undoBtn->click();
+    QTRY_COMPARE(model->rowCount(), 2);
+
+    ClipboardRecord restored;
+    QVERIFY(env.ctx->storage()->fetchFull(id1, &restored));
+    QVERIFY(restored.pinned);
+    QVERIFY(env.ctx->bookmarks()->groupIdsForEntry(id1).contains(keepId));
+}
+
+void TestTaskFlows::flow5SettingsSearchEscapeAndRestorePage()
+{
+    IsolatedContext env;
+    QVERIFY(env.init());
+
+    SettingsDialog dialog(*env.ctx);
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+
+    QLineEdit *search = findSearchField(&dialog, SettingsDialog::tr("Search settings"));
+    QListWidget *sidebar = dialog.findChild<QListWidget *>();
+    QVERIFY(search && sidebar);
+    const int initialRow = sidebar->currentRow();
+    QCOMPARE(initialRow, 0);
+
+    // Mutate an option on General so we can verify Escape on non-empty search
+    // clears the search instead of closing the dialog and discarding changes.
+    QCheckBox *startVisible = nullptr;
+    for (QCheckBox *cb : dialog.findChildren<QCheckBox *>()) {
+        if (cb->text().contains(QStringLiteral("Show history window"), Qt::CaseInsensitive)
+            || cb->text().contains(SettingsDialog::tr("Show window on launch"), Qt::CaseInsensitive)) {
+            startVisible = cb;
+            break;
+        }
+    }
+    if (!startVisible)
+        startVisible = dialog.findChild<QCheckBox *>();
+    QVERIFY(startVisible);
+    const bool originalChecked = startVisible->isChecked();
+    startVisible->setChecked(!originalChecked);
+
+    // Ctrl+F focuses settings search.
+    sidebar->setFocus();
+    QTest::keyClick(&dialog, Qt::Key_F, Qt::ControlModifier);
+    QVERIFY(search->hasFocus());
+
+    // Filtering hides non-matching pages and switches away from row 0.
+    QTest::keyClicks(search, QStringLiteral("privacy"));
+    QVERIFY(sidebar->isRowHidden(0));
+    QVERIFY(sidebar->currentRow() != 0);
+
+    // First Escape clears the non-empty search, keeps dialog open, restores all
+    // sidebar rows, returns to the original page, and preserves unsaved edits.
+    QTest::keyClick(&dialog, Qt::Key_Escape);
+    QVERIFY(dialog.isVisible());
+    QVERIFY(search->text().isEmpty());
+    QVERIFY(!sidebar->isRowHidden(0));
+    QCOMPARE(sidebar->currentRow(), initialRow);
+    QCOMPARE(startVisible->isChecked(), !originalChecked);
+
+    // Non-matching query displays "No matching settings"; Escape clears it, then
+    // a second Escape closes the dialog.
+    QTest::keyClicks(search, QStringLiteral("xyznonexistent"));
+    bool foundNoMatchLabel = false;
+    for (QLabel *label : dialog.findChildren<QLabel *>()) {
+        if (label->text() == SettingsDialog::tr("No matching settings"))
+            foundNoMatchLabel = true;
+    }
+    QVERIFY(foundNoMatchLabel);
+
+    QTest::keyClick(&dialog, Qt::Key_Escape);
+    QVERIFY(dialog.isVisible());
+    QVERIFY(search->text().isEmpty());
+
+    QTest::keyClick(&dialog, Qt::Key_Escape);
+    QVERIFY(!dialog.isVisible());
+    QCOMPARE(dialog.result(), int(QDialog::Rejected));
+}
+
+void TestTaskFlows::flow6RestoreMissingBackupWarnsBeforeOverwrite()
+{
+    IsolatedContext env;
+    QVERIFY(env.init(/*startCtx=*/true));
+    const qint64 keepId = env.addText(QStringLiteral("existing entry stays"), 1700000001000LL);
+    QVERIFY(keepId > 0);
+
+    // Write a real backup into the configured backup folder.
+    QSignalSpy finishedSpy(env.ctx->backupService(), &BackupService::finished);
+    QVERIFY(env.ctx->backupService()->runNow());
+    QVERIFY(finishedSpy.wait(10000));
+    QCOMPARE(finishedSpy.count(), 1);
+    QVERIFY(finishedSpy.first().at(0).toBool());
+    const QString backupPath = finishedSpy.first().at(1).toString();
+    QVERIFY(QFileInfo::exists(backupPath));
+
+    SettingsDialog dialog(*env.ctx);
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+
+    QPushButton *restoreBtn = findButtonByText(&dialog, SettingsDialog::tr("Restore…"));
+    QVERIFY(restoreBtn);
+
+    bool sawMissingWarning = false;
+    bool sawOverwritePrompt = false;
+    QTimer::singleShot(0, &dialog, [&] {
+        auto *restoreDlg = qobject_cast<ExportImportDialogs::RestoreBackupDialog *>(
+            QApplication::activeModalWidget());
+        QVERIFY(restoreDlg);
+        // Remove the selected backup while the picker is open.
+        if (QFileInfo(backupPath).isDir())
+            QDir(backupPath).removeRecursively();
+        else
+            QFile::remove(backupPath);
+        QVERIFY(!QFileInfo::exists(backupPath));
+
+        QTimer::singleShot(0, &dialog, [&] {
+            if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                if (box->text().contains(QStringLiteral("no longer exists")))
+                    sawMissingWarning = true;
+                if (box->text().contains(QStringLiteral("replaces the current history")))
+                    sawOverwritePrompt = true;
+                box->accept();
+            }
+        });
+        restoreDlg->accept();
+    });
+    restoreBtn->click();
+    QTRY_VERIFY(sawMissingWarning);
+    QVERIFY(!sawOverwritePrompt);
+
+    // History stays untouched.
+    ClipboardRecord intact;
+    QVERIFY(env.ctx->storage()->fetchFull(keepId, &intact));
+    QCOMPARE(intact.textData, QStringLiteral("existing entry stays"));
+}
+
+QTEST_MAIN(TestTaskFlows)
+#include "tst_taskflows.moc"

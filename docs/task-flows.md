@@ -49,23 +49,26 @@ list row; `Ctrl+1…9` paste the first nine visible rows
 **Empty, loading, and stale selection:** The list shows skeleton rows while
 its first page loads and distinguishes empty history from no matches
 (`src/app/ui/MainWindow.cpp:362`). Clearing selection clears the preview.
-If fetching the selected row fails, the selection handler does not explicitly
-clear the previous preview; `pasteEntry` also returns silently if the record
-cannot be fetched (`src/app/ui/MainWindow.cpp:994`, `src/app/ui/MainWindow.cpp:1031`).
-The user-visible stale-record recovery is not established by existing tests.
+If fetching a selected row fails, the preview is cleared and selection actions
+are disabled. Pasting a row that disappeared refreshes the list and does not
+commit the search (`src/app/ui/MainWindow.cpp:1091`, `src/app/ui/MainWindow.cpp:1128`).
+`tst_taskflows::flow1CaptureFindPreviewPasteAndStaleRecovery` covers this stale
+record path.
 
 **Permission and recovery:** Paste dispatch goes through
 `ApplicationContext::pasteEntry`; Wayland uses the existing notification or
 opt-in portal path, while X11 uses its configured paste path. Row activation
 alone does not prove the receiving application accepted the paste.
 
-**Existing coverage:** `tst_listmodel` covers filtering and incremental model
-updates; `tst_ui` covers preview rendering. These suites do not establish a
-complete capture-to-paste interaction from the main window.
+**Existing coverage:** `tst_taskflows::flow1CaptureFindPreviewPasteAndStaleRecovery`
+covers search, preview, paste, Escape recovery, and stale records from the main
+window. `tst_listmodel` covers filtering and incremental model updates;
+`tst_ui` covers preview rendering.
 
-**Open validation:** Observe search-to-preview selection, empty/no-match
-recovery, stale records, paste success, and permission fallback on Wayland.
-Complete the matching X11 session at P9-31.
+**Open validation:** Observe capture from another app, search-to-preview
+selection, empty/no-match recovery, the receiving app's paste result, and the
+Wayland notification/portal permission fallback. Complete the matching X11
+session at P9-31.
 
 ## 2. Quick-paste popup
 
@@ -77,30 +80,31 @@ normal paste path (`src/app/ui/QuickPasteMenu.cpp:393`). The popup starts with
 focus in its search field and selects its text.
 
 **Keyboard and selection:** Up/Down move the selected row, Enter activates it,
-and Escape hides the popup. The hint advertises number keys 1–9, but those
-shortcuts are handled by the popup widget while the search field receives
-focus by default; the event filter does not intercept digits. This path needs
-an interaction test. List refresh also resets the selected row to the first
-result (`src/app/ui/QuickPasteMenu.cpp:306`, `src/app/ui/QuickPasteMenu.cpp:326`,
-`src/app/ui/QuickPasteMenu.cpp:225`).
+and Escape hides the popup. With the default empty search, `1–9` activates that
+row directly; after filtering begins, digits remain query input and `Ctrl+1–9`
+activates a filtered row. The list also handles unmodified number keys when it
+has focus. Refresh resets selection to the first result
+(`src/app/ui/QuickPasteMenu.cpp:326`, `src/app/ui/QuickPasteMenu.cpp:511`).
 
 **Empty, filter, and focus behavior:** The popup scans a bounded window of 200
 recent entries. Text, content-type, and source-app filters are applied in
-memory; tag filters skip every candidate. The “No matching entries” hint is
-shown only when a non-empty query has no result. Focus leaving the popup or a
-20-second timer hides it. Mouse click and item activation are both connected
-to the same paste function, so exactly-once activation needs verification
-(`src/app/ui/QuickPasteMenu.cpp:78`, `src/app/ui/QuickPasteMenu.cpp:83`,
-`src/app/ui/QuickPasteMenu.cpp:165`, `src/app/ui/QuickPasteMenu.cpp:386`).
+memory; tag filters skip every candidate. Empty history displays “No entries
+yet — copy something first”; a query with no result displays “No matching
+entries — try another word.” Focus leaving the popup or a 20-second timer hides
+it. Mouse click and item activation share a guard so one gesture emits only
+one paste request (`src/app/ui/QuickPasteMenu.cpp:78`,
+`src/app/ui/QuickPasteMenu.cpp:83`, `src/app/ui/QuickPasteMenu.cpp:165`,
+`src/app/ui/QuickPasteMenu.cpp:386`).
 
-**Existing coverage:** `tst_settings::quickPasteOptionsPersist` covers stored
-popup options, not its interactive list, filtering, or paste behavior. No
-quick-paste popup interaction test was found in the inspected test inventory.
+**Existing coverage:** `tst_quickpaste::numberKeysPasteWithDefaultSearchFocus`,
+`searchFiltersUpDownEscapeAndFocusOut`, and `emptyHistoryDistinguishedFromNoMatch`
+cover keyboard selection, filtering, dismissal, and empty states;
+`doubleClickPastesOnce` and `enterPastesOncePerPopup` cover exactly-once
+activation. `tst_settings::quickPasteOptionsPersist` covers stored options.
 
-**Open validation:** Verify numeric keys with the default search focus, empty
-history versus no-match feedback, tag-filter behavior, mouse single/double
-activation, selection after filtering, focus-out, timeout, and Wayland paste
-fallback. The exact-once mouse/keyboard check is also listed in P9-28.
+**Open validation:** Verify empty-history/no-match feedback, tag-filter
+behavior, mouse activation, timeout, and Wayland paste fallback on Plasma.
+The exact-once and keyboard checks are also listed in P9-28.
 
 ## 3. `Ctrl+K` command palette and `>` commands
 
@@ -112,10 +116,9 @@ command mode. Enter in the input executes the current result or command.
 
 **Keyboard and focus:** Tab completes command names or arguments and is
 consumed instead of moving focus. Activating a result uses `activated` only;
-click is deliberately not connected as a second execution path. Other keys,
-including Escape, go to `QDialog`. Focus return after Escape is not covered by
-the inspected tests (`src/app/ui/CommandPalette.cpp:299`,
-`src/app/ui/CommandPalette.cpp:771`).
+click is deliberately not connected as a second execution path. Closing with
+Escape or accepting a command returns focus to the widget that opened the
+palette (`src/app/ui/MainWindow.cpp:1795`).
 
 **Empty and error state:** Empty input shows recent searches and commands;
 unknown input can show suggestions. `tst_paletteui` covers these states,
@@ -130,6 +133,9 @@ The palette itself does not provide a shared undo path.
 **Existing coverage:** `tst_paletteui` covers interactive filtering,
 completion, suggestions, recent searches, and execution. `tst_palette` covers
 parsing, aliases, ambiguity, and plain-text search.
+`tst_taskflows::flow3PaletteEscapeRestoresFocusAndEmptySelectionNoOps` covers
+Escape/accepted focus return and safe no-op `>pin`/`>group` commands without a
+selection.
 
 **Open validation:** Observe `Ctrl+K` and `>` discovery, focus return, empty
 and invalid commands, stale selection, and the confirmation/recovery path for
@@ -160,14 +166,16 @@ and child groups move up one level (`src/app/ui/GroupsDock.cpp:351`).
 
 **Empty and stale selection:** With no selected row, single-row pin/delete
 actions have no target. The group dock offers a New group action when empty.
-No explicit UI recovery was found for a selection made stale by a concurrent
-delete.
+If a selected record disappears, the preview clears and its actions disable;
+activating the stale row refreshes history. Removing the active group clears
+that group filter so the remaining history reappears.
 
 **Existing coverage:** `tst_bookmarks` covers group membership and deletion;
 `tst_grouptreemodel` covers tree/model behavior; `tst_storage` covers storage
 operations. `tst_uidesign::groupsOverlayDrawerFloats` covers keyboard group
-selection and nested count updates. These do not cover the full
-pin→group→delete→undo UI sequence.
+selection and nested count updates. `tst_taskflows::flow4PinGroupDeleteUndoAndDeletedGroupFilter`
+covers pin→group→delete→undo, preserving pin/group metadata and clearing a
+deleted-group filter.
 
 **Open validation:** Observe keyboard pinning, group assignment and filtering,
 selected and bulk delete, Undo timing, and group-delete consequences. Confirm
@@ -189,13 +197,15 @@ remain, the first matching content page is selected
 (`src/app/ui/SettingsDialog.cpp:1850`, `src/app/ui/SettingsDialog.cpp:1880`,
 `src/app/ui/SettingsDialog.cpp:1917`).
 
-**Keyboard and focus:** The search input has an accessible name and accepts
-normal line-edit keyboard input. The dialog has no settings-search-specific
-Escape handler; focus return and Escape behavior need UI verification.
+**Keyboard and focus:** `Ctrl+F` focuses settings search. The first `Escape`
+clears a non-empty query, restores all pages and returns to the page selected
+before searching; it preserves unsaved control edits. A later `Escape` closes
+the dialog.
 
 **Existing coverage:** `tst_uidesign` covers token matching, text harvesting,
-first matching page selection, and sidebar filter structure. It does not
-exercise the full dialog's keyboard/focus recovery.
+first matching page selection, and sidebar filter structure.
+`tst_taskflows::flow5SettingsSearchEscapeAndRestorePage` covers the dialog's
+keyboard recovery and unsaved edit preservation.
 
 **Open validation:** Observe finding a setting, switching to its page,
 clearing search, no matches, focus restoration, and Escape on Wayland. Complete
@@ -208,7 +218,10 @@ asynchronously, reports progress and completion, and reports failures in the
 status label (`src/app/ui/SettingsDialog.cpp:1440`,
 `src/app/ui/SettingsDialog.cpp:1453`). Restore lists available backups newest
 first; no backups produces an information message. Restore supports overwrite
-or merge. Overwrite requires a separate confirmation whose default is Cancel;
+or merge. If the chosen backup disappears before restore starts, the dialog
+reports that it is missing and leaves history untouched
+(`tst_taskflows::flow6RestoreMissingBackupWarnsBeforeOverwrite`). Overwrite
+requires a separate confirmation whose default is Cancel;
 settings restore is available only for suitable backup packages in overwrite
 mode (`src/app/ui/SettingsDialog.cpp:1239`,
 `src/app/ui/SettingsDialog.cpp:1253`,
@@ -234,14 +247,15 @@ in the JSON import dialog does not have the extra confirmation used by backup
 restore.
 
 **Stale selection and keyboard:** The backup list initially selects its newest
-item. The source does not define a distinct recovery if a selected backup file
-is removed before restore. Native file dialogs and modal button keyboard
-behavior are not covered by the identified tests.
+item. A missing selected path is reported before the overwrite confirmation;
+the current history remains unchanged. Native file dialogs and modal button
+keyboard behavior still need manual validation.
 
 **Existing coverage:** `tst_backupservice` covers backup/restore operations,
 cancellation, corrupt and encrypted package refusal, and overwrite behavior.
-`tst_settings` covers settings JSON round trips and validation. These tests do
-not exercise the Settings ▸ Storage dialogs end to end.
+`tst_settings` covers settings JSON round trips and validation.
+`tst_taskflows::flow6RestoreMissingBackupWarnsBeforeOverwrite` covers a
+backup disappearing after selection and confirms the existing history remains.
 
 **Open validation:** Observe the full Wayland backup, merge, overwrite,
 cancel, invalid-file, and restore flows using an isolated synthetic profile.

@@ -1,6 +1,5 @@
-// P9-28: quick-paste activation happens exactly once. A double-click (which
-// Qt reports as click + activated) and Enter in the search field must each
-// paste one entry, never two. Runs offscreen against a throwaway database.
+// P9-20/P9-28: pin quick-paste interaction contracts offscreen against a
+// throwaway database, including exactly-once activation for click and Enter.
 
 #include <QtTest>
 
@@ -12,9 +11,11 @@
 
 #include <QApplication>
 #include <QColor>
+#include <QFocusEvent>
 #include <QFontMetrics>
 #include <QImage>
 #include <QFrame>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMargins>
@@ -37,6 +38,9 @@ private slots:
     void rowsCarryIconTileAndAccent();
     void popupUsesLargerTypeAndCompactGeometry();
     void activeThemeReachesQuickPastePanel();
+    void numberKeysPasteWithDefaultSearchFocus();
+    void searchFiltersUpDownEscapeAndFocusOut();
+    void emptyHistoryDistinguishedFromNoMatch();
 
 private:
     QTemporaryDir m_dir;
@@ -275,6 +279,120 @@ void TestQuickPaste::activeThemeReachesQuickPastePanel()
         QCOMPARE(rowBackground, activePalette.color(QPalette::Window));
         popup.hide();
     }
+}
+
+void TestQuickPaste::numberKeysPasteWithDefaultSearchFocus()
+{
+    QuickPasteMenu popup(m_storage, 5);
+    QSignalSpy spy(&popup, &QuickPasteMenu::pasteRequested);
+    popup.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&popup));
+
+    QLineEdit *search = popup.findChild<QLineEdit *>();
+    QListWidget *list = popup.findChild<QListWidget *>();
+    QVERIFY(search);
+    QVERIFY(list);
+    QVERIFY(search->hasFocus());
+    QCOMPARE(list->count(), 3);
+    const qint64 secondId = list->item(1)->data(Qt::UserRole).toLongLong();
+    QVERIFY(secondId > 0);
+
+    QTest::keyClick(search, Qt::Key_2);
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.first().first().toLongLong(), secondId);
+    QVERIFY(!popup.isVisible());
+    QVERIFY(search->text().isEmpty());
+}
+
+void TestQuickPaste::searchFiltersUpDownEscapeAndFocusOut()
+{
+    QuickPasteMenu popup(m_storage, 5);
+    QSignalSpy spy(&popup, &QuickPasteMenu::pasteRequested);
+    popup.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&popup));
+
+    QLineEdit *search = popup.findChild<QLineEdit *>();
+    QListWidget *list = popup.findChild<QListWidget *>();
+    QVERIFY(search);
+    QVERIFY(list);
+    QCOMPARE(list->count(), 3);
+
+    // Move selection down then back up while focus stays in the search field.
+    QTest::keyClick(search, Qt::Key_Down);
+    QCOMPARE(list->currentRow(), 1);
+    QTest::keyClick(search, Qt::Key_Up);
+    QCOMPARE(list->currentRow(), 0);
+    QVERIFY(search->hasFocus());
+
+    // Typing a query resets selection to row 0 and lets digits stay part of
+    // non-empty queries (only Ctrl+1..9 pastes once filtering has begun).
+    QTest::keyClicks(search, QStringLiteral("entry "));
+    QCOMPARE(list->count(), 3);
+    QTest::keyClick(search, Qt::Key_1);
+    QCOMPARE(search->text(), QStringLiteral("entry 1"));
+    QCOMPARE(list->count(), 1);
+    QCOMPARE(list->currentRow(), 0);
+    QCOMPARE(spy.count(), 0);
+
+    const qint64 filteredId = list->item(0)->data(Qt::UserRole).toLongLong();
+    QTest::keyClick(search, Qt::Key_1, Qt::ControlModifier);
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.first().first().toLongLong(), filteredId);
+    QVERIFY(!popup.isVisible());
+
+    // Escape hides without pasting.
+    popup.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&popup));
+    QTest::keyClick(search, Qt::Key_Escape);
+    QVERIFY(!popup.isVisible());
+    QCOMPARE(spy.count(), 1);
+
+    // FocusOut hides without pasting.
+    popup.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&popup));
+    QFocusEvent focusOut(QEvent::FocusOut, Qt::OtherFocusReason);
+    QApplication::sendEvent(&popup, &focusOut);
+    QVERIFY(!popup.isVisible());
+    QCOMPARE(spy.count(), 1);
+}
+
+void TestQuickPaste::emptyHistoryDistinguishedFromNoMatch()
+{
+    QTemporaryDir emptyDir;
+    QVERIFY(emptyDir.isValid());
+    StorageManager emptyStorage(emptyDir.filePath(QStringLiteral("empty.db")));
+
+    QuickPasteMenu emptyPopup(&emptyStorage, 5);
+    emptyPopup.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&emptyPopup));
+    QListWidget *emptyList = emptyPopup.findChild<QListWidget *>();
+    QLabel *emptyHint = emptyPopup.findChild<QLabel *>(QStringLiteral("quickPasteEmptyHint"));
+    QVERIFY(emptyList);
+    QVERIFY(emptyHint);
+    QVERIFY(!emptyList->isVisible());
+    QVERIFY(emptyHint->isVisible());
+    QCOMPARE(emptyHint->text(), tr("No entries yet — copy something first."));
+    QCOMPARE(emptyHint->accessibleName(), tr("No clipboard entries"));
+    QCOMPARE(emptyHint->accessibleDescription(), emptyHint->text());
+
+    QuickPasteMenu populatedPopup(m_storage, 5);
+    populatedPopup.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&populatedPopup));
+    QLineEdit *search = populatedPopup.findChild<QLineEdit *>();
+    QListWidget *list = populatedPopup.findChild<QListWidget *>();
+    QLabel *noMatchHint =
+        populatedPopup.findChild<QLabel *>(QStringLiteral("quickPasteEmptyHint"));
+    QVERIFY(search && list && noMatchHint);
+    QVERIFY(list->isVisible());
+    QVERIFY(!noMatchHint->isVisible());
+
+    // Tag filters skip entries in the bounded memory scan and trigger no-match.
+    QTest::keyClicks(search, QStringLiteral("tag:work"));
+    QVERIFY(!list->isVisible());
+    QVERIFY(noMatchHint->isVisible());
+    QCOMPARE(noMatchHint->text(), tr("No matching entries — try another word."));
+    QCOMPARE(noMatchHint->accessibleName(), tr("No matching entries"));
+    QCOMPARE(noMatchHint->accessibleDescription(), noMatchHint->text());
 }
 
 QTEST_MAIN(TestQuickPaste)

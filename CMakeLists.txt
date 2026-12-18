@@ -271,10 +271,9 @@ if(X11_FOUND AND X11_Xtst_FOUND)
     set(EGOBOARD_HAVE_XTEST ON)
 endif()
 
-# --- Application --------------------------------------------------------------
+# --- Application runtime + executable -------------------------------------------
 
-add_executable(egoboard
-    src/main.cpp
+add_library(egoboard_runtime STATIC
     src/app/ApplicationContext.cpp
     src/app/SingleInstanceGuard.cpp
     src/app/ThemeManager.cpp
@@ -311,15 +310,15 @@ add_executable(egoboard
     src/app/ui/ShortcutCheatsheet.cpp
     src/app/ui/SnippetDialog.cpp
     src/app/OcrWorker.cpp
-    data/resources.qrc
 )
-target_include_directories(egoboard PRIVATE
+target_include_directories(egoboard_runtime PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app
     ${CMAKE_CURRENT_SOURCE_DIR}/src/krunner
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app/ui
-    ${CMAKE_CURRENT_BINARY_DIR}/generated)
+    ${CMAKE_CURRENT_BINARY_DIR}/generated
+    ${CMAKE_CURRENT_BINARY_DIR})
 
 # Vendored Wayland protocol XML provenance (security hardening, supply chain):
 # every vendored protocol file is pinned by SHA-256 and verified at configure
@@ -365,14 +364,13 @@ egoboard_protocol_xml(EGOBOARD_XML_EXT_DATA_CONTROL
     293deba5dfdb974fbcf8dcf891a30a51a36a8bba0047dc6bdf6a03194089b7fb
     unstable/ext-data-control/ext-data-control-v1.xml)
 
-qt_generate_wayland_protocol_client_sources(egoboard
+qt_generate_wayland_protocol_client_sources(egoboard_runtime
     FILES
         ${EGOBOARD_XML_FOREIGN_TOPLEVEL}
         ${EGOBOARD_XML_WLR_DATA_CONTROL}
         ${EGOBOARD_XML_EXT_DATA_CONTROL})
-target_include_directories(egoboard PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 
-target_link_libraries(egoboard PRIVATE
+target_link_libraries(egoboard_runtime PUBLIC
     egoboard::core
     egoboard_support
     Qt6::Gui Qt6::Widgets Qt6::DBus Qt6::Concurrent Qt6::Network Qt6::WaylandClient Qt6::Qml
@@ -386,49 +384,55 @@ target_link_libraries(egoboard PRIVATE
     KF6::XmlGui
     PkgConfig::WAYLAND_CLIENT)
 
-target_compile_definitions(egoboard PRIVATE
+target_compile_definitions(egoboard_runtime PUBLIC
     EGOBOARD_VERSION="${EGOBOARD_VERSION}"
     EGOBOARD_GIT_COMMIT="${EGOBOARD_GIT_COMMIT}"
     # --bench finds its recorded regression baseline next to the sources.
     EGOBOARD_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 
 if(EGOBOARD_HAVE_LAYERSHELLQT)
-    target_link_libraries(egoboard PRIVATE LayerShellQt::Interface)
-    target_compile_definitions(egoboard PRIVATE EGOBOARD_HAVE_LAYERSHELLQT=1)
+    target_link_libraries(egoboard_runtime PUBLIC LayerShellQt::Interface)
+    target_compile_definitions(egoboard_runtime PUBLIC EGOBOARD_HAVE_LAYERSHELLQT=1)
 endif()
 
 if(EGOBOARD_HAVE_XTEST)
-    target_compile_definitions(egoboard PRIVATE EGOBOARD_HAVE_XTEST=1)
-    target_include_directories(egoboard PRIVATE ${X11_INCLUDE_DIR})
-    target_link_libraries(egoboard PRIVATE ${X11_Xtst_LIB} ${X11_LIBRARIES})
+    target_compile_definitions(egoboard_runtime PUBLIC EGOBOARD_HAVE_XTEST=1)
+    target_include_directories(egoboard_runtime PUBLIC ${X11_INCLUDE_DIR})
+    target_link_libraries(egoboard_runtime PUBLIC ${X11_Xtst_LIB} ${X11_LIBRARIES})
 endif()
 
 if(EGOBOARD_HAVE_SQLCIPHER)
-    target_compile_definitions(egoboard PRIVATE EGOBOARD_HAVE_SQLCIPHER=1)
-    target_link_libraries(egoboard PRIVATE KF6::Wallet)
+    target_compile_definitions(egoboard_runtime PUBLIC EGOBOARD_HAVE_SQLCIPHER=1)
+    target_link_libraries(egoboard_runtime PUBLIC KF6::Wallet)
     if(TARGET PkgConfig::SQLCIPHER)
-        target_link_libraries(egoboard PRIVATE PkgConfig::SQLCIPHER)
+        target_link_libraries(egoboard_runtime PUBLIC PkgConfig::SQLCIPHER)
     endif()
 endif()
 
 if(EGOBOARD_HAVE_SQLITE_BACKUP)
-    target_compile_definitions(egoboard PRIVATE EGOBOARD_HAVE_SQLITE_BACKUP=1)
+    target_compile_definitions(egoboard_runtime PUBLIC EGOBOARD_HAVE_SQLITE_BACKUP=1)
     if(EGOBOARD_HAVE_SQLCIPHER AND TARGET PkgConfig::SQLCIPHER)
-        target_link_libraries(egoboard PRIVATE PkgConfig::SQLCIPHER)
+        target_link_libraries(egoboard_runtime PUBLIC PkgConfig::SQLCIPHER)
     else()
-        target_link_libraries(egoboard PRIVATE SQLite::SQLite3)
+        target_link_libraries(egoboard_runtime PUBLIC SQLite::SQLite3)
     endif()
 endif()
 
 if(EGOBOARD_HAVE_ZIP_BACKUPS)
-    target_compile_definitions(egoboard PRIVATE EGOBOARD_HAVE_ZIP_BACKUPS=1)
-    target_link_libraries(egoboard PRIVATE PkgConfig::LIBZIP)
+    target_compile_definitions(egoboard_runtime PUBLIC EGOBOARD_HAVE_ZIP_BACKUPS=1)
+    target_link_libraries(egoboard_runtime PUBLIC PkgConfig::LIBZIP)
 endif()
 
 if(EGOBOARD_HAVE_PIPEWIRE)
-    target_compile_definitions(egoboard PRIVATE EGOBOARD_HAVE_PIPEWIRE=1)
-    target_link_libraries(egoboard PRIVATE PkgConfig::PIPEWIRE)
+    target_compile_definitions(egoboard_runtime PUBLIC EGOBOARD_HAVE_PIPEWIRE=1)
+    target_link_libraries(egoboard_runtime PUBLIC PkgConfig::PIPEWIRE)
 endif()
+
+add_executable(egoboard
+    src/main.cpp
+    data/resources.qrc
+)
+target_link_libraries(egoboard PRIVATE egoboard_runtime)
 
 if(KF6Runner_FOUND)
     add_subdirectory(src/krunner)
@@ -436,7 +440,7 @@ endif()
 
 # --- Warnings + hardening --------------------------------------------------------
 
-foreach(target egoboard_core egoboard_support egoboard)
+foreach(target egoboard_core egoboard_support egoboard_runtime egoboard)
     target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror=format-security
         -fstack-protector-strong -D_FORTIFY_SOURCE=3)
 endforeach()

@@ -5,6 +5,7 @@
 #include "FilterSpec.h"
 
 #include <QMainWindow>
+#include <QPointer>
 
 #include <functional>
 
@@ -194,6 +195,7 @@ private:
     bool m_tourChecked = false; // U15: first-launch tour offered at most once
     ExportImportDialogs::DateRange m_lastRange;
     CommandPalette *m_palette = nullptr;
+    QPointer<QWidget> m_paletteReturnFocus;
     TimelineStrip *m_timeline = nullptr;
     QComboBox *m_timelineCombo = nullptr; // U10: condensed day filter under Narrow
     QWidget *m_shareDot = nullptr; // R6: screencast indicator, bar shows iff set
