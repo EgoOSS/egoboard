@@ -88,6 +88,14 @@ in force.
   and both idle and selected count text remain readable. Confirm `Reduce motion`
   is respected.
 
+  Checked 2026-12-24 (synthetic `HighContrastTest` scheme in temporary
+  `XDG_DATA_HOME/color-schemes`, KWin 6.8.4 nested Wayland at 1.25×): the
+  history shell, command palette opened with `Ctrl+K`, selected rows and the
+  three-level group drawer rendered white-on-black with yellow focus/selection
+  accents; the `12`/`128`/`1280` count pills stayed readable. This was a visual
+  palette pass only; Orca, keyboard-only traversal of every surface, pseudo-long
+  German labels and `Reduce motion` remain manual.
+
 ## 2. Plasma X11 session
 
 - Log in, copy text/HTML/image/files — all four land in history with the
