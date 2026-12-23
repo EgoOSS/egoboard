@@ -55,11 +55,25 @@ in force.
   preview, group drawer, settings, tour, and shortcut cheatsheet. Check that
   controls remain reachable, text/icons do not clip, and the group-count pill
   remains visible in a narrow drawer. Defer the matching X11 checks to P9-31.
+
+  Checked 2026-12-24 (KWin 6.8.4 nested Wayland `--virtual --no-lockscreen`,
+  1280x800 logical, Qt 6.12 Wayland backend, 1,420 synthetic entries in three
+  nested groups, scales 1.25 and 1.5): history shell, tour, selected preview,
+  settings and the narrow group drawer rendered with no clipped controls or
+  unreachable buttons. Both passes are compositor output on a virtual display,
+  not a physical-display eye review; the shortcut cheatsheet capture was not
+  repeated in the nested pass.
 - On touch hardware, swipe-scroll the history list and group drawer; verify taps
   still activate rows and mouse drag-and-drop still assigns entries to groups.
 - At the narrowest supported window width, assign/remove entries in nested
   groups and confirm the full count pill remains visible at each depth, updates
   promptly, and does not collapse the tree.
+
+  Checked 2026-12-24 in the nested KWin Wayland pass at 1.25× and 1.5×: three
+  nested levels showed count pills `12`, `128` and `1280` fully inside the
+  narrow drawer; the long grandchild name elided (`Egobo…`) while all digits
+  stayed visible. Assignment/removal updates remain covered by the offscreen
+  `tst_uidesign`/`tst_bookmarks` checks.
 - Command bar (toolbar pill treatment): at 100%, 125% and 150%, confirm every
   action has a distinct visible button frame, More stays labeled, and no control
   clips or overflows at wide, medium and narrow window widths.

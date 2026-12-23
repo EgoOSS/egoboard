@@ -59,6 +59,7 @@
 #include <QWidgetAction>
 #include <QToolBar>
 #include <QToolButton>
+#include <QTreeView>
 #include <QVBoxLayout>
 
 #include <atomic>
@@ -385,6 +386,7 @@ void MainWindow::buildUi()
     // "No entries yet" / "nothing matches this filter", over the empty viewport.
     m_emptyHint = nullptr;
     m_list->viewport()->installEventFilter(this);
+    m_list->installEventFilter(this);
 
     // U11 skeleton rows while the first page is loading.
     m_listSkeleton = new QWidget(m_list->viewport());
@@ -633,6 +635,11 @@ void MainWindow::buildUi()
     m_groupsDock = new GroupsDock(m_ctx.bookmarks(), this, m_ctx.storage());
     addDockWidget(Qt::LeftDockWidgetArea, m_groupsDock);
     m_groupsDock->hide();
+    if (auto *groupsTree = m_groupsDock->findChild<QTreeView *>()) {
+        groupsTree->installEventFilter(this);
+        if (groupsTree->viewport())
+            groupsTree->viewport()->installEventFilter(this);
+    }
     connect(m_groupsAction, &QAction::toggled, m_groupsDock, &QDockWidget::setVisible);
     connect(m_groupsDock, &GroupsDock::groupSelected, this, [this](qint64 groupId) {
         m_groupFilter = groupId;
@@ -1071,6 +1078,23 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         centerEmptyHint(m_emptyHint, m_list->viewport());
         if (m_listSkeleton)
             m_listSkeleton->setGeometry(m_list->viewport()->rect());
+    }
+    // Item views consume printable keys for incremental search before the
+    // window key handler sees them, so `?` and `/` must be caught here to keep
+    // the window-wide cheatsheet and search shortcuts working from the list and
+    // the group tree.
+    if (event->type() == QEvent::KeyPress) {
+        auto *key = static_cast<QKeyEvent *>(event);
+        if (key->key() == Qt::Key_Question
+            && !(key->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
+            openCheatsheet();
+            return true;
+        }
+        if (key->key() == Qt::Key_Slash && key->modifiers() == Qt::NoModifier && m_search) {
+            m_search->setFocus();
+            m_search->selectAll();
+            return true;
+        }
     }
     return QMainWindow::eventFilter(watched, event);
 }
