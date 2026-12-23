@@ -18,6 +18,12 @@ QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=100000  # budgets + baseline 
 QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=500000  # keyset + VACUUM scale proof (long run)
 ```
 
+Automated gate re-run 2026-12-24: `--bench=100000` OK (14 stages against
+`bench/baseline-100000.json`; FTS query p95 44 ms vs 98 ms limit, page during
+VACUUM p95 2 ms); ASan/UBSan build CTest `100% tests passed out of 46`,
+`Total Test time (real) = 71.06 sec`; SQLCipher-off build `--smoke` OK. Manual
+X11 + Plasma Wayland smoke and the release-mode signed AppImage remain.
+
 Search locale matrix (P10-34): `ctest -R '^tst_searchlocales$'` runs inside the
 command above and prints the SQLite version, the live `entries_fts` DDL and one
 line per tr-TR/de-DE/ja-JP cell. An `XPASS` there means a tracked gap closed, so
