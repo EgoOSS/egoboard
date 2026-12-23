@@ -149,6 +149,7 @@ private slots:
     void flow5SettingsSearchEscapeAndRestorePage();
     void flow6RestoreMissingBackupWarnsBeforeOverwrite();
     void focusAreasAndModalFocusRestoration();
+    void cheatsheetAndSearchShortcutsWorkFromFocusedViews();
 
 private:
     std::unique_ptr<EnvRestore> m_envRestore;
@@ -580,6 +581,49 @@ void TestTaskFlows::focusAreasAndModalFocusRestoration()
     });
     QTest::keyClick(&window, Qt::Key_Question);
     QTRY_COMPARE(window.focusWidget(), list);
+}
+
+void TestTaskFlows::cheatsheetAndSearchShortcutsWorkFromFocusedViews()
+{
+    IsolatedContext env;
+    QVERIFY(env.init(/*startCtx=*/true));
+    QVERIFY(env.addText(QStringLiteral("shortcut fixture"), 1700000003000LL) > 0);
+
+    MainWindow window(*env.ctx);
+    window.resize(1200, 760);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&window));
+
+    QLineEdit *search = findSearchField(&window, MainWindow::tr("Search history"));
+    QListView *list = findHistoryList(&window);
+    auto *groupsDock = window.findChild<GroupsDock *>();
+    QVERIFY(search && list && groupsDock);
+    QTreeView *groupsTree = groupsDock->findChild<QTreeView *>();
+    QVERIFY(groupsTree);
+    groupsDock->show();
+
+    for (QWidget *focusTarget : {static_cast<QWidget *>(list),
+                                 static_cast<QWidget *>(groupsTree)}) {
+        focusTarget->setFocus();
+        QCOMPARE(window.focusWidget(), focusTarget);
+        bool sawCheatsheet = false;
+        QTimer::singleShot(0, &window, [&] {
+            if (QWidget *modal = QApplication::activeModalWidget()) {
+                sawCheatsheet = true;
+                QTest::keyClick(modal, Qt::Key_Escape);
+            }
+        });
+        QTest::keyClick(focusTarget, Qt::Key_Question);
+        QTRY_VERIFY(sawCheatsheet);
+        QTRY_COMPARE(window.focusWidget(), focusTarget);
+    }
+
+    list->setFocus();
+    QCOMPARE(window.focusWidget(), list);
+    QTest::keyClick(list, Qt::Key_Slash);
+    QCOMPARE(window.focusWidget(), search);
 }
 
 QTEST_MAIN(TestTaskFlows)

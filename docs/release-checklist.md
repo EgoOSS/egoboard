@@ -18,6 +18,12 @@ QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=100000  # budgets + baseline 
 QT_QPA_PLATFORM=offscreen ./build/egoboard --bench=500000  # keyset + VACUUM scale proof (long run)
 ```
 
+Automated gate re-run 2026-12-24: `--bench=100000` OK (14 stages against
+`bench/baseline-100000.json`; FTS query p95 44 ms vs 98 ms limit, page during
+VACUUM p95 2 ms); ASan/UBSan build CTest `100% tests passed out of 46`,
+`Total Test time (real) = 71.06 sec`; SQLCipher-off build `--smoke` OK. Manual
+X11 + Plasma Wayland smoke and the release-mode signed AppImage remain.
+
 Search locale matrix (P10-34): `ctest -R '^tst_searchlocales$'` runs inside the
 command above and prints the SQLite version, the live `entries_fts` DDL and one
 line per tr-TR/de-DE/ja-JP cell. An `XPASS` there means a tracked gap closed, so
@@ -55,11 +61,25 @@ in force.
   preview, group drawer, settings, tour, and shortcut cheatsheet. Check that
   controls remain reachable, text/icons do not clip, and the group-count pill
   remains visible in a narrow drawer. Defer the matching X11 checks to P9-31.
+
+  Checked 2026-12-24 (KWin 6.8.4 nested Wayland `--virtual --no-lockscreen`,
+  1280x800 logical, Qt 6.12 Wayland backend, 1,420 synthetic entries in three
+  nested groups, scales 1.25 and 1.5): history shell, tour, selected preview,
+  settings and the narrow group drawer rendered with no clipped controls or
+  unreachable buttons. Both passes are compositor output on a virtual display,
+  not a physical-display eye review; the shortcut cheatsheet capture was not
+  repeated in the nested pass.
 - On touch hardware, swipe-scroll the history list and group drawer; verify taps
   still activate rows and mouse drag-and-drop still assigns entries to groups.
 - At the narrowest supported window width, assign/remove entries in nested
   groups and confirm the full count pill remains visible at each depth, updates
   promptly, and does not collapse the tree.
+
+  Checked 2026-12-24 in the nested KWin Wayland pass at 1.25× and 1.5×: three
+  nested levels showed count pills `12`, `128` and `1280` fully inside the
+  narrow drawer; the long grandchild name elided (`Egobo…`) while all digits
+  stayed visible. Assignment/removal updates remain covered by the offscreen
+  `tst_uidesign`/`tst_bookmarks` checks.
 - Command bar (toolbar pill treatment): at 100%, 125% and 150%, confirm every
   action has a distinct visible button frame, More stays labeled, and no control
   clips or overflows at wide, medium and narrow window widths.
@@ -73,6 +93,14 @@ in force.
   drawer, confirm the tree's accessible name and keyboard guidance are exposed
   and both idle and selected count text remain readable. Confirm `Reduce motion`
   is respected.
+
+  Checked 2026-12-24 (synthetic `HighContrastTest` scheme in temporary
+  `XDG_DATA_HOME/color-schemes`, KWin 6.8.4 nested Wayland at 1.25×): the
+  history shell, command palette opened with `Ctrl+K`, selected rows and the
+  three-level group drawer rendered white-on-black with yellow focus/selection
+  accents; the `12`/`128`/`1280` count pills stayed readable. This was a visual
+  palette pass only; Orca, keyboard-only traversal of every surface, pseudo-long
+  German labels and `Reduce motion` remain manual.
 
 ## 2. Plasma X11 session
 
