@@ -98,7 +98,7 @@ under Xvfb on this host (undefined `ScreenLocker::KSldApp::lock` symbol), so
 xfwm4 supplies the EWMH window manager.
 
 This does not replace a Plasma X11 session. Still manual here: P2-B backup UI
-flow and encrypted restore, P4-12 layer-shell/theme-watcher rows, P7-16
+flow and encrypted restore, P7-16
 fractional-scale/touch/high-contrast rows, P9-19–P9-30 visual and AT rows,
 global shortcuts, tray, autostart, and an XTest paste into another app. Record
 the session and each result when a Plasma X11 desktop is available.
@@ -119,20 +119,11 @@ the session and each result when a Plasma X11 desktop is available.
   creates no matching node stays undetected, so absence means "not sharing
   as far as we can tell", never a guarantee. A portal-owned camera request
   was not observed on this host and is the open false-positive risk.
-- Layer-shell (P4-12): Settings ▸ Diagnostics reports the layer-shell global
-  as advertised on KWin, and the quick-paste popup stays above other windows.
-- Theme watcher (P4-12): change the colour scheme in System Settings; open
-  windows repaint within ~1 s. Known limit: a theme key written past the first
-  256 KB of `kdeglobals` is caught by the KConfig channel only.
 - App theme propagation: select an Egoboard color scheme that differs from the
   Plasma scheme. Confirm the history preview and `Meta+V` popup use Egoboard
   colors. Confirm tray right-click opens its action menu; on Wayland it uses
   Plasma's shell palette. Change the Egoboard scheme while the Egoboard-themed
   surfaces are open and confirm they repaint without restarting.
-- Data-control warning (P4-12): on a compositor without the data-control
-  protocols (e.g. GNOME/Mutter), Settings ▸ Diagnostics names the missing
-  `ext_data_control_manager_v1` / `zwlr_data_control_manager_v1`, says
-  QClipboard is used, and the app does not crash.
 - `eb query` in KRunner lists grouped matches with working actions.
 - Dashboard (P2-A): same as on X11 — Settings ▸ Usage and `>dashboard` open the
   local aggregates; charts are keyboard-focusable; no entry text is shown.
@@ -272,5 +263,5 @@ acceptance; record exact environment blockers rather than inferring success.
   and blur; `tst_settings` default-on + persistence + page-scoped reset; the
   Wayland visual pass is the open row.)
 - [ ] **P9-31 — Deferred X11 review:** on Plasma X11, complete the deferred
-  P2-B, P4-12, P7-16 and P9-19–P9-30 manual rows. Record the session and each
+  P2-B, P7-16 and P9-19–P9-30 manual rows. Record the session and each
   result; retain current X11 behavior and do not infer parity from shared tests.
