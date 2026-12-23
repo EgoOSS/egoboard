@@ -29,6 +29,19 @@ Manual row the bench cannot cover: scroll FPS. With 50k+ entries loaded, hold
 (no visible stutter) and the timeline strip keeps up. Frame rate needs a real
 compositor, so it is checked here, not in `--bench`.
 
+Checked 2026-12-23 (KWin 6.8.4 nested Wayland `--virtual --no-lockscreen`, Qt
+6.12 Wayland backend, 1280x800, 50,000 synthetic text entries): a scripted 5 s
+wheel flick (62 notches/s) presented 50–54 fps and 5 s `PageDown` (62 presses/s)
+53–55 fps, with p50 16.7 ms / p95 33 ms / max 34–37 ms frame intervals. A
+trivial repainting widget on the same virtual output measured 52 fps (p95
+33 ms), so the list matches compositor pacing. The filtered-scroll phase
+(`entry`, 50k matches) exposed a 284 ms stall from sorting every FTS match per
+keyset page; the broad-FTS sort-index walk cut page fetch from 115 ms to 20 ms
+at 50k, and filtered scroll held 51–52 fps with one page-boundary gap ≤96 ms.
+This is compositor frame timing on a virtual output, not an eye review on a
+physical display; the initial filtered reload still blocks ~170 ms at 50k
+(tracked with P9-25 perceived performance).
+
 ### UI scale, touch & accessibility (P7-16; Wayland-first)
 
 For P9-19–P9-30, prioritize Wayland UX acceptance. Matching X11-specific

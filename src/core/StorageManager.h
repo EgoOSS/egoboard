@@ -131,6 +131,10 @@ private:
     // by the regex scan, which needs the payloads to match against).
     QVector<ClipboardRecord> fetchPageSql(const FilterSpec &filter, const PageCursor &cursor,
                                           int limit, bool *hasMore, bool includeText) const;
+    // True when an FTS match set covers enough of the history that walking the
+    // active sort index (and testing FTS membership per row) beats sorting
+    // every match for one keyset page. Bounded probe, no full match count.
+    bool ftsMatchesAreBroad(const QString &ftsQuery) const;
     // Regex pages scan the (capped) history, verifying rows in C++.
     QVector<ClipboardRecord> fetchPageRegex(const FilterSpec &filter, const PageCursor &cursor,
                                             int limit, bool *hasMore,
