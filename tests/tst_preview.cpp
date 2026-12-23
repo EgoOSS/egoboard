@@ -87,6 +87,7 @@ private slots:
     void toggleAppliesLiveWithoutChangingStoredData();
     void sensitiveBlurStaysIndependent();
     void previewButtonsReachTouchFloor();
+    void blurOverlayRevealsOnKeyboardFocusAndControlsExposeNames();
 
 private:
     QTemporaryDir m_tempDir;
@@ -344,6 +345,71 @@ void TestPreview::previewButtonsReachTouchFloor()
     for (QSlider *slider : pane.findChildren<QSlider *>())
         hasZoomSlider = hasZoomSlider || slider->accessibleName() == QStringLiteral("Image zoom");
     QVERIFY(hasZoomSlider);
+}
+
+void TestPreview::blurOverlayRevealsOnKeyboardFocusAndControlsExposeNames()
+{
+    SettingsManager settings;
+    settings.setPrivacyBlur(true);
+    PreviewPane pane;
+    pane.setSettingsManager(&settings);
+    pane.resize(520, 380);
+    pane.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&pane));
+
+    QVERIFY(!pane.accessibleName().isEmpty());
+    QPlainTextEdit *edit = pane.findChild<QPlainTextEdit *>();
+    QListWidget *files = pane.findChild<QListWidget *>();
+    QTextBrowser *html = pane.findChild<QTextBrowser *>();
+    QLabel *img = pane.findChild<QLabel *>(QStringLiteral("previewImageLabel"));
+    QVERIFY(edit && files && html && img);
+    QVERIFY(!edit->accessibleName().isEmpty());
+    QVERIFY(edit->tabChangesFocus());
+    QVERIFY(!files->accessibleName().isEmpty());
+    QVERIFY(!html->accessibleName().isEmpty());
+    QVERIFY(!img->accessibleName().isEmpty());
+
+    bool hasZoomIn = false;
+    bool hasZoomOut = false;
+    for (QToolButton *btn : pane.findChildren<QToolButton *>()) {
+        if (btn->text() == QStringLiteral("+"))
+            hasZoomIn = !btn->accessibleName().isEmpty();
+        if (btn->text() == QStringLiteral("−"))
+            hasZoomOut = !btn->accessibleName().isEmpty();
+    }
+    QVERIFY(hasZoomIn);
+    QVERIFY(hasZoomOut);
+
+    // Sensitive blur overlay is keyboard-focusable and reveals on FocusIn
+    // unless screen sharing is active.
+    ClipboardRecord secret = makeRecord(ContentType::Text, QStringLiteral("secret-value"));
+    secret.sensitive = true;
+    pane.showRecord(secret);
+
+    QLabel *blur = nullptr;
+    for (QLabel *label : pane.findChildren<QLabel *>()) {
+        if (label->accessibleName() == QStringLiteral("Blurred preview")) {
+            blur = label;
+            break;
+        }
+    }
+    QVERIFY(blur);
+    QVERIFY(blur->isVisible());
+    QCOMPARE(blur->focusPolicy(), Qt::StrongFocus);
+    QVERIFY(!blur->accessibleDescription().isEmpty());
+
+    // While sharing, focusing the overlay must keep the payload hidden.
+    pane.setScreencastActive(true);
+    QVERIFY(blur->isVisible());
+    QFocusEvent focusIn(QEvent::FocusIn, Qt::TabFocusReason);
+    QApplication::sendEvent(blur, &focusIn);
+    QVERIFY(blur->isVisible());
+
+    // Without sharing, keyboard focus reveals the blurred entry.
+    pane.setScreencastActive(false);
+    QVERIFY(blur->isVisible());
+    QApplication::sendEvent(blur, &focusIn);
+    QVERIFY(!blur->isVisible());
 }
 
 QTEST_MAIN(TestPreview)

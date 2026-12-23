@@ -1,20 +1,20 @@
 {
     "entries": 100000,
-    "recorded": "2026-12-11",
+    "recorded": "2026-12-23",
     "regressionFactor": 1.25,
     "regressionSlackMs": 50,
     "schema": 1,
     "stages": {
         "FTS query": {
             "budgetMs": 500,
-            "p50": 258,
-            "p95": 345,
+            "p50": 46,
+            "p95": 48,
             "samples": 9
         },
         "export (JSON)": {
             "budgetMs": 20000,
-            "p50": 2862,
-            "p95": 3165,
+            "p50": 3235,
+            "p95": 3251,
             "samples": 3
         },
         "group drag MIME (1k)": {
@@ -25,14 +25,14 @@
         },
         "group import path match (10k, child-first)": {
             "budgetMs": 10000,
-            "p50": 359,
-            "p95": 359,
+            "p50": 336,
+            "p95": 336,
             "samples": 1
         },
         "group subtree export (10k)": {
             "budgetMs": 2000,
-            "p50": 124,
-            "p95": 126,
+            "p50": 127,
+            "p95": 137,
             "samples": 3
         },
         "group tree rebuild (10k)": {
@@ -43,8 +43,8 @@
         },
         "insert 100000 (bulk, 5 chunks)": {
             "budgetMs": 20000,
-            "p50": 2270,
-            "p95": 2379,
+            "p50": 1643,
+            "p95": 1719,
             "samples": 5
         },
         "keyset page @ row 200": {
@@ -56,7 +56,7 @@
         "keyset page @ row 50000": {
             "budgetMs": 50,
             "p50": 1,
-            "p95": 2,
+            "p95": 1,
             "samples": 9
         },
         "keyset page @ row 99800": {
@@ -74,7 +74,7 @@
         "page 1 (200 rows)": {
             "budgetMs": 100,
             "p50": 0,
-            "p95": 1,
+            "p95": 0,
             "samples": 9
         },
         "page during VACUUM (worst)": {
@@ -85,8 +85,8 @@
         },
         "paging 10000 rows": {
             "budgetMs": 500,
-            "p50": 37,
-            "p95": 38,
+            "p50": 35,
+            "p95": 36,
             "samples": 9
         }
     }

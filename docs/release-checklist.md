@@ -29,6 +29,19 @@ Manual row the bench cannot cover: scroll FPS. With 50k+ entries loaded, hold
 (no visible stutter) and the timeline strip keeps up. Frame rate needs a real
 compositor, so it is checked here, not in `--bench`.
 
+Checked 2026-12-23 (KWin 6.8.4 nested Wayland `--virtual --no-lockscreen`, Qt
+6.12 Wayland backend, 1280x800, 50,000 synthetic text entries): a scripted 5 s
+wheel flick (62 notches/s) presented 50–54 fps and 5 s `PageDown` (62 presses/s)
+53–55 fps, with p50 16.7 ms / p95 33 ms / max 34–37 ms frame intervals. A
+trivial repainting widget on the same virtual output measured 52 fps (p95
+33 ms), so the list matches compositor pacing. The filtered-scroll phase
+(`entry`, 50k matches) exposed a 284 ms stall from sorting every FTS match per
+keyset page; the broad-FTS sort-index walk cut page fetch from 115 ms to 20 ms
+at 50k, and filtered scroll held 51–52 fps with one page-boundary gap ≤96 ms.
+This is compositor frame timing on a virtual output, not an eye review on a
+physical display; the initial filtered reload still blocks ~170 ms at 50k
+(tracked with P9-25 perceived performance).
+
 ### UI scale, touch & accessibility (P7-16; Wayland-first)
 
 For P9-19–P9-30, prioritize Wayland UX acceptance. Matching X11-specific
@@ -98,7 +111,7 @@ under Xvfb on this host (undefined `ScreenLocker::KSldApp::lock` symbol), so
 xfwm4 supplies the EWMH window manager.
 
 This does not replace a Plasma X11 session. Still manual here: P2-B backup UI
-flow and encrypted restore, P4-12 layer-shell/theme-watcher rows, P7-16
+flow and encrypted restore, P7-16
 fractional-scale/touch/high-contrast rows, P9-19–P9-30 visual and AT rows,
 global shortcuts, tray, autostart, and an XTest paste into another app. Record
 the session and each result when a Plasma X11 desktop is available.
@@ -119,20 +132,11 @@ the session and each result when a Plasma X11 desktop is available.
   creates no matching node stays undetected, so absence means "not sharing
   as far as we can tell", never a guarantee. A portal-owned camera request
   was not observed on this host and is the open false-positive risk.
-- Layer-shell (P4-12): Settings ▸ Diagnostics reports the layer-shell global
-  as advertised on KWin, and the quick-paste popup stays above other windows.
-- Theme watcher (P4-12): change the colour scheme in System Settings; open
-  windows repaint within ~1 s. Known limit: a theme key written past the first
-  256 KB of `kdeglobals` is caught by the KConfig channel only.
 - App theme propagation: select an Egoboard color scheme that differs from the
   Plasma scheme. Confirm the history preview and `Meta+V` popup use Egoboard
   colors. Confirm tray right-click opens its action menu; on Wayland it uses
   Plasma's shell palette. Change the Egoboard scheme while the Egoboard-themed
   surfaces are open and confirm they repaint without restarting.
-- Data-control warning (P4-12): on a compositor without the data-control
-  protocols (e.g. GNOME/Mutter), Settings ▸ Diagnostics names the missing
-  `ext_data_control_manager_v1` / `zwlr_data_control_manager_v1`, says
-  QClipboard is used, and the app does not crash.
 - `eb query` in KRunner lists grouped matches with working actions.
 - Dashboard (P2-A): same as on X11 — Settings ▸ Usage and `>dashboard` open the
   local aggregates; charts are keyboard-focusable; no entry text is shown.
@@ -224,7 +228,9 @@ acceptance; record exact environment blockers rather than inferring success.
   validate capture/find/preview/paste, quick-paste, command palette,
   pin/group/delete/undo, settings search, and backup/import/restore on Wayland.
   Verify keyboard path, focus recovery, empty/error states, and destructive
-  recovery. Complete matching X11 manual checks at P9-31.
+  recovery. Automated coverage is in `tst_taskflows` and `tst_quickpaste`;
+  those offscreen tests do not close the Wayland manual row. Complete matching
+  X11 manual checks at P9-31.
 - [ ] **P9-21 — Accessibility:** complete keyboard-only and Orca passes across
   the inventory; check focus order/restoration, names/roles, selected/disabled
   state, contrast, pseudo-long text, touch targets, and `Reduce motion`.
@@ -270,5 +276,5 @@ acceptance; record exact environment blockers rather than inferring success.
   and blur; `tst_settings` default-on + persistence + page-scoped reset; the
   Wayland visual pass is the open row.)
 - [ ] **P9-31 — Deferred X11 review:** on Plasma X11, complete the deferred
-  P2-B, P4-12, P7-16 and P9-19–P9-30 manual rows. Record the session and each
+  P2-B, P7-16 and P9-19–P9-30 manual rows. Record the session and each
   result; retain current X11 behavior and do not infer parity from shared tests.

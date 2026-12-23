@@ -7,15 +7,18 @@
 #include "UiHelpers.h"
 
 #include <QAccessible>
+#include <QAccessibleWidget>
 #include <QDateTime>
 #include <QDialogButtonBox>
 #include <QFrame>
 #include <QFontMetrics>
+#include <QHash>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QVBoxLayout>
@@ -31,6 +34,145 @@ QString shortDayLabel(qint64 dayStartMs, bool isToday, bool isYesterday)
     return QDateTime::fromMSecsSinceEpoch(dayStartMs).date().toString(QStringLiteral("M/d"));
 }
 
+} // namespace
+
+// Per-bar AT children (mirroring TimelineStripAccessible): screen readers hear
+// each bar's label and count ("Text: 3 entries") as arrows move across charts.
+class DashboardBarAccessible : public QAccessibleInterface {
+public:
+    DashboardBarAccessible(QPointer<DashboardBarChart> chart, QObject *identity, int index)
+        : m_chart(chart)
+        , m_identity(identity)
+        , m_index(index)
+    {
+    }
+
+    bool isValid() const override
+    {
+        return !m_chart.isNull() && m_identity && m_index >= 0
+            && m_index < m_chart->m_bars.size();
+    }
+    QObject *object() const override { return m_identity; }
+    QAccessibleInterface *childAt(int, int) const override { return nullptr; }
+    QAccessibleInterface *parent() const override
+    {
+        return m_chart.isNull() ? nullptr
+                                : QAccessible::queryAccessibleInterface(m_chart.data());
+    }
+    QAccessibleInterface *child(int) const override { return nullptr; }
+    int childCount() const override { return 0; }
+    int indexOfChild(const QAccessibleInterface *) const override { return -1; }
+    QString text(QAccessible::Text t) const override
+    {
+        if (!isValid())
+            return {};
+        if (t == QAccessible::Name)
+            return m_chart->barAccessibleName(m_index);
+        if (t == QAccessible::Description)
+            return DashboardBarChart::tr("Use Left and Right arrow keys to inspect bars.");
+        return {};
+    }
+    void setText(QAccessible::Text, const QString &) override {}
+    QRect rect() const override
+    {
+        if (!isValid())
+            return {};
+        const QRect local = m_chart->barRect(m_index);
+        if (local.isNull())
+            return {};
+        return {m_chart->mapToGlobal(local.topLeft()), local.size()};
+    }
+    QAccessible::Role role() const override { return QAccessible::ListItem; }
+    QAccessible::State state() const override
+    {
+        QAccessible::State s;
+        s.focusable = true;
+        if (!isValid())
+            return s;
+        if (m_index == m_chart->m_focusedBar && m_chart->hasFocus())
+            s.focused = true;
+        return s;
+    }
+
+private:
+    QPointer<DashboardBarChart> m_chart;
+    QObject *m_identity = nullptr; // owned by parent interface, not by Qt
+    int m_index = -1;
+};
+
+class DashboardBarChartAccessible : public QAccessibleWidget {
+public:
+    explicit DashboardBarChartAccessible(DashboardBarChart *chart)
+        : QAccessibleWidget(chart, QAccessible::List)
+    {
+    }
+    ~DashboardBarChartAccessible() override
+    {
+        qDeleteAll(m_proxies);
+        m_bars.clear();
+    }
+    int childCount() const override
+    {
+        const auto *chart = static_cast<DashboardBarChart *>(object());
+        return chart ? chart->m_bars.size() : 0;
+    }
+    QAccessibleInterface *child(int index) const override
+    {
+        auto *chart = static_cast<DashboardBarChart *>(object());
+        if (!chart || index < 0 || index >= chart->m_bars.size())
+            return nullptr;
+        auto it = m_bars.constFind(index);
+        if (it == m_bars.constEnd()) {
+            auto *identity = new QObject();
+            m_proxies.append(identity);
+            auto *bar = new DashboardBarAccessible(chart, identity, index);
+            m_bars.insert(index, bar);
+            return bar;
+        }
+        return it.value();
+    }
+    int indexOfChild(const QAccessibleInterface *child) const override
+    {
+        for (auto it = m_bars.constBegin(); it != m_bars.constEnd(); ++it) {
+            if (it.value() == child)
+                return it.key();
+        }
+        return -1;
+    }
+    QAccessibleInterface *focusChild() const override
+    {
+        const auto *chart = static_cast<const DashboardBarChart *>(object());
+        return chart ? child(chart->focusedBar()) : nullptr;
+    }
+    QAccessibleInterface *childAt(int x, int y) const override
+    {
+        auto *chart = static_cast<DashboardBarChart *>(object());
+        if (!chart)
+            return nullptr;
+        return child(chart->barIndexAt(chart->mapFromGlobal(QPoint(x, y))));
+    }
+
+private:
+    mutable QVector<QObject *> m_proxies;
+    mutable QHash<int, DashboardBarAccessible *> m_bars;
+};
+
+QAccessibleInterface *dashboardChartAccessibleFactory(const QString &, QObject *object)
+{
+    if (auto *chart = qobject_cast<DashboardBarChart *>(object))
+        return new DashboardBarChartAccessible(chart);
+    return nullptr;
+}
+
+struct DashboardChartAccessibleRegistrar {
+    DashboardChartAccessibleRegistrar()
+    {
+        QAccessible::installFactory(dashboardChartAccessibleFactory);
+    }
+};
+
+namespace {
+DashboardChartAccessibleRegistrar g_dashboardChartAccessibleRegistrar;
 } // namespace
 
 DashboardBarChart::DashboardBarChart(QWidget *parent)
@@ -54,6 +196,15 @@ int DashboardBarChart::barValue(int index) const
     return m_bars.at(index).second;
 }
 
+QString DashboardBarChart::barAccessibleName(int index) const
+{
+    if (index < 0 || index >= m_bars.size())
+        return {};
+    const auto &bar = m_bars.at(index);
+    const QString label = bar.first.isEmpty() ? tr("Item %1").arg(index + 1) : bar.first;
+    return tr("%1: %n entrie(s)", nullptr, bar.second).arg(label);
+}
+
 void DashboardBarChart::setFocusedBar(int index)
 {
     if (m_bars.isEmpty())
@@ -70,8 +221,21 @@ void DashboardBarChart::announceFocus() const
 {
     if (m_focusedBar < 0 || m_focusedBar >= m_bars.size())
         return;
+    if (QAccessibleInterface *iface =
+            QAccessible::queryAccessibleInterface(const_cast<DashboardBarChart *>(this))) {
+        if (QAccessibleInterface *bar = iface->child(m_focusedBar)) {
+            QAccessibleEvent focusEvent(bar, QAccessible::Focus);
+            QAccessible::updateAccessibility(&focusEvent);
+            return;
+        }
+    }
     QAccessibleEvent focusEvent(const_cast<DashboardBarChart *>(this), QAccessible::Focus);
     QAccessible::updateAccessibility(&focusEvent);
+}
+
+int DashboardBarChart::barIndexAt(const QPoint &pos) const
+{
+    return DesignTokens::timelineBarAt(size(), m_bars.size(), pos);
 }
 
 QRect DashboardBarChart::barRect(int index) const

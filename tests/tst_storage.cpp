@@ -6,6 +6,7 @@
 
 #include <QDateTime>
 #include <QRandomGenerator>
+#include <QSet>
 #include <QSignalSpy>
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -30,6 +31,7 @@ private slots:
     void savedSearchesRoundtrip();
     void sortModes();
     void fetchAllCoversEveryPageInAllSortModes();
+    void broadFtsPaginationCoversAllSortModes();
     void emitsHistorySignals();
     void modelRefreshesOnHistoryChanges();
     void binaryPayloadAndMetadata();
@@ -506,6 +508,97 @@ void TestStorage::fetchAllCoversEveryPageInAllSortModes()
     const auto rows = m_storage->fetchAll(mostUsed);
     QCOMPARE(rows.size(), total);
     QCOMPARE(rows.first().id, touched);
+}
+
+void TestStorage::broadFtsPaginationCoversAllSortModes()
+{
+    // More than kBroadFtsMinMatches rows carry the same search term, so the
+    // broad-FTS path (sort-index walk + row-value keyset cursor) serves every
+    // page. All three sort modes must still return the whole result set once,
+    // in order, across pages, ties included, and with combined filters.
+    constexpr int kTotal = 1205;
+    constexpr int kPageSize = 113; // odd, non-divisor: exercises partial pages
+    QVector<qint64> ids;
+    ids.reserve(kTotal);
+    const qint64 base = 1700000000000LL;
+    QVERIFY(m_storage->beginBulk());
+    for (int i = 0; i < kTotal; ++i) {
+        ClipboardRecord record = makeRecord(QByteArrayLiteral("broad-") + QByteArray::number(i),
+                                            QStringLiteral("needle entry %1 common token").arg(i),
+                                            base + (i / 3) * 1000);
+        record.sourceApp = (i % 3 == 0) ? QStringLiteral("app-a") : QStringLiteral("app-b");
+        const qint64 id = m_storage->insertOrUpdate(record);
+        QVERIFY(id > 0);
+        ids.append(id);
+    }
+    QVERIFY(m_storage->endBulk(true));
+    // touchEntry bumps the timestamp to now as well, so use counts vary while
+    // timestamps stay valid for ordering; the invariants below are checked
+    // against the returned rows themselves.
+    for (int i = 0; i < kTotal; i += 7)
+        QVERIFY(m_storage->touchEntry(ids.at(i)));
+
+    const auto pageAll = [this](const FilterSpec &filter) {
+        QVector<ClipboardRecord> all;
+        PageCursor cursor;
+        bool hasMore = true;
+        while (hasMore) {
+            const QVector<ClipboardRecord> page =
+                m_storage->fetchPage(filter, cursor, kPageSize, &hasMore);
+            if (page.isEmpty())
+                break;
+            all.append(page);
+            const ClipboardRecord &last = page.constLast();
+            cursor = PageCursor{true, last.timestamp, last.id, last.useCount};
+        }
+        return all;
+    };
+
+    for (const FilterSpec::SortMode mode : {FilterSpec::SortMode::Newest,
+                                            FilterSpec::SortMode::Oldest,
+                                            FilterSpec::SortMode::MostUsed}) {
+        FilterSpec filter;
+        filter.searchText = QStringLiteral("needle");
+        filter.sortMode = mode;
+        const QVector<ClipboardRecord> all = pageAll(filter);
+        QCOMPARE(all.size(), kTotal);
+        QSet<qint64> unique;
+        unique.reserve(kTotal);
+        for (const ClipboardRecord &record : all)
+            unique.insert(record.id);
+        QCOMPARE(unique.size(), kTotal);
+        for (int i = 1; i < all.size(); ++i) {
+            const ClipboardRecord &prev = all.at(i - 1);
+            const ClipboardRecord &cur = all.at(i);
+            bool ordered = false;
+            switch (mode) {
+            case FilterSpec::SortMode::Newest:
+                ordered = prev.timestamp > cur.timestamp
+                    || (prev.timestamp == cur.timestamp && prev.id > cur.id);
+                break;
+            case FilterSpec::SortMode::Oldest:
+                ordered = prev.timestamp < cur.timestamp
+                    || (prev.timestamp == cur.timestamp && prev.id < cur.id);
+                break;
+            case FilterSpec::SortMode::MostUsed:
+                ordered = prev.useCount > cur.useCount
+                    || (prev.useCount == cur.useCount
+                        && (prev.timestamp > cur.timestamp
+                            || (prev.timestamp == cur.timestamp && prev.id > cur.id)));
+                break;
+            }
+            QVERIFY2(ordered, qPrintable(QStringLiteral("sort order broke at row %1").arg(i)));
+        }
+    }
+
+    // Combined filter on the broad-FTS path: only app-a rows (i % 3 == 0).
+    FilterSpec filtered;
+    filtered.searchText = QStringLiteral("needle");
+    filtered.sourceApp = QStringLiteral("app-a");
+    const QVector<ClipboardRecord> filteredRows = pageAll(filtered);
+    QCOMPARE(filteredRows.size(), (kTotal + 2) / 3);
+    for (const ClipboardRecord &record : filteredRows)
+        QCOMPARE(record.sourceApp, QStringLiteral("app-a"));
 }
 
 void TestStorage::emitsHistorySignals()

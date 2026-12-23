@@ -163,7 +163,11 @@ the same.
 A clean build of the current tree takes about 7m20 s on this 8-core host
 (GCC 16.2, Qt 6.12/KF6, Release). The benchmark database lives under the
 temporary directory (`/tmp/egoboard-bench` per the docs; `QDir::tempPath()`
-honours `TMPDIR`).
+honours `TMPDIR`). On hosts where `TMPDIR` points at a disk-backed filesystem
+(for example btrfs on `/home`), the bulk-insert stage can be disk-bound and
+trip the 1.25 regression factor even when the code is fine; re-run the bench
+with `TMPDIR` pointing at tmpfs (for example `/tmp`) before treating a bench
+regression as a code change.
 
 ## Tests and diagnostics
 

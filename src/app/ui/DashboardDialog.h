@@ -27,6 +27,7 @@ public:
     void setBars(const QVector<QPair<QString, int>> &bars);
     int barCount() const { return m_bars.size(); }
     int barValue(int index) const;
+    QString barAccessibleName(int index) const;
     int focusedBar() const { return m_focusedBar; }
     void setFocusedBar(int index);
 
@@ -37,7 +38,10 @@ protected:
     void mousePressEvent(QMouseEvent *event) override;
 
 private:
+    friend class DashboardBarAccessible;
+    friend class DashboardBarChartAccessible;
     QRect barRect(int index) const;
+    int barIndexAt(const QPoint &pos) const;
     void announceFocus() const;
 
     QVector<QPair<QString, int>> m_bars;

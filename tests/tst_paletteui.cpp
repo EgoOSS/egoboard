@@ -40,6 +40,7 @@ private slots:
     void ghostSuffixIsTheCompletableRemainder();
     void historyRowsCarryTypeAndSource();
     void historyRowsPaintTileAndAccent();
+    void arrowKeysNavigateResultsFromSearchInput();
 
 private:
     QModelIndex firstRow() const;
@@ -401,6 +402,70 @@ void TestPaletteUi::historyRowsPaintTileAndAccent()
         }
     }
     QVERIFY2(sawAccent, "selected palette row accent not painted");
+}
+
+void TestPaletteUi::arrowKeysNavigateResultsFromSearchInput()
+{
+    // P9-21: Up/Down from the search input must move the list selection even
+    // when Tab is consumed by command/argument completion.
+    QVERIFY(!m_palette->accessibleName().isEmpty());
+    QVERIFY(!m_palette->accessibleDescription().isEmpty());
+
+    m_palette->openPalette();
+    QVERIFY(QTest::qWaitForWindowExposed(m_palette));
+
+    // Command mode: Down reaches the second command and Tab completes it.
+    type(QStringLiteral(">"));
+    QVERIFY(m_list->model()->rowCount() >= 2);
+    QCOMPARE(m_list->currentIndex().row(), 0);
+    QTest::keyClick(m_input, Qt::Key_Down);
+    QCOMPARE(m_list->currentIndex().row(), 1);
+    QCOMPARE(m_list->currentIndex().data(Qt::UserRole).toString(), QStringLiteral("export"));
+    QVERIFY(!m_list->currentIndex().data(Qt::AccessibleDescriptionRole).toString().isEmpty());
+    QTest::keyClick(m_input, Qt::Key_Tab);
+    QCOMPARE(m_input->text(), QStringLiteral(">export "));
+
+    // Argument mode: Down moves to the second export format and Enter runs it.
+    QSignalSpy exportSpy(m_palette, &CommandPalette::exportRequested);
+    QVERIFY(m_list->model()->rowCount() >= 2);
+    const QString secondFormat = m_list->model()->index(1, 0).data(Qt::UserRole).toString();
+    QTest::keyClick(m_input, Qt::Key_Down);
+    QCOMPARE(m_list->currentIndex().row(), 1);
+    QTest::keyClick(m_input, Qt::Key_Up);
+    QCOMPARE(m_list->currentIndex().row(), 0);
+    QTest::keyClick(m_input, Qt::Key_Down);
+    QCOMPARE(m_list->currentIndex().row(), 1);
+    QTest::keyClick(m_input, Qt::Key_Return);
+    QCOMPARE(exportSpy.count(), 1);
+    QCOMPARE(exportSpy.first().first().toString(), secondFormat);
+
+    // History mode: accessible description exposes type/source metadata and Down selects row 1.
+    ClipboardRecord first;
+    first.type = ContentType::Text;
+    first.hash = QByteArrayLiteral("nav-1");
+    first.textData = QStringLiteral("alpha navigate");
+    first.preview = first.textData;
+    first.sourceApp = QStringLiteral("konsole");
+    first.timestamp = QDateTime::currentMSecsSinceEpoch() - 1000;
+    first.sizeBytes = first.textData.size();
+    QVERIFY(m_storage->insertOrUpdate(first) > 0);
+
+    ClipboardRecord second = first;
+    second.hash = QByteArrayLiteral("nav-2");
+    second.textData = QStringLiteral("beta navigate");
+    second.preview = second.textData;
+    second.timestamp = QDateTime::currentMSecsSinceEpoch();
+    QVERIFY(m_storage->insertOrUpdate(second) > 0);
+
+    m_palette->setRecentSearches({});
+    m_palette->setRecentCommands({});
+    m_palette->openPalette();
+    type(QStringLiteral("navigate"));
+    QCOMPARE(m_list->model()->rowCount(), 2);
+    const QString desc = m_list->model()->index(0, 0).data(Qt::AccessibleDescriptionRole).toString();
+    QVERIFY(desc.contains(QStringLiteral("konsole")));
+    QTest::keyClick(m_input, Qt::Key_Down);
+    QCOMPARE(m_list->currentIndex().row(), 1);
 }
 
 QTEST_MAIN(TestPaletteUi)

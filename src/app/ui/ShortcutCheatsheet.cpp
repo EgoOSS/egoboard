@@ -22,6 +22,32 @@ public:
 protected:
     void keyPressEvent(QKeyEvent *event) override
     {
+        if (event->key() == Qt::Key_Home) {
+            const int target = nearestShortcutRow(0, 1);
+            if (target >= 0)
+                setCurrentCell(target, 0);
+            event->accept();
+            return;
+        }
+        if (event->key() == Qt::Key_End) {
+            const int target = nearestShortcutRow(rowCount() - 1, -1);
+            if (target >= 0)
+                setCurrentCell(target, 0);
+            event->accept();
+            return;
+        }
+        if (event->key() == Qt::Key_PageDown || event->key() == Qt::Key_PageUp) {
+            const int dir = event->key() == Qt::Key_PageDown ? 1 : -1;
+            QTableWidget::keyPressEvent(event);
+            if (!isShortcutRow(currentRow())) {
+                int target = nearestShortcutRow(currentRow() + dir, dir);
+                if (target < 0)
+                    target = nearestShortcutRow(currentRow() - dir, -dir);
+                if (target >= 0)
+                    setCurrentCell(target, 0);
+            }
+            return;
+        }
         int delta = 0;
         switch (event->key()) {
         case Qt::Key_Down:
@@ -34,14 +60,20 @@ protected:
             QTableWidget::keyPressEvent(event);
             return;
         }
-        int row = currentRow() + delta;
-        while (row >= 0 && row < rowCount() && !isShortcutRow(row))
-            row += delta;
-        if (row >= 0 && row < rowCount())
-            setCurrentCell(row, 0); // edges keep the current row: no wrap
+        const int target = nearestShortcutRow(currentRow() + delta, delta);
+        if (target >= 0)
+            setCurrentCell(target, 0); // edges keep the current row: no wrap
     }
 
 private:
+    int nearestShortcutRow(int start, int delta) const
+    {
+        int row = start;
+        while (row >= 0 && row < rowCount() && !isShortcutRow(row))
+            row += delta;
+        return (row >= 0 && row < rowCount()) ? row : -1;
+    }
+
     bool isShortcutRow(int row) const
     {
         const QTableWidgetItem *item = this->item(row, 0);

@@ -166,6 +166,8 @@ QuickPasteMenu::QuickPasteMenu(StorageManager *storage, int itemCount, QWidget *
     // around it holds the shadow.
     setAttribute(Qt::WA_TranslucentBackground, true);
     setFocusPolicy(Qt::StrongFocus);
+    setAccessibleName(tr("Quick paste"));
+    setAccessibleDescription(tr("Filter and paste recent clipboard entries."));
 
     auto *outer = new QVBoxLayout(this);
     outer->setContentsMargins(DesignTokens::QuickPasteOuterMargin,
@@ -207,6 +209,7 @@ QuickPasteMenu::QuickPasteMenu(StorageManager *storage, int itemCount, QWidget *
     // R3: an empty result is a state, not a blank box.
     m_emptyHint = UiHelpers::makeHint(tr("No matching entries — try another word."), card,
                                       /*richText=*/false);
+    m_emptyHint->setObjectName(QStringLiteral("quickPasteEmptyHint"));
     m_emptyHint->setAlignment(Qt::AlignCenter);
     m_emptyHint->setAccessibleName(tr("No matching entries"));
     m_emptyHint->setFont(DesignTokens::bodyFont(m_emptyHint->font()));
@@ -233,8 +236,10 @@ QuickPasteMenu::QuickPasteMenu(StorageManager *storage, int itemCount, QWidget *
     connect(m_list, &QListWidget::itemClicked, this,
             [this](QListWidgetItem *item) { activateRow(m_list->row(item)); });
     connect(m_search, &QLineEdit::textChanged, this, [this] { refreshList(); });
-    // ↑↓ in the search field move the selection; Enter pastes it.
+    // ↑↓ in the search field move the selection; Enter pastes it; 1–9 paste
+    // directly while the search is empty (or anytime with Ctrl+1..9 / on list).
     m_search->installEventFilter(this);
+    m_list->installEventFilter(this);
 
     applyPanelFonts();
     refresh();
@@ -362,22 +367,37 @@ void QuickPasteMenu::refreshList()
         item->setIcon(QIcon::fromTheme(typeIconName(record.type)));
         const QString preview = record.preview.isEmpty() ? tr("—") : record.preview;
         QString title = preview;
+        const QString meta = metaLine(record);
         if (m_twoLine) {
             title = metrics.elidedText(title, Qt::ElideRight, 420);
-            item->setText(title + QLatin1Char('\n') + metaLine(record));
-            item->setData(Qt::AccessibleDescriptionRole, metaLine(record));
+            item->setText(title + QLatin1Char('\n') + meta);
         } else {
             item->setText(metrics.elidedText(title, Qt::ElideRight, 460));
         }
+        item->setData(Qt::AccessibleDescriptionRole, meta);
         item->setData(Qt::UserRole, record.id);
         // Tooltips auto-detect rich text: wrap explicitly so escaped metadata
         // renders as literal text, never as markup.
-        item->setToolTip(QStringLiteral("<qt>%1</qt>").arg(metaLine(record).toHtmlEscaped()));
+        item->setToolTip(QStringLiteral("<qt>%1</qt>").arg(meta.toHtmlEscaped()));
     }
     if (m_list->count() > 0)
         m_list->setCurrentRow(0);
-    if (m_emptyHint)
-        m_emptyHint->setVisible(m_rows.isEmpty() && !query.isEmpty());
+    m_list->setVisible(!m_rows.isEmpty());
+    if (m_emptyHint) {
+        if (m_rows.isEmpty()) {
+            const bool emptyHistory = query.isEmpty();
+            const QString message = emptyHistory
+                ? tr("No entries yet — copy something first.")
+                : tr("No matching entries — try another word.");
+            m_emptyHint->setText(message);
+            m_emptyHint->setAccessibleName(emptyHistory ? tr("No clipboard entries")
+                                                        : tr("No matching entries"));
+            m_emptyHint->setAccessibleDescription(message);
+            m_emptyHint->show();
+        } else {
+            m_emptyHint->hide();
+        }
+    }
     adjustSize();
 }
 
@@ -500,6 +520,20 @@ bool QuickPasteMenu::eventFilter(QObject *watched, QEvent *event)
 {
     // R3: ↑↓ in the search field move the selection, Enter pastes it —
     // the list never takes focus away from typing.
+    if ((watched == m_search || watched == m_list) && event->type() == QEvent::KeyPress) {
+        auto *keyEvent = static_cast<QKeyEvent *>(event);
+        const int key = keyEvent->key();
+        if (key >= Qt::Key_1 && key <= Qt::Key_9) {
+            const bool direct = keyEvent->modifiers() == Qt::ControlModifier
+                || (keyEvent->modifiers() == Qt::NoModifier
+                    && (watched == m_list || (m_search && m_search->text().isEmpty())));
+            const int row = key - Qt::Key_1;
+            if (direct && m_list && row < m_list->count()) {
+                activateRow(row);
+                return true;
+            }
+        }
+    }
     if (watched == m_search && event->type() == QEvent::KeyPress) {
         auto *keyEvent = static_cast<QKeyEvent *>(event);
         switch (keyEvent->key()) {

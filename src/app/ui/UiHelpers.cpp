@@ -7,6 +7,7 @@
 #include <QAbstractItemView>
 #include <QAbstractScrollArea>
 #include <QAccessible>
+#include <QAccessibleWidget>
 #include <QApplication>
 #include <QBoxLayout>
 #include <QCoreApplication>
@@ -109,6 +110,12 @@ public:
     {
     }
 
+    void triggerClose()
+    {
+        if (m_onClose)
+            m_onClose();
+    }
+
 protected:
     void keyPressEvent(QKeyEvent *event) override
     {
@@ -117,8 +124,7 @@ protected:
         case Qt::Key_Enter:
         case Qt::Key_Space:
             event->accept();
-            if (m_onClose)
-                m_onClose();
+            triggerClose();
             return;
         default:
             QWidget::keyPressEvent(event);
@@ -129,6 +135,45 @@ protected:
 private:
     std::function<void()> m_onClose;
 };
+
+// Expose focused filter chips to screen readers as a removable button with a
+// press action, matching the Enter/Space keyboard contract.
+class ChipWidgetAccessible : public QAccessibleWidget {
+public:
+    explicit ChipWidgetAccessible(ChipWidget *chip)
+        : QAccessibleWidget(chip, QAccessible::Button)
+    {
+    }
+
+    void *interface_cast(QAccessible::InterfaceType type) override
+    {
+        if (type == QAccessible::ActionInterface)
+            return static_cast<QAccessibleActionInterface *>(this);
+        return QAccessibleWidget::interface_cast(type);
+    }
+
+    QStringList actionNames() const override
+    {
+        return {QAccessibleActionInterface::pressAction()};
+    }
+
+    void doAction(const QString &actionName) override
+    {
+        if (actionName != QAccessibleActionInterface::pressAction())
+            return;
+        if (auto *chip = static_cast<ChipWidget *>(object()))
+            chip->triggerClose();
+    }
+
+    QStringList keyBindingsForAction(const QString &) const override { return {}; }
+};
+
+QAccessibleInterface *chipAccessibleFactory(const QString &, QObject *object)
+{
+    if (auto *chip = dynamic_cast<ChipWidget *>(object))
+        return new ChipWidgetAccessible(chip);
+    return nullptr;
+}
 
 bool g_reduceMotion = false;
 
@@ -481,11 +526,21 @@ void UiHelpers::applySidebarMode(QListWidget *sidebar, QBoxLayout *content, bool
 QWidget *UiHelpers::makeChip(const QString &label, const QString &accessibleName, QWidget *parent,
                              const std::function<void()> &onClose)
 {
+    // The factory is installed on first use: a function-local static survives
+    // static-initialization ordering and linker section GC, unlike a TU-local
+    // registrar object in a shared/static library archive member.
+    static const bool chipAccessibleInstalled = [] {
+        QAccessible::installFactory(chipAccessibleFactory);
+        return true;
+    }();
+    Q_UNUSED(chipAccessibleInstalled);
+
     // Keyboard first: Enter/Space on the focused chip clear this one filter,
     // the same action as the × button. The close button stays NoFocus, so
     // Tab gives one stop per chip and no second stop with no visible ring.
     auto *chip = new ChipWidget(onClose, parent);
     chip->setAccessibleName(accessibleName.isEmpty() ? label : accessibleName);
+    chip->setAccessibleDescription(QObject::tr("Press Enter or Space to remove filter"));
     chip->setFocusPolicy(Qt::StrongFocus);
     // Not a full accessible button container: the close button carries the
     // action, the label carries the reading.

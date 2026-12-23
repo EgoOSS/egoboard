@@ -211,6 +211,13 @@ target_link_libraries(tst_uidesign PRIVATE egoboard::core egoboard_support Qt6::
 target_compile_options(tst_uidesign PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME tst_uidesign COMMAND tst_uidesign)
 
+# P9-20: integrated task-flow and interaction-contract tests (MainWindow,
+# CommandPalette, GroupsDock, SettingsDialog, BackupService).
+add_executable(tst_taskflows tst_taskflows.cpp)
+target_link_libraries(tst_taskflows PRIVATE egoboard_runtime Qt6::Test)
+target_compile_options(tst_taskflows PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME tst_taskflows COMMAND tst_taskflows)
+
 # P9-31: X11-only evidence (tracking, capture seam, paste focus guard, XTest).
 # Skips on offscreen; scripts/check-x11.sh runs it on Xvfb + a window manager.
 add_executable(tst_x11 tst_x11.cpp

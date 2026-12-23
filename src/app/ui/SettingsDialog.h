@@ -16,6 +16,7 @@ class KColorButton;
 class QBoxLayout;
 class QCheckBox;
 class QComboBox;
+class QKeyEvent;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -42,6 +43,8 @@ protected:
     // U14 responsive narrow layout: sidebar becomes a top strip under the
     // collapse token (driven by resize, no timers).
     void resizeEvent(QResizeEvent *event) override;
+    // Clear active settings search before closing on Escape; support Ctrl+F.
+    void keyPressEvent(QKeyEvent *event) override;
 
 private:
     QWidget *buildGeneralPage();

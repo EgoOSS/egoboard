@@ -31,6 +31,13 @@ constexpr qint64 kTrashRetentionMs = 3600 * 1000;
 // unbounded result set and stall the GUI thread; pagers use smaller pages.
 constexpr int kMaxPageLimit = 500;
 
+// Broad FTS match sets: below this share of the history SQLite's FTS-driven
+// plan (fetch every match, sort it for one keyset page) stays cheap; at or
+// above it walking the active sort index is faster and avoids a GUI-thread
+// stall while scrolling a filtered list (see ftsMatchesAreBroad).
+constexpr qint64 kBroadFtsDivisor = 20; // hint at >= 5% of the history
+constexpr qint64 kBroadFtsMinMatches = 1000;
+
 bool matchesRegex(const ClipboardRecord &row, const QRegularExpression &regex,
                   FilterSpec::SearchScope scope, bool *subjectTruncated)
 {
@@ -396,6 +403,31 @@ QVector<ClipboardRecord> StorageManager::fetchPageRegex(const FilterSpec &filter
     return matches;
 }
 
+bool StorageManager::ftsMatchesAreBroad(const QString &ftsQuery) const
+{
+    // MAX(id) tracks the history size closely enough for a threshold and is an
+    // O(1) index lookup; sparse ids after deletions only overestimate the
+    // corpus, which makes the threshold more conservative (never unsafe).
+    QSqlQuery sizeQuery(m_db);
+    if (!sizeQuery.exec(QStringLiteral("SELECT MAX(id) FROM entries"))
+        || !sizeQuery.next())
+        return false;
+    const qint64 historySize = sizeQuery.value(0).toLongLong();
+    if (historySize <= 0)
+        return false;
+    const qint64 threshold = qMax(kBroadFtsMinMatches, historySize / kBroadFtsDivisor);
+    // Bounded probe: ask whether the match set reaches the threshold without
+    // counting every match.
+    QSqlQuery probe(m_db);
+    probe.prepare(QStringLiteral(
+        "SELECT 1 FROM entries_fts WHERE entries_fts MATCH :q LIMIT 1 OFFSET :skip"));
+    probe.bindValue(QStringLiteral(":q"), ftsQuery);
+    probe.bindValue(QStringLiteral(":skip"), threshold - 1);
+    if (!probe.exec())
+        return false;
+    return probe.next();
+}
+
 QVector<ClipboardRecord> StorageManager::fetchPageSql(const FilterSpec &filter,
                                                       const PageCursor &cursor, int limit,
                                                       bool *hasMore, bool includeText) const
@@ -439,12 +471,22 @@ QVector<ClipboardRecord> StorageManager::fetchPageSql(const FilterSpec &filter,
         }
     };
 
+    QString ftsOrderIndex; // set when a broad FTS search should walk this index
     if (!filter.searchText.isEmpty()) {
         const QString ftsQuery = SearchEngine::buildFtsQuery(filter.searchText, filter.searchScope);
         if (!ftsQuery.isEmpty() && ftsAvailable) {
             const QString placeholder = addBind(ftsQuery);
             where << QStringLiteral("id IN (SELECT rowid FROM entries_fts WHERE entries_fts MATCH %1)")
                          .arg(placeholder);
+            // Broad matches: without a hint SQLite joins every match and sorts
+            // them in a temp B-tree before applying LIMIT, which costs >100 ms
+            // at 50k entries and stalls scrolling a filtered view. Steer it
+            // through the index that already provides the ORDER BY instead.
+            if (ftsMatchesAreBroad(ftsQuery)) {
+                ftsOrderIndex = filter.sortMode == FilterSpec::SortMode::MostUsed
+                                    ? QStringLiteral("idx_entries_use_count")
+                                    : QStringLiteral("idx_entries_order");
+            }
         } else {
             // OR-groups: alternatives of AND terms ("a b OR c").
             QStringList orParts;
@@ -513,20 +555,31 @@ QVector<ClipboardRecord> StorageManager::fetchPageSql(const FilterSpec &filter,
     }
     if (cursor.valid) {
         // Keyset pagination condition follows the active sort order so pages
-        // stay stable whatever the mode.
+        // stay stable whatever the mode. When the broad-FTS hint walks a sort
+        // index, row-value comparisons let SQLite seek straight to the cursor
+        // instead of scanning from the top; all key columns are NOT NULL, so
+        // the tuple form is equivalent to the OR form used otherwise.
         switch (filter.sortMode) {
         case FilterSpec::SortMode::Oldest: {
             const QString tsPlaceholder = addBind(cursor.timestampMs);
             const QString idPlaceholder = addBind(cursor.id);
-            where << QStringLiteral("(timestamp_ms > %1 OR (timestamp_ms = %1 AND id > %2))")
-                         .arg(tsPlaceholder, idPlaceholder);
+            if (!ftsOrderIndex.isEmpty())
+                where << QStringLiteral("(timestamp_ms, id) > (%1, %2)")
+                             .arg(tsPlaceholder, idPlaceholder);
+            else
+                where << QStringLiteral("(timestamp_ms > %1 OR (timestamp_ms = %1 AND id > %2))")
+                             .arg(tsPlaceholder, idPlaceholder);
             break;
         }
         case FilterSpec::SortMode::MostUsed: {
             const QString ucPlaceholder = addBind(cursor.useCount);
             const QString tsPlaceholder = addBind(cursor.timestampMs);
             const QString idPlaceholder = addBind(cursor.id);
-            where << QStringLiteral(
+            if (!ftsOrderIndex.isEmpty())
+                where << QStringLiteral("(use_count, timestamp_ms, id) < (%1, %2, %3)")
+                             .arg(ucPlaceholder, tsPlaceholder, idPlaceholder);
+            else
+                where << QStringLiteral(
                              "(use_count < %1 OR (use_count = %1 AND"
                              " (timestamp_ms < %2 OR (timestamp_ms = %2 AND id < %3))))")
                              .arg(ucPlaceholder, tsPlaceholder, idPlaceholder);
@@ -536,8 +589,12 @@ QVector<ClipboardRecord> StorageManager::fetchPageSql(const FilterSpec &filter,
         default: {
             const QString tsPlaceholder = addBind(cursor.timestampMs);
             const QString idPlaceholder = addBind(cursor.id);
-            where << QStringLiteral("(timestamp_ms < %1 OR (timestamp_ms = %1 AND id < %2))")
-                         .arg(tsPlaceholder, idPlaceholder);
+            if (!ftsOrderIndex.isEmpty())
+                where << QStringLiteral("(timestamp_ms, id) < (%1, %2)")
+                             .arg(tsPlaceholder, idPlaceholder);
+            else
+                where << QStringLiteral("(timestamp_ms < %1 OR (timestamp_ms = %1 AND id < %2))")
+                             .arg(tsPlaceholder, idPlaceholder);
             break;
         }
         }
@@ -563,6 +620,8 @@ QVector<ClipboardRecord> StorageManager::fetchPageSql(const FilterSpec &filter,
     if (includeText)
         sql += QStringLiteral(", text_data, ocr_text"); // regex verification
     sql += QStringLiteral(" FROM entries");
+    if (!ftsOrderIndex.isEmpty())
+        sql += QStringLiteral(" INDEXED BY ") + ftsOrderIndex;
     if (!where.isEmpty())
         sql += QStringLiteral(" WHERE ") + where.join(QStringLiteral(" AND "));
     sql += orderBy;

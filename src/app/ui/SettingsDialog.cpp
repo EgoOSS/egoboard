@@ -35,6 +35,7 @@
 #include <QIcon>
 #include <QInputDialog>
 #include <QJsonDocument>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QPointer>
 
@@ -209,6 +210,9 @@ SettingsDialog::SettingsDialog(ApplicationContext &context, QWidget *parent)
     , m_ctx(context)
 {
     setWindowTitle(tr("Egoboard Settings"));
+    setAccessibleName(tr("Egoboard settings"));
+    setAccessibleDescription(
+        tr("Configure capture, appearance, privacy, shortcuts, storage and diagnostics."));
     setModal(true);
     resize(800, 640);
     setMinimumSize(560, 420); // narrow windows compress instead of clipping (R1)
@@ -1334,6 +1338,13 @@ QWidget *SettingsDialog::buildStoragePage()
         const QString path = dialog.selectedPath();
         if (path.isEmpty())
             return;
+        if (!QFileInfo::exists(path)) {
+            const QString fileName = QFileInfo(path).fileName();
+            m_backupStatus->setText(tr("Backup missing: %1").arg(fileName));
+            QMessageBox::warning(this, tr("Restore"),
+                                 tr("The selected backup (%1) no longer exists.").arg(fileName));
+            return;
+        }
         if (dialog.mode() == ExportImportManager::ImportMode::Overwrite) {
             const QString restoreDetails = dialog.restoreSettings()
                 ? tr("This replaces the current history and settings with the selected backup. "
@@ -1894,6 +1905,23 @@ void SettingsDialog::resizeEvent(QResizeEvent *event)
 {
     QDialog::resizeEvent(event);
     applyResponsiveLayout();
+}
+
+void SettingsDialog::keyPressEvent(QKeyEvent *event)
+{
+    if (event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier
+        && m_search && !m_search->text().isEmpty()) {
+        m_search->clear();
+        event->accept();
+        return;
+    }
+    if (event->key() == Qt::Key_F && event->modifiers() == Qt::ControlModifier && m_search) {
+        m_search->setFocus();
+        m_search->selectAll();
+        event->accept();
+        return;
+    }
+    QDialog::keyPressEvent(event);
 }
 
 void SettingsDialog::applyResponsiveLayout()

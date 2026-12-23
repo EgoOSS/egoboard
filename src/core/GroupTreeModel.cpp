@@ -218,6 +218,8 @@ QVariant GroupTreeModel::data(const QModelIndex &index, int role) const
             .arg(count)
             .arg(count == 1 ? tr("entry") : tr("entries"));
     }
+    case Qt::AccessibleTextRole:
+        return tr("%1, %n entrie(s)", nullptr, count).arg(group.name);
     case GroupIdRole:
         return group.id;
     case ColorRole:

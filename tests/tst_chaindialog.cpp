@@ -9,6 +9,7 @@
 #include "TransformChainDialog.h"
 
 #include <QListWidget>
+#include <QPlainTextEdit>
 #include <QPushButton>
 
 class TestChainDialog : public QObject
@@ -39,9 +40,14 @@ void TestChainDialog::keyboardAddsRemovesAndReorders()
     QListWidget *chain = listWithName(dialog, QStringLiteral("transformChain"));
     QVERIFY(available);
     QVERIFY(chain);
-    // Assistive technology reads these lists by name.
+    // Assistive technology reads the dialog, lists and preview by name.
+    QVERIFY(!dialog.accessibleName().isEmpty());
     QVERIFY(!available->accessibleName().isEmpty());
     QVERIFY(!chain->accessibleName().isEmpty());
+    auto *preview = dialog.findChild<QPlainTextEdit *>();
+    QVERIFY(preview);
+    QVERIFY(!preview->accessibleName().isEmpty());
+    QVERIFY(preview->tabChangesFocus());
 
     QVERIFY(available->count() >= 2);
     available->setCurrentRow(0);
