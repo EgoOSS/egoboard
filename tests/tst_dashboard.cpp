@@ -15,6 +15,7 @@
 #include <KColorScheme>
 #include <KSharedConfig>
 
+#include <QAccessible>
 #include <QApplication>
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -67,6 +68,7 @@ private slots:
     void contrastHoldsOverInstalledSchemes();
     void aggregatesStayBounded();
     void dialogShellPolishMatchesMainWindow();
+    void barChartsExposeAccessibleChildrenAndFocus();
 };
 
 void TestDashboard::aggregatesFixtureCountsByDayAppTypeAndSize()
@@ -388,6 +390,59 @@ void TestDashboard::dialogShellPolishMatchesMainWindow()
     for (QAbstractButton *button : buttons->buttons())
         QVERIFY(button->minimumHeight() >= DesignTokens::TouchTargetCompact);
     QCOMPARE(dialog.stats().totalEntries, qint64(1));
+    dialog.close();
+}
+
+void TestDashboard::barChartsExposeAccessibleChildrenAndFocus()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    StorageManager storage(dir.filePath(QStringLiteral("dashboard-a11y.db")));
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    QVERIFY(storage.insertOrUpdate(makeDashboardRecord(QByteArrayLiteral("a11y-1"),
+                                                       ContentType::Text, QStringLiteral("kate"),
+                                                       now, 100))
+            != 0);
+    QVERIFY(storage.insertOrUpdate(makeDashboardRecord(QByteArrayLiteral("a11y-2"),
+                                                       ContentType::Image, QStringLiteral("kate"),
+                                                       now, 5000))
+            != 0);
+
+    DashboardDialog dialog(&storage);
+    dialog.resize(560, 620);
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+
+    DashboardBarChart *typeChart = dialog.typeChart();
+    QVERIFY(typeChart);
+    QAccessibleInterface *iface = QAccessible::queryAccessibleInterface(typeChart);
+    QVERIFY(iface);
+    QCOMPARE(iface->role(), QAccessible::List);
+    QCOMPARE(iface->childCount(), typeChart->barCount());
+
+    QAccessibleInterface *textBar = iface->child(0);
+    QVERIFY(textBar);
+    QCOMPARE(textBar->role(), QAccessible::ListItem);
+    QVERIFY(textBar->text(QAccessible::Name).contains(DashboardPanel::typeLabel(int(ContentType::Text))));
+    QVERIFY(textBar->text(QAccessible::Name).contains(QStringLiteral("1")));
+    QVERIFY(textBar->rect().isValid());
+
+    typeChart->setFocus(Qt::OtherFocusReason);
+    QTest::keyClick(typeChart, Qt::Key_Home);
+    QCOMPARE(typeChart->focusedBar(), 0);
+    QCOMPARE(iface->focusChild(), textBar);
+    QVERIFY(textBar->state().focused);
+
+    QTest::keyClick(typeChart, Qt::Key_Right);
+    QCOMPARE(typeChart->focusedBar(), 1);
+    QAccessibleInterface *richBar = iface->child(1);
+    QVERIFY(richBar);
+    QCOMPARE(iface->focusChild(), richBar);
+    QVERIFY(richBar->state().focused);
+    QVERIFY(!textBar->state().focused);
+
+    const QPoint center = textBar->rect().center();
+    QCOMPARE(iface->childAt(center.x(), center.y()), textBar);
     dialog.close();
 }
 

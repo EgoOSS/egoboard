@@ -19,6 +19,7 @@ private slots:
     void dialogBuildsAllRows();
     void dialogShellPolishMatchesMainWindow();
     void keyboardNavigatesEveryShortcutRow();
+    void homeEndAndPageKeysSkipSectionTitles();
 };
 
 void TestCheatsheet::defaultSectionsCoverEveryArea()
@@ -127,6 +128,31 @@ void TestCheatsheet::dialogShellPolishMatchesMainWindow()
     for (QAbstractButton *button : box->buttons())
         QVERIFY2(button->minimumHeight() >= DesignTokens::TouchTargetCompact,
                  qPrintable(button->text()));
+    dialog.close();
+}
+
+void TestCheatsheet::homeEndAndPageKeysSkipSectionTitles()
+{
+    ShortcutCheatsheet dialog(ShortcutCheatsheet::defaultSections());
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    QTableWidget *table = dialog.findChild<QTableWidget *>();
+    QVERIFY(table);
+
+    QTest::keyClick(table, Qt::Key_End);
+    QVERIFY(table->currentRow() >= 0);
+    QVERIFY(table->item(table->currentRow(), 0)->flags() & Qt::ItemIsSelectable);
+    QCOMPARE(table->currentRow(), table->rowCount() - 1);
+
+    QTest::keyClick(table, Qt::Key_Home);
+    QVERIFY(table->currentRow() >= 1); // row 0 is the first section title
+    QVERIFY(table->item(table->currentRow(), 0)->flags() & Qt::ItemIsSelectable);
+
+    QTest::keyClick(table, Qt::Key_PageDown);
+    QVERIFY(table->item(table->currentRow(), 0)->flags() & Qt::ItemIsSelectable);
+
+    QTest::keyClick(table, Qt::Key_PageUp);
+    QVERIFY(table->item(table->currentRow(), 0)->flags() & Qt::ItemIsSelectable);
     dialog.close();
 }
 

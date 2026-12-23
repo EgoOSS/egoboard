@@ -11,6 +11,7 @@
 #include <QFontMetrics>
 #include <QFormLayout>
 #include <QIcon>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QListView>
 #include <QListWidget>
@@ -119,6 +120,65 @@ protected:
 private:
     QWidget *m_page;
     QWidget *m_watched;
+};
+
+// Sidebar list whose keyboard navigation steps over non-selectable section
+// headers ("Advanced") and hidden rows (active settings search), so every
+// keyboard stop activates a real settings page.
+class SettingsSidebarList : public QListWidget {
+public:
+    using QListWidget::QListWidget;
+
+protected:
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        const bool horizontal = flow() == QListView::LeftToRight;
+        const int key = event->key();
+        if (key == Qt::Key_Home) {
+            const int target = nearestContentRow(0, 1);
+            if (target >= 0)
+                setCurrentRow(target);
+            event->accept();
+            return;
+        }
+        if (key == Qt::Key_End) {
+            const int target = nearestContentRow(count() - 1, -1);
+            if (target >= 0)
+                setCurrentRow(target);
+            event->accept();
+            return;
+        }
+        int delta = 0;
+        if ((!horizontal && key == Qt::Key_Down) || (horizontal && key == Qt::Key_Right))
+            delta = 1;
+        else if ((!horizontal && key == Qt::Key_Up) || (horizontal && key == Qt::Key_Left))
+            delta = -1;
+        if (delta != 0) {
+            const int target = nearestContentRow(currentRow() + delta, delta);
+            if (target >= 0)
+                setCurrentRow(target);
+            event->accept();
+            return;
+        }
+        QListWidget::keyPressEvent(event);
+    }
+
+private:
+    bool isContentRow(int row) const
+    {
+        if (row < 0 || row >= count() || isRowHidden(row))
+            return false;
+        const QListWidgetItem *entry = item(row);
+        return entry && (entry->flags() & Qt::ItemIsSelectable);
+    }
+
+    int nearestContentRow(int start, int delta) const
+    {
+        int row = start;
+        while (row >= 0 && row < count() && !isContentRow(row))
+            row += delta;
+        return (row >= 0 && row < count()) ? row : -1;
+    }
 };
 
 } // namespace
@@ -316,7 +376,10 @@ QStringList diagnosticsLines(const DiagnosticsSnapshot &snapshot)
 
 QListWidget *createSidebar(QWidget *parent)
 {
-    auto *sidebar = new QListWidget(parent);
+    auto *sidebar = new SettingsSidebarList(parent);
+    sidebar->setAccessibleName(tr("Settings sections"));
+    sidebar->setAccessibleDescription(
+        tr("Choose a settings page; arrow keys move between sections."));
     sidebar->setViewMode(QListView::ListMode);
     sidebar->setFlow(QListView::TopToBottom);
     sidebar->setMovement(QListView::Static);

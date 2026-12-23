@@ -166,6 +166,8 @@ QuickPasteMenu::QuickPasteMenu(StorageManager *storage, int itemCount, QWidget *
     // around it holds the shadow.
     setAttribute(Qt::WA_TranslucentBackground, true);
     setFocusPolicy(Qt::StrongFocus);
+    setAccessibleName(tr("Quick paste"));
+    setAccessibleDescription(tr("Filter and paste recent clipboard entries."));
 
     auto *outer = new QVBoxLayout(this);
     outer->setContentsMargins(DesignTokens::QuickPasteOuterMargin,
@@ -365,17 +367,18 @@ void QuickPasteMenu::refreshList()
         item->setIcon(QIcon::fromTheme(typeIconName(record.type)));
         const QString preview = record.preview.isEmpty() ? tr("—") : record.preview;
         QString title = preview;
+        const QString meta = metaLine(record);
         if (m_twoLine) {
             title = metrics.elidedText(title, Qt::ElideRight, 420);
-            item->setText(title + QLatin1Char('\n') + metaLine(record));
-            item->setData(Qt::AccessibleDescriptionRole, metaLine(record));
+            item->setText(title + QLatin1Char('\n') + meta);
         } else {
             item->setText(metrics.elidedText(title, Qt::ElideRight, 460));
         }
+        item->setData(Qt::AccessibleDescriptionRole, meta);
         item->setData(Qt::UserRole, record.id);
         // Tooltips auto-detect rich text: wrap explicitly so escaped metadata
         // renders as literal text, never as markup.
-        item->setToolTip(QStringLiteral("<qt>%1</qt>").arg(metaLine(record).toHtmlEscaped()));
+        item->setToolTip(QStringLiteral("<qt>%1</qt>").arg(meta.toHtmlEscaped()));
     }
     if (m_list->count() > 0)
         m_list->setCurrentRow(0);

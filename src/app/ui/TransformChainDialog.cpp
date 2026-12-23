@@ -20,6 +20,9 @@ TransformChainDialog::TransformChainDialog(const QString &inputText, ScriptActio
     , m_scripts(scripts)
 {
     setWindowTitle(tr("Transform Chain — live preview"));
+    setAccessibleName(tr("Transform chain"));
+    setAccessibleDescription(
+        tr("Combine transforms in order and preview the resulting text before copying."));
     resize(860, 520);
     setMinimumSize(560, 400); // narrow windows compress instead of clipping (R1)
 
@@ -80,14 +83,19 @@ TransformChainDialog::TransformChainDialog(const QString &inputText, ScriptActio
     layout->addWidget(splitter, 1);
 
     // Preview
-    layout->addWidget(new QLabel(tr("Live preview:"), this));
+    auto *previewLabel = new QLabel(tr("Live preview:"), this);
+    layout->addWidget(previewLabel);
     m_preview = new QPlainTextEdit(this);
+    m_preview->setAccessibleName(tr("Transform chain live preview"));
     m_preview->setReadOnly(true);
+    m_preview->setTabChangesFocus(true);
+    previewLabel->setBuddy(m_preview);
     m_preview->setMinimumHeight(140);
     m_preview->setPlainText(m_input.left(8000));
     layout->addWidget(m_preview);
 
     m_error = new QLabel(this);
+    m_error->setAccessibleName(tr("Transform error"));
     m_error->setStyleSheet(UiHelpers::warningStyle());
     m_error->setWordWrap(true);
     layout->addWidget(m_error);

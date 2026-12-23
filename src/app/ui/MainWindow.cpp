@@ -1422,9 +1422,12 @@ void MainWindow::showContextMenu(const QPoint &pos)
 
 void MainWindow::openSettings()
 {
+    const QPointer<QWidget> returnFocus = focusWidget();
     SettingsDialog dialog(m_ctx, this);
     dialog.exec();
     m_delegate->clearGroupCache();
+    if (isVisible() && returnFocus && isAncestorOf(returnFocus))
+        returnFocus->setFocus(Qt::OtherFocusReason);
 }
 
 void MainWindow::clearHistory()
@@ -1700,23 +1703,32 @@ void MainWindow::toggleVisibility()
 
 void MainWindow::openCheatsheet()
 {
+    const QPointer<QWidget> returnFocus = focusWidget();
     ShortcutCheatsheet dialog(ShortcutCheatsheet::defaultSections(), this);
     dialog.exec();
+    if (isVisible() && returnFocus && isAncestorOf(returnFocus))
+        returnFocus->setFocus(Qt::OtherFocusReason);
 }
 
 void MainWindow::openTour()
 {
+    const QPointer<QWidget> returnFocus = focusWidget();
     FirstRunTour dialog(FirstRunTour::defaultSteps(), this);
     dialog.exec();
     // Shown is shown: finished, skipped or closed via the window frame, the
     // tour never auto-shows again (re-open from the Tour button or `>tour`).
     m_ctx.settings()->setTourSeen(true);
+    if (isVisible() && returnFocus && isAncestorOf(returnFocus))
+        returnFocus->setFocus(Qt::OtherFocusReason);
 }
 
 void MainWindow::openDashboard()
 {
+    const QPointer<QWidget> returnFocus = focusWidget();
     DashboardDialog dialog(m_ctx.storage(), this);
     dialog.exec();
+    if (isVisible() && returnFocus && isAncestorOf(returnFocus))
+        returnFocus->setFocus(Qt::OtherFocusReason);
 }
 
 void MainWindow::setScreencastActive(bool active)
@@ -1774,16 +1786,23 @@ void MainWindow::focusArea(int index)
             m_list->setFocus();
         break;
     case 2:
+        if (m_previewDock && m_previewDocked && !m_previewDock->isVisible())
+            m_previewDock->show();
         if (m_preview)
             m_preview->setFocus();
         break;
     case 3:
-        if (m_groupsDock)
+        if (m_groupsDock) {
+            if (!m_groupsDock->isVisible())
+                m_groupsDock->setVisible(true);
             m_groupsDock->focusTree();
+        }
         break;
     case 4:
-        if (m_timeline)
+        if (m_timeline && m_timeline->isVisible())
             m_timeline->setFocus();
+        else if (m_timelineCombo && m_timelineCombo->isVisible())
+            m_timelineCombo->setFocus();
         break;
     default:
         break;
@@ -2025,6 +2044,7 @@ void MainWindow::applyProfileByName(const QString &name)
 
 void MainWindow::openSnippetDialog()
 {
+    const QPointer<QWidget> returnFocus = focusWidget();
     QString clip;
     if (m_selectedId != 0) {
         ClipboardRecord rec;
@@ -2038,10 +2058,13 @@ void MainWindow::openSnippetDialog()
         QMessageBox::information(this, tr("Snippet"), tr("Expanded snippet copied to clipboard."));
     });
     dlg.exec();
+    if (isVisible() && returnFocus && isAncestorOf(returnFocus))
+        returnFocus->setFocus(Qt::OtherFocusReason);
 }
 
 void MainWindow::openTransformChain()
 {
+    const QPointer<QWidget> returnFocus = focusWidget();
     QString input;
     if (m_selectedId != 0) {
         ClipboardRecord rec;
@@ -2061,6 +2084,8 @@ void MainWindow::openTransformChain()
             QMessageBox::information(this, tr("Transform"), tr("Chain result copied to clipboard (%1 chars).").arg(out.size()));
         }
     }
+    if (isVisible() && returnFocus && isAncestorOf(returnFocus))
+        returnFocus->setFocus(Qt::OtherFocusReason);
 }
 
 void MainWindow::repositionCenteredOnActiveScreen()

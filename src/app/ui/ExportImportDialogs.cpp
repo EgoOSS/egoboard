@@ -72,16 +72,19 @@ DateRangeDialog::DateRangeDialog(QWidget *parent)
     : QDialog(parent)
 {
     setWindowTitle(tr("Custom date range"));
+    setAccessibleName(tr("Custom date range"));
 
     auto *layout = new QVBoxLayout(this);
     UiHelpers::styleDialog(this);
     auto *form = new QFormLayout();
 
     m_from = new QDateEdit(QDate::currentDate().addDays(-7), this);
+    m_from->setAccessibleName(tr("Start date"));
     UiHelpers::ensureControlHeight(m_from);
     m_from->setCalendarPopup(true);
     m_from->setDisplayFormat(QStringLiteral("yyyy-MM-dd"));
     m_to = new QDateEdit(QDate::currentDate(), this);
+    m_to->setAccessibleName(tr("End date"));
     UiHelpers::ensureControlHeight(m_to);
     m_to->setCalendarPopup(true);
     m_to->setDisplayFormat(QStringLiteral("yyyy-MM-dd"));
@@ -112,6 +115,7 @@ ExportDialog::ExportDialog(BookmarkManager *bookmarks, QWidget *parent)
     : QDialog(parent)
 {
     setWindowTitle(tr("Export history"));
+    setAccessibleName(tr("Export history"));
 
     auto *layout = new QVBoxLayout(this);
     UiHelpers::styleDialog(this);
@@ -123,6 +127,7 @@ ExportDialog::ExportDialog(BookmarkManager *bookmarks, QWidget *parent)
     m_pinnedRadio = new QRadioButton(tr("Pinned entries only"), scopeBox);
     m_groupRadio = new QRadioButton(tr("A group and its subgroups:"), scopeBox);
     m_groupCombo = new QComboBox(scopeBox);
+    m_groupCombo->setAccessibleName(tr("Export group"));
     for (const BookmarkGroup &group : bookmarks->groups())
         m_groupCombo->addItem(group.name, group.id);
     UiHelpers::ensureControlHeight(m_groupCombo);
@@ -136,9 +141,11 @@ ExportDialog::ExportDialog(BookmarkManager *bookmarks, QWidget *parent)
 
     auto *pathRow = new QHBoxLayout();
     m_pathEdit = new QLineEdit(this);
+    m_pathEdit->setAccessibleName(tr("Export file path"));
     m_pathEdit->setPlaceholderText(tr("/path/to/egoboard-export.json"));
     UiHelpers::ensureControlHeight(m_pathEdit);
     auto *browse = new QPushButton(tr("Browse…"), this);
+    browse->setAccessibleName(tr("Browse for export file"));
     UiHelpers::ensureControlHeight(browse);
     connect(browse, &QPushButton::clicked, this, &ExportDialog::pickPath);
     pathRow->addWidget(m_pathEdit, 1);
@@ -146,8 +153,11 @@ ExportDialog::ExportDialog(BookmarkManager *bookmarks, QWidget *parent)
     layout->addLayout(pathRow);
 
     auto *formatRow = new QHBoxLayout();
-    formatRow->addWidget(new QLabel(tr("Format:"), this));
+    auto *formatLabel = new QLabel(tr("Format:"), this);
+    formatRow->addWidget(formatLabel);
     m_formatCombo = new QComboBox(this);
+    m_formatCombo->setAccessibleName(tr("Export format"));
+    formatLabel->setBuddy(m_formatCombo);
     UiHelpers::ensureControlHeight(m_formatCombo);
     m_formatCombo->addItem(tr("JSON — full backup, can be imported again"),
                            int(ExportImportManager::ExportFormat::Json));
@@ -236,15 +246,18 @@ ImportDialog::ImportDialog(QWidget *parent)
     : QDialog(parent)
 {
     setWindowTitle(tr("Import history"));
+    setAccessibleName(tr("Import history"));
 
     auto *layout = new QVBoxLayout(this);
     UiHelpers::styleDialog(this);
 
     auto *pathRow = new QHBoxLayout();
     m_pathEdit = new QLineEdit(this);
+    m_pathEdit->setAccessibleName(tr("Import file path"));
     m_pathEdit->setPlaceholderText(tr("/path/to/egoboard-export.json"));
     UiHelpers::ensureControlHeight(m_pathEdit);
     auto *browse = new QPushButton(tr("Browse…"), this);
+    browse->setAccessibleName(tr("Browse for import file"));
     UiHelpers::ensureControlHeight(browse);
     connect(browse, &QPushButton::clicked, this, &ImportDialog::pickPath);
     pathRow->addWidget(m_pathEdit, 1);
@@ -301,12 +314,14 @@ CopyQImportDialog::CopyQImportDialog(const QString &filePath,
     : QDialog(parent)
 {
     setWindowTitle(tr("Import CopyQ export"));
+    setAccessibleName(tr("Import CopyQ export"));
 
     auto *layout = new QVBoxLayout(this);
     UiHelpers::styleDialog(this);
     layout->addWidget(new QLabel(tr("File: %1").arg(QFileInfo(filePath).fileName()), this));
 
     auto *list = new QListWidget(this);
+    list->setAccessibleName(tr("CopyQ tabs preview"));
     list->setSelectionMode(QAbstractItemView::NoSelection);
     list->setAlternatingRowColors(true);
     for (const QString &tab : preview.tabs) {
@@ -363,11 +378,13 @@ RestoreBackupDialog::RestoreBackupDialog(const QStringList &backupPaths, QWidget
     : QDialog(parent)
 {
     setWindowTitle(tr("Restore from backup"));
+    setAccessibleName(tr("Restore from backup"));
 
     auto *layout = new QVBoxLayout(this);
     UiHelpers::styleDialog(this);
 
     m_list = new QListWidget(this);
+    m_list->setAccessibleName(tr("Available backups"));
     m_list->setSelectionMode(QAbstractItemView::SingleSelection);
     m_list->setAlternatingRowColors(true);
     for (const QString &path : backupPaths) {
@@ -448,6 +465,7 @@ ImageExportDialog::ImageExportDialog(BookmarkManager *bookmarks, const QList<qin
 {
     Q_UNUSED(currentFilter);
     setWindowTitle(tr("Export images"));
+    setAccessibleName(tr("Export images"));
 
     auto *layout = new QVBoxLayout(this);
     UiHelpers::styleDialog(this);
@@ -463,6 +481,7 @@ ImageExportDialog::ImageExportDialog(BookmarkManager *bookmarks, const QList<qin
     m_pinnedRadio = new QRadioButton(tr("Pinned entries only"), scopeBox);
     m_groupRadio = new QRadioButton(tr("A group and its subgroups:"), scopeBox);
     m_groupCombo = new QComboBox(scopeBox);
+    m_groupCombo->setAccessibleName(tr("Image export group"));
     for (const BookmarkGroup &group : bookmarks->groups())
         m_groupCombo->addItem(group.name, group.id);
     UiHelpers::ensureControlHeight(m_groupCombo);
@@ -477,12 +496,17 @@ ImageExportDialog::ImageExportDialog(BookmarkManager *bookmarks, const QList<qin
     layout->addWidget(scopeBox);
 
     auto *folderRow = new QHBoxLayout();
-    folderRow->addWidget(new QLabel(tr("Folder:"), this));
+    auto *folderLabel = new QLabel(tr("Folder:"), this);
+    folderRow->addWidget(folderLabel);
     m_folderEdit = new QLineEdit(this);
+    m_folderEdit->setAccessibleName(tr("Image export folder"));
+    folderLabel->setBuddy(m_folderEdit);
     m_folderEdit->setPlaceholderText(tr("/path/to/egoboard-images"));
     UiHelpers::ensureControlHeight(m_folderEdit);
     auto *browse = new QPushButton(QIcon::fromTheme(QStringLiteral("folder-open")),
                                    tr("Browse…"), this);
+    browse->setAccessibleName(tr("Browse for image export folder"));
+    UiHelpers::ensureControlHeight(browse);
     connect(browse, &QPushButton::clicked, this, &ImageExportDialog::pickFolder);
     folderRow->addWidget(m_folderEdit, 1);
     folderRow->addWidget(browse);
@@ -499,8 +523,11 @@ ImageExportDialog::ImageExportDialog(BookmarkManager *bookmarks, const QList<qin
     layout->addWidget(m_textCheck);
 
     auto *formatRow = new QHBoxLayout();
-    formatRow->addWidget(new QLabel(tr("Format:"), this));
+    auto *formatLabel = new QLabel(tr("Format:"), this);
+    formatRow->addWidget(formatLabel);
     m_formatCombo = new QComboBox(this);
+    m_formatCombo->setAccessibleName(tr("Image export format"));
+    formatLabel->setBuddy(m_formatCombo);
     m_formatCombo->addItem(tr("PNG — as stored"),
                            int(ExportImportManager::ImageExportRequest::ImageFileFormat::Png));
     m_formatCombo->addItem(tr("JPEG — converted"),
@@ -508,8 +535,11 @@ ImageExportDialog::ImageExportDialog(BookmarkManager *bookmarks, const QList<qin
     m_formatCombo->setToolTip(tr("PNG writes the stored image untouched. JPEG re-encodes it "
                                  "(transparency is flattened onto white)."));
     formatRow->addWidget(m_formatCombo, 1);
-    formatRow->addWidget(new QLabel(tr("Quality:"), this));
+    auto *qualityLabel = new QLabel(tr("Quality:"), this);
+    formatRow->addWidget(qualityLabel);
     m_qualitySpin = new QSpinBox(this);
+    m_qualitySpin->setAccessibleName(tr("JPEG quality"));
+    qualityLabel->setBuddy(m_qualitySpin);
     UiHelpers::ensureControlHeight(m_qualitySpin);
     UiHelpers::ensureControlHeight(m_formatCombo);
     m_qualitySpin->setRange(1, 100);

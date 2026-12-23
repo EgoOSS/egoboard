@@ -94,6 +94,8 @@ PreviewPane::PreviewPane(QWidget *parent)
 {
     // U15/§7 focus area: Alt+3 (and Tab) lands here, then moves inside.
     setFocusPolicy(Qt::StrongFocus);
+    setAccessibleName(tr("Entry preview"));
+    setAccessibleDescription(tr("Preview and actions for the selected clipboard entry."));
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
@@ -124,6 +126,7 @@ PreviewPane::PreviewPane(QWidget *parent)
 
     m_metaLabel = new QLabel(this);
     m_metaLabel->setObjectName(QStringLiteral("previewMetadata"));
+    m_metaLabel->setAccessibleName(tr("Entry metadata"));
     m_metaLabel->setWordWrap(true);
     m_metaLabel->setTextFormat(Qt::RichText);
     m_metaLabel->setOpenExternalLinks(false);
@@ -489,6 +492,8 @@ QWidget *PreviewPane::pageText()
     layout->setContentsMargins(0, 0, 0, 0);
     m_textEdit = new QPlainTextEdit(page);
     m_textEdit->setReadOnly(true);
+    m_textEdit->setTabChangesFocus(true);
+    m_textEdit->setAccessibleName(tr("Preview text"));
     m_textEdit->setFrameShape(QFrame::NoFrame);
     m_textEdit->setWordWrapMode(QTextOption::WrapAnywhere);
     // Generous side padding: the payload reads as prose, not as a flush list.
@@ -507,6 +512,7 @@ QWidget *PreviewPane::pageHtml()
     // Copied HTML is untrusted: no resources beyond inline images, no
     // navigation on click. Web links open only after an explicit confirmation.
     m_htmlView = new SafeHtmlView(this);
+    m_htmlView->setAccessibleName(tr("Formatted preview"));
     connect(m_htmlView, &QTextBrowser::anchorClicked, this, [this](const QUrl &url) {
         confirmAndOpenExternalUrl(this, url);
     });
@@ -536,6 +542,7 @@ QWidget *PreviewPane::pageImage()
     zoomOut->setMinimumHeight(DesignTokens::TouchTargetCompact);
     zoomOut->setMinimumWidth(DesignTokens::TouchTargetCompact);
     zoomOut->setText(QStringLiteral("−"));
+    zoomOut->setAccessibleName(tr("Zoom out"));
     zoomOut->setToolTip(tr("Zoom out"));
     connect(zoomOut, &QToolButton::clicked, this, [this] {
         m_zoom = m_zoom <= 0.0 ? 0.75 : qMax(0.25, m_zoom - 0.25);
@@ -556,6 +563,7 @@ QWidget *PreviewPane::pageImage()
     zoomIn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     zoomIn->setMinimumWidth(DesignTokens::TouchTargetCompact);
     zoomIn->setText(QStringLiteral("+"));
+    zoomIn->setAccessibleName(tr("Zoom in"));
     zoomIn->setToolTip(tr("Zoom in"));
     connect(zoomIn, &QToolButton::clicked, this, [this] {
         m_zoom = m_zoom <= 0.0 ? 1.25 : qMin(4.0, m_zoom + 0.25);
@@ -566,6 +574,7 @@ QWidget *PreviewPane::pageImage()
     m_zoomFitBtn = new QToolButton(m_imageBar);
     m_zoomFitBtn->setMinimumHeight(DesignTokens::TouchTargetCompact);
     m_zoomFitBtn->setText(tr("Fit"));
+    m_zoomFitBtn->setAccessibleName(tr("Fit image to width"));
     m_zoomFitBtn->setCheckable(true);
     m_zoomFitBtn->setChecked(true);
     m_zoomFitBtn->setToolTip(tr("Fit to width / 100%"));
@@ -588,6 +597,7 @@ QWidget *PreviewPane::pageImage()
     m_imageScroll = scroll;
     m_imageLabel = new QLabel(scroll);
     m_imageLabel->setObjectName(QStringLiteral("previewImageLabel"));
+    m_imageLabel->setAccessibleName(tr("Image preview"));
     m_imageLabel->setAlignment(Qt::AlignCenter);
     scroll->setWidget(m_imageLabel);
     layout->addWidget(scroll, 1);
@@ -596,8 +606,10 @@ QWidget *PreviewPane::pageImage()
     m_blurLabel = new QLabel(page);
     m_blurLabel->setAlignment(Qt::AlignCenter);
     m_blurLabel->setWordWrap(true);
+    m_blurLabel->setFocusPolicy(Qt::StrongFocus);
     m_blurLabel->setText(tr("Blurred — hover or focus to reveal"));
     m_blurLabel->setAccessibleName(tr("Blurred preview"));
+    m_blurLabel->setAccessibleDescription(m_blurLabel->text());
     m_blurLabel->setAttribute(Qt::WA_TransparentForMouseEvents, false);
     m_blurLabel->hide();
     m_blurLabel->installEventFilter(this);
@@ -670,13 +682,17 @@ void PreviewPane::updateBlurOverlay()
     m_blurLabel->setText(m_screencastActive
                              ? tr("Blurred — screen sharing detected; content stays hidden")
                              : tr("Blurred — hover or focus to reveal"));
+    m_blurLabel->setAccessibleDescription(m_blurLabel->text());
     // Overlay the stack area; hover/focus hides it (eventFilter below).
     m_blurLabel->setParent(m_stack);
     m_blurLabel->setGeometry(m_stack->rect().adjusted(DesignTokens::SpaceS, DesignTokens::SpaceS,
                                                      -DesignTokens::SpaceS, -DesignTokens::SpaceS));
-    m_blurLabel->setStyleSheet(QStringLiteral("background: palette(window); "
-                                              "border: 1px solid palette(mid); border-radius: %1px;")
-                                   .arg(DesignTokens::RadiusL));
+    m_blurLabel->setStyleSheet(QStringLiteral(
+                                   "QLabel { background: palette(window); "
+                                   "border: 1px solid palette(mid); border-radius: %1px; }"
+                                   "QLabel:focus { border: %2px solid palette(highlight); }")
+                                   .arg(DesignTokens::RadiusL)
+                                   .arg(DesignTokens::FocusRingWidth));
     m_blurLabel->raise();
     m_blurLabel->show();
 }
@@ -703,7 +719,10 @@ void PreviewPane::setEditing(bool editing)
         return;
     m_editing = editing;
     m_textEdit->setReadOnly(!editing);
-    m_textEdit->setFocusPolicy(editing ? Qt::StrongFocus : Qt::NoFocus);
+    // Keep read-only preview keyboard-scrollable without trapping Tab; when
+    // editing, Tab inserts text as usual.
+    m_textEdit->setFocusPolicy(Qt::StrongFocus);
+    m_textEdit->setTabChangesFocus(!editing);
     if (m_saveEditBtn)
         m_saveEditBtn->setVisible(editing);
     if (m_cancelEditBtn)
@@ -741,6 +760,7 @@ void PreviewPane::saveEdit()
 QWidget *PreviewPane::pageFiles()
 {
     m_filesList = new QListWidget(this);
+    m_filesList->setAccessibleName(tr("Copied files"));
     m_filesList->setSelectionMode(QAbstractItemView::NoSelection);
     m_filesList->setEditTriggers(QAbstractItemView::NoEditTriggers);
     // File lists read as a quiet ledger: no frame, generous leading edge.

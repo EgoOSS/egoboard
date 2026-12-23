@@ -195,6 +195,9 @@ private slots:
     void settingsPagesFitWithoutHorizontalScroll();
     void settingsPageReflowWrapsAndRestoresOptionText();
     void aboutInfoCarriesVersionCommitLicenseAndLocalNote();
+    void filterChipExposesAccessibleButtonAndPressAction();
+    void settingsSidebarSkipsHeaderRowOnKeyboardNavigation();
+    void appearancePreviewAndDialogsExposeAccessibleMetadata();
 };
 
 void TestUiDesign::delegateTextRolesKeepTheirContrastFloor()
@@ -2552,6 +2555,124 @@ void TestUiDesign::commandPillUsesMoreButtonPresentation()
     UiHelpers::styleCommandPillButton(&button, true);
     QCOMPARE(button.toolButtonStyle(), Qt::ToolButtonIconOnly);
     QVERIFY(button.isChecked());
+}
+
+void TestUiDesign::filterChipExposesAccessibleButtonAndPressAction()
+{
+    QWidget parent;
+    parent.resize(360, 80);
+    parent.show();
+    int clears = 0;
+    QWidget *chip = UiHelpers::makeChip(QStringLiteral("app:kate"), QStringLiteral("Source filter"),
+                                        &parent, [&clears] { ++clears; });
+    QVERIFY(chip);
+    chip->show();
+    QVERIFY(!chip->accessibleDescription().isEmpty());
+    QAccessibleInterface *iface = QAccessible::queryAccessibleInterface(chip);
+    QVERIFY(iface);
+    QCOMPARE(iface->role(), QAccessible::Button);
+    auto *action = iface->actionInterface();
+    QVERIFY(action);
+    QVERIFY(action->actionNames().contains(QAccessibleActionInterface::pressAction()));
+    action->doAction(QAccessibleActionInterface::pressAction());
+    QCOMPARE(clears, 1);
+}
+
+void TestUiDesign::settingsSidebarSkipsHeaderRowOnKeyboardNavigation()
+{
+    QWidget host;
+    QListWidget *sidebar = SettingsStructure::createSidebar(&host);
+    SettingsStructure::populateSidebar(sidebar);
+    QVERIFY(!sidebar->accessibleName().isEmpty());
+    QVERIFY(!sidebar->accessibleDescription().isEmpty());
+    host.resize(300, 500);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+
+    const QVector<SettingsStructure::SidebarRow> plan = SettingsStructure::sidebarRows();
+    int headerRow = -1;
+    for (int i = 0; i < plan.size(); ++i) {
+        if (plan.at(i).header) {
+            headerRow = i;
+            break;
+        }
+    }
+    QVERIFY(headerRow > 0);
+    QVERIFY(headerRow + 1 < sidebar->count());
+
+    // Down across the header lands directly on the next content page.
+    sidebar->setCurrentRow(headerRow - 1);
+    QTest::keyClick(sidebar, Qt::Key_Down);
+    QCOMPARE(sidebar->currentRow(), headerRow + 1);
+
+    // Up across the header lands directly on the previous content page.
+    QTest::keyClick(sidebar, Qt::Key_Up);
+    QCOMPARE(sidebar->currentRow(), headerRow - 1);
+
+    // Home and End land on real content rows.
+    QTest::keyClick(sidebar, Qt::Key_End);
+    QVERIFY(!plan.at(sidebar->currentRow()).header);
+    QTest::keyClick(sidebar, Qt::Key_Home);
+    QCOMPARE(sidebar->currentRow(), 0);
+}
+
+void TestUiDesign::appearancePreviewAndDialogsExposeAccessibleMetadata()
+{
+    AppearancePreview preview;
+    QVERIFY(!preview.accessibleName().isEmpty());
+    QVERIFY(!preview.accessibleDescription().isEmpty());
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    StorageManager storage(dir.filePath(QStringLiteral("dialogs-a11y.db")));
+    BookmarkManager bookmarks(storage.database());
+    const qint64 gid = bookmarks.createGroup(QStringLiteral("Work"));
+    QVERIFY(gid > 0);
+
+    GroupTreeModel treeModel(&bookmarks, nullptr, &storage);
+    const QModelIndex groupIdx = treeModel.index(0, 0);
+    QVERIFY(groupIdx.isValid());
+    const QString accessibleGroup = groupIdx.data(Qt::AccessibleTextRole).toString();
+    QVERIFY(accessibleGroup.contains(QStringLiteral("Work")));
+    QVERIFY(accessibleGroup.contains(QStringLiteral("0")));
+
+    ExportImportDialogs::DateRangeDialog dateDlg;
+    QVERIFY(!dateDlg.accessibleName().isEmpty());
+
+    ExportImportDialogs::ExportDialog exportDlg(&bookmarks, nullptr);
+    QVERIFY(!exportDlg.accessibleName().isEmpty());
+    for (QLineEdit *edit : exportDlg.findChildren<QLineEdit *>())
+        QVERIFY(!edit->accessibleName().isEmpty());
+
+    ExportImportDialogs::ImportDialog importDlg(nullptr);
+    QVERIFY(!importDlg.accessibleName().isEmpty());
+    for (QLineEdit *edit : importDlg.findChildren<QLineEdit *>())
+        QVERIFY(!edit->accessibleName().isEmpty());
+
+    ExportImportManager::CopyQPreview cpqPreview;
+    cpqPreview.tabs = {QStringLiteral("clipboard")};
+    cpqPreview.itemsPerTab.insert(QStringLiteral("clipboard"), 2);
+    cpqPreview.totalItems = 2;
+    ExportImportDialogs::CopyQImportDialog cpqDlg(QStringLiteral("/tmp/a.cpq"), cpqPreview, nullptr);
+    QVERIFY(!cpqDlg.accessibleName().isEmpty());
+    QVERIFY(!cpqDlg.findChild<QListWidget *>()->accessibleName().isEmpty());
+
+    ExportImportDialogs::RestoreBackupDialog restoreDlg({dir.filePath(QStringLiteral("a.zip"))}, nullptr);
+    QVERIFY(!restoreDlg.accessibleName().isEmpty());
+    QVERIFY(!restoreDlg.findChild<QListWidget *>()->accessibleName().isEmpty());
+
+    ExportImportDialogs::ImageExportDialog imageDlg(&bookmarks, {}, FilterSpec{}, false, nullptr);
+    QVERIFY(!imageDlg.accessibleName().isEmpty());
+    for (QLineEdit *edit : imageDlg.findChildren<QLineEdit *>()) {
+            // QSpinBox's internal editor is a QLineEdit child; the spin box itself
+            // carries the accessible name, so only real dialog edits are asserted.
+            if (qobject_cast<QSpinBox *>(edit->parentWidget()))
+                continue;
+            QVERIFY2(!edit->accessibleName().isEmpty(), qPrintable(edit->objectName()));
+        }
+    for (QPushButton *btn : imageDlg.findChildren<QPushButton *>())
+        QVERIFY2(btn->minimumHeight() >= DesignTokens::TouchTargetCompact,
+                 qPrintable(btn->text()));
 }
 
 QTEST_MAIN(TestUiDesign)

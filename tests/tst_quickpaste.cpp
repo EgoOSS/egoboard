@@ -41,6 +41,7 @@ private slots:
     void numberKeysPasteWithDefaultSearchFocus();
     void searchFiltersUpDownEscapeAndFocusOut();
     void emptyHistoryDistinguishedFromNoMatch();
+    void popupAndRowsExposeAccessibleMetadata();
 
 private:
     QTemporaryDir m_dir;
@@ -393,6 +394,23 @@ void TestQuickPaste::emptyHistoryDistinguishedFromNoMatch()
     QCOMPARE(noMatchHint->text(), tr("No matching entries — try another word."));
     QCOMPARE(noMatchHint->accessibleName(), tr("No matching entries"));
     QCOMPARE(noMatchHint->accessibleDescription(), noMatchHint->text());
+}
+
+void TestQuickPaste::popupAndRowsExposeAccessibleMetadata()
+{
+    QuickPasteMenu popup(m_storage, 5);
+    popup.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&popup));
+
+    QVERIFY(!popup.accessibleName().isEmpty());
+    QVERIFY(!popup.accessibleDescription().isEmpty());
+    QListWidget *list = popup.findChild<QListWidget *>();
+    QVERIFY(list && list->count() > 0);
+    // One-line mode still exposes content-type/age metadata for screen readers.
+    popup.setTwoLine(false);
+    QVERIFY(!list->item(0)->data(Qt::AccessibleDescriptionRole).toString().isEmpty());
+    popup.setTwoLine(true);
+    QVERIFY(!list->item(0)->data(Qt::AccessibleDescriptionRole).toString().isEmpty());
 }
 
 QTEST_MAIN(TestQuickPaste)

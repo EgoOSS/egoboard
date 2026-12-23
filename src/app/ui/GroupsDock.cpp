@@ -189,19 +189,26 @@ public:
         : QDialog(parent)
     {
         setWindowTitle(title);
+        setAccessibleName(title);
         auto *layout = new QVBoxLayout(this);
 
         auto *nameRow = new QHBoxLayout();
-        nameRow->addWidget(new QLabel(tr("Name:"), this));
+        auto *nameLabel = new QLabel(tr("Name:"), this);
+        nameRow->addWidget(nameLabel);
         m_nameEdit = new QLineEdit(name, this);
+        m_nameEdit->setAccessibleName(tr("Group name"));
+        nameLabel->setBuddy(m_nameEdit);
         UiHelpers::ensureControlHeight(m_nameEdit);
         m_nameEdit->setFocus();
         nameRow->addWidget(m_nameEdit, 1);
         layout->addLayout(nameRow);
 
         auto *colorRow = new QHBoxLayout();
-        colorRow->addWidget(new QLabel(tr("Color:"), this));
+        auto *colorLabel = new QLabel(tr("Color:"), this);
+        colorRow->addWidget(colorLabel);
         auto *colorButton = new QPushButton(tr("Pick…"), this);
+        colorButton->setAccessibleName(tr("Pick group color"));
+        colorLabel->setBuddy(colorButton);
         UiHelpers::ensureControlHeight(colorButton);
         m_color = color.isValid() ? color : QColor();
         updateColorButton(colorButton);
@@ -216,6 +223,7 @@ public:
         });
         colorRow->addWidget(colorButton);
         auto *clearColor = new QPushButton(tr("None"), this);
+        clearColor->setAccessibleName(tr("Clear group color"));
         UiHelpers::ensureControlHeight(clearColor);
         connect(clearColor, &QPushButton::clicked, this, [this, colorButton] {
             m_color = QColor();
@@ -226,8 +234,11 @@ public:
         layout->addLayout(colorRow);
 
         auto *iconRow = new QHBoxLayout();
-        iconRow->addWidget(new QLabel(tr("Icon:"), this));
+        auto *iconLabel = new QLabel(tr("Icon:"), this);
+        iconRow->addWidget(iconLabel);
         m_iconCombo = new QComboBox(this);
+        m_iconCombo->setAccessibleName(tr("Group icon"));
+        iconLabel->setBuddy(m_iconCombo);
         UiHelpers::ensureControlHeight(m_iconCombo);
         m_iconCombo->setEditable(true);
         for (const char *preset : kIconPresets)
@@ -274,6 +285,7 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
 {
     setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
     setFeatures(DockWidgetMovable | DockWidgetClosable);
+    setAccessibleName(tr("Favorites & Groups"));
     setAccessibleDescription(tr("Groups dock"));
     // One quiet title rule and a hairline under the action row; the dock
     // title carries the panel name without a filled header bar.
@@ -342,11 +354,12 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
 
     // U13 empty state overlay for the group tree: one short line and one
     // action, so it still fits the floating drawer on a narrow window.
+    // Keep mouse events enabled so the embedded "New group" button stays clickable.
     m_emptyState = UiHelpers::makeEmptyState(
         QStringLiteral("folder"), tr("No groups yet"),
         tr("Create a group, then drag entries onto it."), m_tree->viewport(), tr("New group"),
         [this] { newGroup(); });
-    m_emptyState->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    m_emptyState->setAccessibleName(tr("Groups empty state"));
     m_emptyState->hide();
     m_tree->viewport()->installEventFilter(this);
 

@@ -211,6 +211,7 @@ public:
             if (idx.row() >= m_transforms.size()) return {};
             const auto &t = m_transforms.at(idx.row());
             if (role == Qt::DisplayRole) return QStringLiteral("%1 — %2").arg(t.label, t.desc);
+            if (role == Qt::AccessibleDescriptionRole) return t.desc;
             if (role == Qt::UserRole) return t.name;
             if (role == Qt::UserRole + 1) return t.label;
             return {};
@@ -219,6 +220,7 @@ public:
             if (idx.row() >= m_snippets.size()) return {};
             const auto &s = m_snippets.at(idx.row());
             if (role == Qt::DisplayRole) return QStringLiteral("%1 — %2").arg(s.name, s.templateText.left(80).replace(QLatin1Char('\n'), QLatin1Char(' ')));
+            if (role == Qt::AccessibleDescriptionRole) return s.templateText.left(120);
             if (role == Qt::UserRole) return s.id;
             if (role == Qt::UserRole + 1) return s.name;
             return {};
@@ -227,6 +229,7 @@ public:
             if (idx.row() >= m_commands.size()) return {};
             const auto &c = m_commands.at(idx.row());
             if (role == Qt::DisplayRole) return QStringLiteral("%1 — %2").arg(c.usage, c.description);
+            if (role == Qt::AccessibleDescriptionRole) return c.description;
             if (role == Qt::UserRole) return c.id;
             if (role == Qt::UserRole + 1) return c.usage;
             return {};
@@ -241,6 +244,22 @@ public:
         if (idx.row() >= m_recs.size()) return {};
         const auto &r = m_recs.at(idx.row());
         if (role == Qt::DisplayRole) return r.preview.isEmpty() ? QStringLiteral("—") : r.preview;
+        if (role == Qt::AccessibleDescriptionRole) {
+            QStringList bits;
+            switch (r.type) {
+            case ContentType::Image: bits << tr("Image"); break;
+            case ContentType::RichText: bits << tr("Rich text"); break;
+            case ContentType::Files: bits << tr("Files"); break;
+            case ContentType::Text:
+            default: bits << tr("Text"); break;
+            }
+            if (!r.sourceApp.isEmpty())
+                bits << r.sourceApp;
+            if (r.timestamp > 0)
+                bits << QDateTime::fromMSecsSinceEpoch(r.timestamp)
+                            .toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+            return bits.join(QStringLiteral(" · "));
+        }
         if (role == Qt::UserRole) return r.id;
         if (role == Qt::UserRole + 1) return r.timestamp;
         if (role == Qt::UserRole + 2) return static_cast<int>(r.type);
@@ -261,6 +280,9 @@ CommandPalette::CommandPalette(IClipboardStorage *storage, QWidget *parent)
     : QDialog(parent), m_storage(storage)
 {
     setWindowTitle(tr("Command Palette"));
+    setAccessibleName(tr("Command palette"));
+    setAccessibleDescription(
+        tr("Search clipboard history or type > for commands; Up and Down choose a result."));
     setModal(true);
     setWindowFlags(windowFlags() | Qt::FramelessWindowHint);
     // Borderless, but not edgeless: the rounded card below carries the frame,
@@ -389,27 +411,44 @@ void CommandPalette::onTextChanged(const QString &text)
 {
     m_currentQuery = text;
     refreshResults(text);
+    updateGhost();
+}
+
+void CommandPalette::updateGhost()
+{
     // U9 ghost: show the Tab-completable remainder of the highlighted row.
-    if (m_ghost) {
-        QString candidate;
-        if ((m_mode == Mode::Argument || m_mode == Mode::Commands)
-            && m_list->currentIndex().isValid())
-            candidate = m_list->currentIndex().data(Qt::UserRole).toString();
-        QString suffix;
-        if (m_mode == Mode::Argument) {
-            const QString argument = PaletteCommands::parse(text).argument;
-            suffix = ghostSuffix(argument, candidate);
-            if (!suffix.isEmpty())
-                suffix = tr("Tab: %1").arg(suffix);
-        } else if (m_mode == Mode::Commands) {
-            const QString word = PaletteCommands::parse(text).word;
-            suffix = ghostSuffix(word, candidate);
-            if (!suffix.isEmpty())
-                suffix = tr("Tab: %1").arg(suffix);
-        }
-        m_ghost->setText(suffix);
-        m_ghost->setVisible(!suffix.isEmpty());
+    if (!m_ghost)
+        return;
+    QString candidate;
+    if ((m_mode == Mode::Argument || m_mode == Mode::Commands)
+        && m_list->currentIndex().isValid())
+        candidate = m_list->currentIndex().data(Qt::UserRole).toString();
+    QString suffix;
+    if (m_mode == Mode::Argument) {
+        const QString argument = PaletteCommands::parse(m_currentQuery).argument;
+        suffix = ghostSuffix(argument, candidate);
+        if (!suffix.isEmpty())
+            suffix = tr("Tab: %1").arg(suffix);
+    } else if (m_mode == Mode::Commands) {
+        const QString word = PaletteCommands::parse(m_currentQuery).word;
+        suffix = ghostSuffix(word, candidate);
+        if (!suffix.isEmpty())
+            suffix = tr("Tab: %1").arg(suffix);
     }
+    m_ghost->setText(suffix);
+    m_ghost->setVisible(!suffix.isEmpty());
+}
+
+void CommandPalette::moveSelection(int delta)
+{
+    if (!m_list || !m_model || m_model->rowCount() == 0)
+        return;
+    const int current = m_list->currentIndex().isValid() ? m_list->currentIndex().row() : 0;
+    const int next = qBound(0, current + delta, m_model->rowCount() - 1);
+    const QModelIndex idx = m_model->index(next, 0);
+    m_list->setCurrentIndex(idx);
+    m_list->scrollTo(idx);
+    updateGhost();
 }
 
 void CommandPalette::refreshResults(const QString &query)
@@ -807,10 +846,29 @@ bool CommandPalette::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == m_input && event->type() == QEvent::KeyPress) {
         auto *keyEvent = static_cast<QKeyEvent *>(event);
-        if (keyEvent->key() == Qt::Key_Tab && keyEvent->modifiers() == Qt::NoModifier
-            && (m_mode == Mode::Argument || m_mode == Mode::Commands)) {
-            if (completeFromSelection())
-                return true; // consume: Tab completes, it does not move focus
+        if (keyEvent->modifiers() == Qt::NoModifier) {
+            switch (keyEvent->key()) {
+            case Qt::Key_Tab:
+                if (m_mode == Mode::Argument || m_mode == Mode::Commands) {
+                    if (completeFromSelection())
+                        return true; // consume: Tab completes, it does not move focus
+                }
+                break;
+            case Qt::Key_Up:
+                moveSelection(-1);
+                return true;
+            case Qt::Key_Down:
+                moveSelection(1);
+                return true;
+            case Qt::Key_PageUp:
+                moveSelection(-5);
+                return true;
+            case Qt::Key_PageDown:
+                moveSelection(5);
+                return true;
+            default:
+                break;
+            }
         }
     }
     return QDialog::eventFilter(watched, event);

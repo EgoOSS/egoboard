@@ -228,13 +228,22 @@ void TestSnippets::dialogPolishHeightsAndShell()
 
     auto *name = dialog.findChild<QLineEdit *>();
     QVERIFY(name);
+    QVERIFY(!dialog.accessibleName().isEmpty());
+    QVERIFY(!name->accessibleName().isEmpty());
     QVERIFY(name->minimumHeight() >= DesignTokens::TouchTargetCompact);
     auto *shortcut = dialog.findChild<KKeySequenceWidget *>();
     QVERIFY(shortcut);
+    QVERIFY(!shortcut->accessibleName().isEmpty());
     QVERIFY(shortcut->minimumHeight() >= DesignTokens::TouchTargetCompact);
+    auto *list = dialog.findChild<QListWidget *>();
+    QVERIFY(list);
+    QVERIFY(!list->accessibleName().isEmpty());
     QVERIFY(editableTemplate(&dialog));
+    QVERIFY(!editableTemplate(&dialog)->accessibleName().isEmpty());
     QVERIFY(readOnlyPreview(&dialog));
     QVERIFY(readOnlyPreview(&dialog)->isReadOnly());
+    QVERIFY(readOnlyPreview(&dialog)->tabChangesFocus());
+    QVERIFY(!readOnlyPreview(&dialog)->accessibleName().isEmpty());
     dialog.close();
 }
 

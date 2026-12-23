@@ -28,6 +28,8 @@ SnippetDialog::SnippetDialog(SnippetManager *manager, const QString &clipboardTe
     , m_clipboard(clipboardText)
 {
     setWindowTitle(tr("Snippets"));
+    setAccessibleName(tr("Snippets"));
+    setAccessibleDescription(tr("Create, edit, and expand reusable clipboard snippet templates."));
     resize(780, 480);
     setMinimumSize(480, 360); // narrow windows stack instead of clipping (R1)
     auto *layout = new QVBoxLayout(this);
@@ -38,6 +40,7 @@ SnippetDialog::SnippetDialog(SnippetManager *manager, const QString &clipboardTe
     m_splitter->setChildrenCollapsible(false);
     auto *splitter = m_splitter;
     m_list = new QListWidget(splitter);
+    m_list->setAccessibleName(tr("Saved snippets"));
     m_list->setMinimumWidth(160);
     UiHelpers::styleItemList(m_list);
     splitter->addWidget(m_list);
@@ -46,34 +49,48 @@ SnippetDialog::SnippetDialog(SnippetManager *manager, const QString &clipboardTe
     m_emptyState = UiHelpers::makeEmptyState(
         QStringLiteral("document-edit"), tr("No snippets yet"), tr("Fill the form and press Create."),
         m_list->viewport());
+    m_emptyState->setAccessibleName(tr("Snippets empty state"));
     m_emptyState->setAttribute(Qt::WA_TransparentForMouseEvents, true);
     m_emptyState->hide();
     m_list->viewport()->installEventFilter(this);
 
     auto *right = new QWidget(splitter);
     auto *form = new QVBoxLayout(right);
-    form->addWidget(new QLabel(tr("Name:"), right));
+    auto *nameLabel = new QLabel(tr("Name:"), right);
+    form->addWidget(nameLabel);
     m_name = new QLineEdit(right);
+    m_name->setAccessibleName(tr("Snippet name"));
     m_name->setPlaceholderText(tr("e.g. git commit"));
+    nameLabel->setBuddy(m_name);
     form->addWidget(m_name);
 
-    form->addWidget(new QLabel(tr("Global shortcut (optional):"), right));
+    auto *shortcutLabel = new QLabel(tr("Global shortcut (optional):"), right);
+    form->addWidget(shortcutLabel);
     m_shortcut = new KKeySequenceWidget(right);
+    m_shortcut->setAccessibleName(tr("Snippet global shortcut"));
+    shortcutLabel->setBuddy(m_shortcut);
     m_shortcut->setToolTip(tr("Pressed anywhere: the snippet is expanded with the current "
                               "clipboard text and pasted into the focused window."));
     form->addWidget(m_shortcut);
     m_shortcutNote = UiHelpers::makeHint(QString(), right);
     form->addWidget(m_shortcutNote);
 
-    form->addWidget(new QLabel(tr("Template (use {{clipboard}}, {{date}}, {{time}}, {{datetime}}):"), right));
+    auto *templateLabel = new QLabel(tr("Template (use {{clipboard}}, {{date}}, {{time}}, {{datetime}}):"), right);
+    form->addWidget(templateLabel);
     m_template = new QPlainTextEdit(right);
+    m_template->setAccessibleName(tr("Snippet template"));
+    templateLabel->setBuddy(m_template);
     m_template->setPlaceholderText(tr("git commit -m \"{{clipboard}}\" [{{date}}]"));
     m_template->setMinimumHeight(100);
     form->addWidget(m_template);
 
-    form->addWidget(new QLabel(tr("Preview (with current clipboard):"), right));
+    auto *previewLabel = new QLabel(tr("Preview (with current clipboard):"), right);
+    form->addWidget(previewLabel);
     m_preview = new QPlainTextEdit(right);
+    m_preview->setAccessibleName(tr("Expanded snippet preview"));
+    previewLabel->setBuddy(m_preview);
     m_preview->setReadOnly(true);
+    m_preview->setTabChangesFocus(true);
     m_preview->setMinimumHeight(100);
     form->addWidget(m_preview);
 

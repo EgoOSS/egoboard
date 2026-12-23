@@ -148,6 +148,7 @@ private slots:
     void flow4PinGroupDeleteUndoAndDeletedGroupFilter();
     void flow5SettingsSearchEscapeAndRestorePage();
     void flow6RestoreMissingBackupWarnsBeforeOverwrite();
+    void focusAreasAndModalFocusRestoration();
 
 private:
     std::unique_ptr<EnvRestore> m_envRestore;
@@ -532,6 +533,53 @@ void TestTaskFlows::flow6RestoreMissingBackupWarnsBeforeOverwrite()
     ClipboardRecord intact;
     QVERIFY(env.ctx->storage()->fetchFull(keepId, &intact));
     QCOMPARE(intact.textData, QStringLiteral("existing entry stays"));
+}
+
+void TestTaskFlows::focusAreasAndModalFocusRestoration()
+{
+    IsolatedContext env;
+    QVERIFY(env.init(/*startCtx=*/true));
+    QVERIFY(env.addText(QStringLiteral("focus-area fixture"), 1700000001000LL) > 0);
+
+    MainWindow window(*env.ctx);
+    window.resize(1200, 760);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&window));
+
+    QLineEdit *search = findSearchField(&window, MainWindow::tr("Search history"));
+    QListView *list = findHistoryList(&window);
+    auto *preview = window.findChild<PreviewPane *>();
+    auto *groupsDock = window.findChild<GroupsDock *>();
+    QVERIFY(search && list && preview && groupsDock);
+
+    // Alt+1..5 move focus across search, list, preview, groups (revealing it if
+    // hidden), and timeline.
+    QTest::keyClick(&window, Qt::Key_1, Qt::AltModifier);
+    QCOMPARE(window.focusWidget(), search);
+
+    QTest::keyClick(&window, Qt::Key_2, Qt::AltModifier);
+    QCOMPARE(window.focusWidget(), list);
+
+    QTest::keyClick(&window, Qt::Key_3, Qt::AltModifier);
+    QVERIFY(preview->isAncestorOf(window.focusWidget()) || window.focusWidget() == preview);
+
+    groupsDock->hide();
+    QTest::keyClick(&window, Qt::Key_4, Qt::AltModifier);
+    QVERIFY(groupsDock->isVisible());
+    QVERIFY(groupsDock->isAncestorOf(window.focusWidget()));
+
+    // Opening a modal dialog (?) from the history list returns focus to the
+    // list when closed with Escape.
+    list->setFocus();
+    QCOMPARE(window.focusWidget(), list);
+    QTimer::singleShot(0, &window, [&] {
+        if (QWidget *modal = QApplication::activeModalWidget())
+            QTest::keyClick(modal, Qt::Key_Escape);
+    });
+    QTest::keyClick(&window, Qt::Key_Question);
+    QTRY_COMPARE(window.focusWidget(), list);
 }
 
 QTEST_MAIN(TestTaskFlows)

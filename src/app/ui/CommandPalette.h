@@ -73,6 +73,8 @@ private slots:
 private:
     void refreshResults(const QString &query);
     void updateHint();
+    void updateGhost();
+    void moveSelection(int delta);
     void runCommand(const PaletteCommands::Command &command, const QString &argument);
     // Replaces the argument part of the input with the highlighted candidate.
     bool completeFromSelection();

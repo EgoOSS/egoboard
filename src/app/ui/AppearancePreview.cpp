@@ -31,6 +31,9 @@ AppearancePreview::AppearancePreview(QWidget *parent)
 {
     setFrameShape(QFrame::NoFrame);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    setAccessibleName(tr("Appearance preview"));
+    setAccessibleDescription(
+        tr("Live preview of hovered and selected entries, hint text, placeholder and theme icons."));
 }
 
 QSize AppearancePreview::sizeHint() const

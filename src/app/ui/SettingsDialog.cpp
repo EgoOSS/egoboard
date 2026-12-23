@@ -210,6 +210,9 @@ SettingsDialog::SettingsDialog(ApplicationContext &context, QWidget *parent)
     , m_ctx(context)
 {
     setWindowTitle(tr("Egoboard Settings"));
+    setAccessibleName(tr("Egoboard settings"));
+    setAccessibleDescription(
+        tr("Configure capture, appearance, privacy, shortcuts, storage and diagnostics."));
     setModal(true);
     resize(800, 640);
     setMinimumSize(560, 420); // narrow windows compress instead of clipping (R1)
