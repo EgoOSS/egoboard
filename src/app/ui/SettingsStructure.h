@@ -30,11 +30,11 @@ struct SidebarRow {
     bool header = false;
     QString iconName; // theme icon, pages only
     QString label;
-    int page = -1; // 0..10 in builder order, -1 for headers
+    int page = -1; // 0..11 in builder order, -1 for headers
 };
 
-// Fixed sidebar plan: Normal pages (General, Capture, History, Usage,
-// Shortcuts, Storage), the "Advanced" header, advanced pages (Privacy,
+// Fixed sidebar plan: Normal pages (General, Appearance, Capture, History,
+// Usage, Shortcuts, Storage), the "Advanced" header, advanced pages (Privacy,
 // Search & Preview, Automation, Diagnostics), About last.
 QVector<SidebarRow> sidebarRows();
 

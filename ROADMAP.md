@@ -6,6 +6,8 @@
 >
 > Full history of this file: `git log -- ROADMAP.md`.
 
+**Revision 2026-12-29 (R0-4 settings sidebar comment):** `SettingsStructure.h` now lists Normal pages as General, Appearance, Capture, History, Usage, Shortcuts, Storage, matching `sidebarRows()`. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 69.12 sec`, `egoboard smoke test: OK`. Next: R0-5.
+
 **Revision 2026-12-29 (R0-3 LIKE fallback orthographic variants):** when FTS5 is unavailable, `StorageManager::fetchPageSql` ORs the same bounded `SearchEngine::orthographicVariants` spellings for include and exclude terms. `tst_searchengine::likeFallbackHonorsOrthographicVariants` drops `entries_fts` and drives the query through `parseQuery`. FTS MATCH expressions are unchanged. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 55.75 sec`, `egoboard smoke test: OK`. `--bench=100000` held every absolute p95 budget (FTS query p95 67 ms vs 500 ms); the 2026-12-23 baseline compare failed on this host for the pre-change binary as well. Next: R0-4.
 
 **Revision 2026-12-29 (R0-2 checklist image-preview text):** `docs/release-checklist.md` P9-30 now says images stay the bitmap with OCR as secondary footer metadata, matching `PreviewPane` and `tst_preview`. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 47.19 sec`, `egoboard smoke test: OK`. Next: R0-3.
@@ -28,7 +30,7 @@
 
 **Revision 2026-12-13 (condensed rewrite):** previous ~78 KB revision log condensed; per-revision detail lives in `git log -- ROADMAP.md`. This 2026-12-28 rewrite repeats that condensation after the December notes accumulated again.
 
-**Status:** `v0.3.0` · Last updated: 2026-12-29 — R0-1 through R0-3 delivered. Product surface is shipped. The open queue is manual acceptance, the remaining R0 truth/drift rows, the unfinished P9 sequence, then the P10 horizon.
+**Status:** `v0.3.0` · Last updated: 2026-12-29 — R0-1 through R0-4 delivered. Product surface is shipped. The open queue is manual acceptance, the remaining R0 truth/drift rows, the unfinished P9 sequence, then the P10 horizon.
 
 ---
 
@@ -44,13 +46,13 @@
 | Search | FTS5 `unicode61`. Locale matrix **13/15**. Two ja-JP CJK-run cells stay `QEXPECT_FAIL`. Host SQLite **3.55.0**: ICU tokenizer absent; **trigram is present** (re-probe; the 2026-12-13 review measured 3.54.1). |
 | Gates last recorded | 2026-12-24: bench 14/14, ASan/UBSan 46/46, SQLCipher-off smoke OK. This rewrite did not re-run the suite. |
 | Installed daily build | `~/Applications/Egoboard` is the 2026-12-17 `0.3.0` AppImage. `dist/` still holds a dangling `0.3.0` symlink, the matching `.sha256`, and leftover `0.2*` artifacts. |
-| ← next | **R0-4** settings sidebar comment omits Appearance. Manual acceptance stays a parallel track and does not block R0. |
+| ← next | **R0-5** `AGENT.md` Wayland cursor row. Manual acceptance stays a parallel track and does not block R0. |
 
 ### What is actually left
 
 The product already captures, searches, organizes, pastes, encrypts, backs up, imports, and themes. Remaining work is four kinds:
 
-1. **Truth** — remaining R0 rows: Appearance sidebar comment, `AGENT.md` Wayland cursor row, unrecorded stacked reflow. R0-1 (tour step count), R0-2 (checklist image-preview text) and R0-3 (LIKE fallback variants) are delivered.
+1. **Truth** — remaining R0 rows: `AGENT.md` Wayland cursor row, unrecorded stacked reflow. R0-1 through R0-4 are delivered.
 2. **Manual evidence** — Wayland/X11/Orca/touch/physical-scale rows that offscreen tests cannot close.
 3. **P9 sequence** — research, visual consistency, onboarding, perceived performance, feedback loop.
 4. **P10 horizon** — proposals only, each needing a scoped review before it enters Now.
@@ -70,7 +72,7 @@ Grounded in the 2026-12-28 tree. Small, user-visible or contract-visible, no new
 | ~~**R0-1**~~ | ~~Tour step count drift — delivered 2026-12-29~~ | Comments and `AGENT.md` now say five steps; `tst_tour` stays the source of truth. | ~~Comments and `AGENT.md` say five steps; `tst_tour` stays the source of truth.~~ |
 | ~~**R0-2**~~ | ~~Release-checklist image preview text — delivered 2026-12-29~~ | Checklist now matches `PreviewPane` + `tst_preview`: images stay the bitmap, OCR is footer metadata. | ~~Checklist matches `PreviewPane` + `tst_preview`.~~ |
 | ~~**R0-3**~~ | ~~LIKE fallback ignores orthographic variants — delivered 2026-12-29~~ | LIKE fallback ORs the same bounded variants; `tst_searchengine::likeFallbackHonorsOrthographicVariants` drives the fallback path; FTS path unchanged. | ~~LIKE fallback ORs the same bounded variants; a core test drives the fallback path; FTS path unchanged.~~ |
-| **R0-4** | Settings sidebar comment omits Appearance | `SettingsStructure.h` still lists Normal pages as General, Capture, History, Usage, Shortcuts, Storage. The builder order is General, **Appearance**, Capture, … | Header comment matches `sidebarRows()`. |
+| ~~**R0-4**~~ | ~~Settings sidebar comment omits Appearance — delivered 2026-12-29~~ | Header comment now lists General, Appearance, Capture, … matching `sidebarRows()`. | ~~Header comment matches `sidebarRows()`.~~ |
 | **R0-5** | `AGENT.md` Wayland cursor row | Style guide table still says popup positioning uses `QCursor::pos()` on Wayland. Shipped path is `KWinCursorTracker` with `QCursor::pos()` fallback. | Table matches `AGENTS.md` and the tracker. |
 | **R0-6** | Stacked settings reflow unrecorded | `6f6d030` added stacked layout reflow for narrow horizontal rows in `SettingsStructure.cpp` after the last roadmap revision. | Ledger line + P9-23/P9-29 notes mention the commit; no behaviour change in this item. |
 
@@ -292,6 +294,7 @@ Phase evidence: P0, P1 docs/packaging/data-safety ✅ 2026-09-23; P2-A dashboard
 
 ## 6. Delivery ledger (condensed; full detail in `git log`)
 
+- 2026-12-29 — R0-4: `SettingsStructure.h` sidebar comment now includes Appearance in Normal page order. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 69.12 sec`, `egoboard smoke test: OK`.
 - 2026-12-29 — R0-3: LIKE fallback ORs the same bounded orthographic variants as FTS. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 55.75 sec`, `egoboard smoke test: OK`. `--bench=100000` absolute p95 budgets held; baseline compare failed on this host for the pre-change binary as well.
 - 2026-12-29 — R0-2: `docs/release-checklist.md` P9-30 now says images stay the bitmap with OCR as secondary footer metadata. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 47.19 sec`, `egoboard smoke test: OK`.
 - 2026-12-29 — R0-1: tour comments and `AGENT.md` now say five steps, matching `FirstRunTour::defaultSteps()` and `tst_tour`. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 54.86 sec`, `egoboard smoke test: OK`.
@@ -379,4 +382,4 @@ Ideas grouped by area. None enter Now without a scoped item. Shipped behaviour i
 
 ---
 
-Last updated: 2026-12-29 (R0-3 delivered: LIKE fallback orthographic variants. Next: R0-4 settings sidebar comment. Manual acceptance stays parallel. P10 remains unscoped. Prior revision notes condensed into §6; full text in `git log -- ROADMAP.md`.)
+Last updated: 2026-12-29 (R0-4 delivered: settings sidebar comment. Next: R0-5 AGENT.md Wayland cursor row. Manual acceptance stays parallel. P10 remains unscoped. Prior revision notes condensed into §6; full text in `git log -- ROADMAP.md`.)
