@@ -6,6 +6,8 @@
 >
 > Full history of this file: `git log -- ROADMAP.md`.
 
+**Revision 2026-12-29 (R0-6 stacked settings reflow recorded):** P9-29 now names `6f6d030` beside the existing ledger line and P9-23 note. No behaviour change. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 59.78 sec`, `egoboard smoke test: OK`. R0 is closed. Next implementable Now item after the parallel manual track: P9-25a.
+
 **Revision 2026-12-29 (R0-5 AGENT.md Wayland cursor row):** the style-guide popup-positioning row now names `KWinCursorTracker` on Wayland with `QCursor::pos()` fallback, matching `AGENTS.md` and the tracker. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 59.96 sec`, `egoboard smoke test: OK`. Next: R0-6.
 
 **Revision 2026-12-29 (R0-4 settings sidebar comment):** `SettingsStructure.h` now lists Normal pages as General, Appearance, Capture, History, Usage, Shortcuts, Storage, matching `sidebarRows()`. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 69.12 sec`, `egoboard smoke test: OK`. Next: R0-5.
@@ -32,7 +34,7 @@
 
 **Revision 2026-12-13 (condensed rewrite):** previous ~78 KB revision log condensed; per-revision detail lives in `git log -- ROADMAP.md`. This 2026-12-28 rewrite repeats that condensation after the December notes accumulated again.
 
-**Status:** `v0.3.0` · Last updated: 2026-12-29 — R0-1 through R0-5 delivered. Product surface is shipped. The open queue is manual acceptance, the remaining R0 ledger row, the unfinished P9 sequence, then the P10 horizon.
+**Status:** `v0.3.0` · Last updated: 2026-12-29 — R0 delivered. Product surface is shipped. The open queue is manual acceptance, P9-25a, the unfinished P9 sequence, then the P10 horizon.
 
 ---
 
@@ -48,13 +50,13 @@
 | Search | FTS5 `unicode61`. Locale matrix **13/15**. Two ja-JP CJK-run cells stay `QEXPECT_FAIL`. Host SQLite **3.55.0**: ICU tokenizer absent; **trigram is present** (re-probe; the 2026-12-13 review measured 3.54.1). |
 | Gates last recorded | 2026-12-24: bench 14/14, ASan/UBSan 46/46, SQLCipher-off smoke OK. This rewrite did not re-run the suite. |
 | Installed daily build | `~/Applications/Egoboard` is the 2026-12-17 `0.3.0` AppImage. `dist/` still holds a dangling `0.3.0` symlink, the matching `.sha256`, and leftover `0.2*` artifacts. |
-| ← next | **R0-6** record stacked settings reflow. Manual acceptance stays a parallel track and does not block R0. |
+| ← next | **P9-25a** filtered history reload (~170 ms at 50k). Manual acceptance stays a parallel track. |
 
 ### What is actually left
 
 The product already captures, searches, organizes, pastes, encrypts, backs up, imports, and themes. Remaining work is four kinds:
 
-1. **Truth** — remaining R0 row: unrecorded stacked reflow. R0-1 through R0-5 are delivered.
+1. **Truth** — R0 delivered.
 2. **Manual evidence** — Wayland/X11/Orca/touch/physical-scale rows that offscreen tests cannot close.
 3. **P9 sequence** — research, visual consistency, onboarding, perceived performance, feedback loop.
 4. **P10 horizon** — proposals only, each needing a scoped review before it enters Now.
@@ -65,7 +67,7 @@ The product already captures, searches, organizes, pastes, encrypts, backs up, i
 
 P0 before P1. A terse “start next” takes the first unfinished Now item.
 
-### R0 — Truth and drift (P0) ← next
+### R0 — Truth and drift (P0) ✅
 
 Grounded in the 2026-12-28 tree. Small, user-visible or contract-visible, no new architecture.
 
@@ -76,7 +78,7 @@ Grounded in the 2026-12-28 tree. Small, user-visible or contract-visible, no new
 | ~~**R0-3**~~ | ~~LIKE fallback ignores orthographic variants — delivered 2026-12-29~~ | LIKE fallback ORs the same bounded variants; `tst_searchengine::likeFallbackHonorsOrthographicVariants` drives the fallback path; FTS path unchanged. | ~~LIKE fallback ORs the same bounded variants; a core test drives the fallback path; FTS path unchanged.~~ |
 | ~~**R0-4**~~ | ~~Settings sidebar comment omits Appearance — delivered 2026-12-29~~ | Header comment now lists General, Appearance, Capture, … matching `sidebarRows()`. | ~~Header comment matches `sidebarRows()`.~~ |
 | ~~**R0-5**~~ | ~~`AGENT.md` Wayland cursor row — delivered 2026-12-29~~ | Table now names `KWinCursorTracker` with `QCursor::pos()` fallback. | ~~Table matches `AGENTS.md` and the tracker.~~ |
-| **R0-6** | Stacked settings reflow unrecorded | `6f6d030` added stacked layout reflow for narrow horizontal rows in `SettingsStructure.cpp` after the last roadmap revision. | Ledger line + P9-23/P9-29 notes mention the commit; no behaviour change in this item. |
+| ~~**R0-6**~~ | ~~Stacked settings reflow unrecorded — delivered 2026-12-29~~ | Ledger line + P9-23/P9-29 notes mention `6f6d030`; no behaviour change. | ~~Ledger line + P9-23/P9-29 notes mention the commit; no behaviour change in this item.~~ |
 
 R0 does not bump the version, rebuild the AppImage, or close any manual checklist row.
 
@@ -99,7 +101,7 @@ These rows need a person, a compositor, or a signing key. Offscreen ctest is not
 | **P9-31** X11 review ◐ | Scope audit + `tst_x11` + `scripts/check-x11.sh` delivered 2026-12-13. Remaining: logged-in Plasma X11 rows (backup UI, scale/touch, P9 visual/AT, shortcuts, tray, autostart, cross-app XTest paste). | Plasma X11 session |
 | Tray / portal / screencast | Wayland tray D-Bus menu landed 2026-12-17; live portal handshake; positive screencast detection. Best-effort limits stay documented. | Compositor |
 
-### R2 — Perceived performance leftover (P1)
+### R2 — Perceived performance leftover (P1) ← next
 
 | ID | Gap | Evidence |
 | --- | --- | --- |
@@ -179,7 +181,7 @@ Code delivered. Remaining: Wayland manual acceptance (R1). Scan bounds still in 
 Code delivered 2026-12-13. Remaining: Orca + 125%/150% on Plasma Wayland.
 
 ### P9-29 — Responsive settings and dedicated Appearance section ◐
-Code delivered 2026-12-13. Appearance is its own sidebar page with a page-scoped reset. Remaining: Plasma Wayland 125%/150%.
+Code delivered 2026-12-13. Appearance is its own sidebar page with a page-scoped reset. `6f6d030` stacked narrow horizontal rows on settings pages. Remaining: Plasma Wayland 125%/150%.
 
 ### P9-30 — Plain-text-only entry preview mode ◐
 Code delivered; images stay bitmaps with optional OCR footer. Checklist text aligned in R0-2 (2026-12-29). Remaining: Plasma Wayland visual pass.
@@ -296,6 +298,7 @@ Phase evidence: P0, P1 docs/packaging/data-safety ✅ 2026-09-23; P2-A dashboard
 
 ## 6. Delivery ledger (condensed; full detail in `git log`)
 
+- 2026-12-29 — R0-6: P9-29 now names `6f6d030` stacked settings reflow; ledger and P9-23 already did. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 59.78 sec`, `egoboard smoke test: OK`.
 - 2026-12-29 — R0-5: `AGENT.md` popup-positioning row now names `KWinCursorTracker` on Wayland. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 59.96 sec`, `egoboard smoke test: OK`.
 - 2026-12-29 — R0-4: `SettingsStructure.h` sidebar comment now includes Appearance in Normal page order. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 69.12 sec`, `egoboard smoke test: OK`.
 - 2026-12-29 — R0-3: LIKE fallback ORs the same bounded orthographic variants as FTS. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 55.75 sec`, `egoboard smoke test: OK`. `--bench=100000` absolute p95 budgets held; baseline compare failed on this host for the pre-change binary as well.
@@ -385,4 +388,4 @@ Ideas grouped by area. None enter Now without a scoped item. Shipped behaviour i
 
 ---
 
-Last updated: 2026-12-29 (R0-5 delivered: AGENT.md Wayland cursor row. Next: R0-6 record stacked settings reflow. Manual acceptance stays parallel. P10 remains unscoped. Prior revision notes condensed into §6; full text in `git log -- ROADMAP.md`.)
+Last updated: 2026-12-29 (R0-6 delivered: stacked settings reflow recorded. R0 closed. Next: P9-25a filtered reload. Manual acceptance stays parallel. P10 remains unscoped. Prior revision notes condensed into §6; full text in `git log -- ROADMAP.md`.)
