@@ -80,7 +80,7 @@ src/
 │       ├── GroupsDock.{h,cpp}          # Collapsible tree dock with drag & drop
 │       ├── CommandPalette.{h,cpp}      # Ctrl+K fuzzy palette + >commands (incl. >dashboard)
 │       ├── PaletteCommands.{h,cpp}     # Pure '>' command table (parse/suggest/complete)
-│       ├── FirstRunTour.{h,cpp}        # 4-step once-only onboarding overlay
+│       ├── FirstRunTour.{h,cpp}        # 5-step once-only onboarding overlay
 │       ├── ShortcutCheatsheet.{h,cpp}  # '?' keyboard reference table
 │       ├── DashboardStats.{h,cpp}      # Read-only local aggregates (day/app/type/size/streak)
 │       ├── DashboardDialog.{h,cpp}     # QPainter dashboard (dialog + embeddable panel)

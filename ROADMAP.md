@@ -6,6 +6,8 @@
 >
 > Full history of this file: `git log -- ROADMAP.md`.
 
+**Revision 2026-12-29 (R0-1 tour step-count comments):** `AGENT.md`, `FirstRunTour.h`, and the `tst_tour.cpp` file comment now say five steps, matching `FirstRunTour::defaultSteps()` and `tst_tour`. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 54.86 sec`, `egoboard smoke test: OK`. Next: R0-2.
+
 **Revision 2026-12-28 (modern rewrite from a full-repo review):** the queue is now a status board, a Now/Next/Later split, and a condensed archive. Every prior ID is kept. No shipped milestone is reopened, and no manual row is marked passed without evidence. New work comes from the tree at `6f6d030`, not from unused P10 ideas.
 
 **Revision 2026-12-24 (P8-18 automated gate refresh):** `--bench=100000` OK across 14 stages against the re-recorded baseline (FTS query p95 44 ms vs limit 98 ms, page during VACUUM p95 2 ms); ASan/UBSan build + full CTest `100% tests passed out of 46`, `Total Test time (real) = 71.06 sec`; SQLCipher-off build + `--smoke` OK. Remaining release-gate rows are manual X11 + Plasma Wayland smoke and a release-mode signed AppImage, so P8-18 stays open for the actual release.
@@ -22,7 +24,7 @@
 
 **Revision 2026-12-13 (condensed rewrite):** previous ~78 KB revision log condensed; per-revision detail lives in `git log -- ROADMAP.md`. This 2026-12-28 rewrite repeats that condensation after the December notes accumulated again.
 
-**Status:** `v0.3.0` · Last updated: 2026-12-28 — modern rewrite after a full-repo review. Product surface is shipped. The open queue is manual acceptance, a short list of code/docs gaps, the unfinished P9 sequence, then the P10 horizon.
+**Status:** `v0.3.0` · Last updated: 2026-12-29 — R0-1 delivered (five-step tour comments). Product surface is shipped. The open queue is manual acceptance, the remaining R0 truth/drift rows, the unfinished P9 sequence, then the P10 horizon.
 
 ---
 
@@ -38,13 +40,13 @@
 | Search | FTS5 `unicode61`. Locale matrix **13/15**. Two ja-JP CJK-run cells stay `QEXPECT_FAIL`. Host SQLite **3.55.0**: ICU tokenizer absent; **trigram is present** (re-probe; the 2026-12-13 review measured 3.54.1). |
 | Gates last recorded | 2026-12-24: bench 14/14, ASan/UBSan 46/46, SQLCipher-off smoke OK. This rewrite did not re-run the suite. |
 | Installed daily build | `~/Applications/Egoboard` is the 2026-12-17 `0.3.0` AppImage. `dist/` still holds a dangling `0.3.0` symlink, the matching `.sha256`, and leftover `0.2*` artifacts. |
-| ← next | **R0** truth-and-drift fixes (code + docs). Manual acceptance stays a parallel track and does not block R0. |
+| ← next | **R0-2** release-checklist image preview text. Manual acceptance stays a parallel track and does not block R0. |
 
 ### What is actually left
 
 The product already captures, searches, organizes, pastes, encrypts, backs up, imports, and themes. Remaining work is four kinds:
 
-1. **Truth** — docs, comments, and the LIKE fallback disagree with shipped behaviour.
+1. **Truth** — remaining R0 rows: checklist image-preview text, LIKE fallback variants, Appearance sidebar comment, `AGENT.md` Wayland cursor row, unrecorded stacked reflow. R0-1 (tour step count) is delivered.
 2. **Manual evidence** — Wayland/X11/Orca/touch/physical-scale rows that offscreen tests cannot close.
 3. **P9 sequence** — research, visual consistency, onboarding, perceived performance, feedback loop.
 4. **P10 horizon** — proposals only, each needing a scoped review before it enters Now.
@@ -61,7 +63,7 @@ Grounded in the 2026-12-28 tree. Small, user-visible or contract-visible, no new
 
 | ID | Gap | Evidence | Done when |
 | --- | --- | --- | --- |
-| **R0-1** | Tour step count drift | `FirstRunTour::defaultSteps()` returns **5** steps; `tst_tour` asserts 5. `AGENT.md`, `FirstRunTour.h`, and the `tst_tour.cpp` file comment still say 4. P9-24 already named the `AGENT.md` mismatch. | Comments and `AGENT.md` say five steps; `tst_tour` stays the source of truth. |
+| ~~**R0-1**~~ | ~~Tour step count drift — delivered 2026-12-29~~ | Comments and `AGENT.md` now say five steps; `tst_tour` stays the source of truth. | ~~Comments and `AGENT.md` say five steps; `tst_tour` stays the source of truth.~~ |
 | **R0-2** | Release-checklist image preview text | `docs/release-checklist.md` P9-30 still says images show “as OCR or a text summary”. Code and `docs/usage.md` keep the bitmap primary and OCR as footer metadata (corrected 2026-12-16). | Checklist matches `PreviewPane` + `tst_preview`. |
 | **R0-3** | LIKE fallback ignores orthographic variants | Variants live in `SearchEngine::buildFtsQuery` / `buildFtsTerm`. `StorageManager::fetchPageSql` LIKE path binds the literal term. `tst_searchlocales` skips when FTS5 is missing. Documented in `docs/p10-34-lexical-search.md` §8. | LIKE fallback ORs the same bounded variants; a core test drives the fallback path; FTS path unchanged. |
 | **R0-4** | Settings sidebar comment omits Appearance | `SettingsStructure.h` still lists Normal pages as General, Capture, History, Usage, Shortcuts, Storage. The builder order is General, **Appearance**, Capture, … | Header comment matches `sidebarRows()`. |
@@ -145,7 +147,7 @@ P9-27 through P9-31 already have code in tree; their leftover is manual (see R1)
 
 ### P9-24 — First-success onboarding
 **Objective:** A new user completes capture → find → paste without onboarding as a prerequisite or privacy weakening.
-**Deliverables:** research-backed updates to the **five-step** `FirstRunTour` and no-history empty state; truthful platform/permission guidance; skip/replay/help; no sample clipboard data; align the stale four-step count in `AGENT.md` (also R0-1).
+**Deliverables:** research-backed updates to the **five-step** `FirstRunTour` and no-history empty state; truthful platform/permission guidance; skip/replay/help; no sample clipboard data. The stale four-step count in `AGENT.md` was aligned in R0-1 (2026-12-29).
 **Dependencies:** P9-23.
 **Acceptance:** `tst_tour` + `tst_uidesign` pass; a manual first-run task succeeds on Wayland without storing personal content.
 
@@ -286,6 +288,7 @@ Phase evidence: P0, P1 docs/packaging/data-safety ✅ 2026-09-23; P2-A dashboard
 
 ## 6. Delivery ledger (condensed; full detail in `git log`)
 
+- 2026-12-29 — R0-1: tour comments and `AGENT.md` now say five steps, matching `FirstRunTour::defaultSteps()` and `tst_tour`. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 54.86 sec`, `egoboard smoke test: OK`.
 - 2026-12-28 — Modern roadmap rewrite after a full-repo review. Queue split into R0 truth/drift, R1 manual acceptance, R2/P9 sequence, P10 horizon. Findings recorded: five-step tour vs four-step comments; P9-30 checklist image text; LIKE fallback without variants; Appearance omitted from the sidebar header comment; `AGENT.md` Wayland cursor row; unrecorded `6f6d030` stacked reflow; composition-root 388 lines; SQLite 3.55.0 trigram available, ICU still absent; P9-22–P9-26 restored to the sequence; P10 overlap audit. Suite not re-run in this docs-only pass.
 - 2026-12-24 — `6f6d030` stacked layout reflow for narrow width horizontal rows (`SettingsStructure.cpp`). Not previously ledgered.
 - 2026-12-24 — P8-18 automated gate refresh: `--bench=100000` OK (14/14; FTS p95 44 ms vs 98 ms; VACUUM-page p95 2 ms); ASan/UBSan `100% tests passed out of 46`, `Total Test time (real) = 71.06 sec`; SQLCipher-off smoke OK. Manual X11/Wayland + signed AppImage remain.
@@ -370,4 +373,4 @@ Ideas grouped by area. None enter Now without a scoped item. Shipped behaviour i
 
 ---
 
-Last updated: 2026-12-28 (modern rewrite after a full-repo review of `src/`, `tests/`, `docs/`, `scripts/`, `packaging/`, and the 46-test gate layout. Next: R0 truth-and-drift. Manual acceptance stays parallel. P10 remains unscoped. Prior revision notes condensed into §6; full text in `git log -- ROADMAP.md`.)
+Last updated: 2026-12-29 (R0-1 delivered: five-step tour comments. Next: R0-2 release-checklist image preview text. Manual acceptance stays parallel. P10 remains unscoped. Prior revision notes condensed into §6; full text in `git log -- ROADMAP.md`.)
