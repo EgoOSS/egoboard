@@ -297,8 +297,9 @@ acceptance; record exact environment blockers rather than inferring success.
   `tst_settings` page-scoped Appearance reset; the Wayland visual pass is the
   open row.)
 - [ ] **P9-30 — Plain-text-only previews:** on a fresh profile, confirm the
-  default-on mode shows text/HTML as plain text, images as OCR or a text
-  summary, and files as a text list. Toggle it off and confirm existing
+  default-on mode shows text/HTML as plain text, images as the bitmap with
+  recognized OCR text as secondary footer metadata when available, and files
+  as a text list. Toggle it off and confirm existing
   previews return; verify sensitive blur and stored/pasted content are intact.
   (Automated: `tst_preview` text/HTML/image/files/missing payloads, live toggle
   and blur; `tst_settings` default-on + persistence + page-scoped reset; the

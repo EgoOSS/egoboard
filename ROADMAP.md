@@ -6,6 +6,8 @@
 >
 > Full history of this file: `git log -- ROADMAP.md`.
 
+**Revision 2026-12-29 (R0-2 checklist image-preview text):** `docs/release-checklist.md` P9-30 now says images stay the bitmap with OCR as secondary footer metadata, matching `PreviewPane` and `tst_preview`. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 47.19 sec`, `egoboard smoke test: OK`. Next: R0-3.
+
 **Revision 2026-12-29 (R0-1 tour step-count comments):** `AGENT.md`, `FirstRunTour.h`, and the `tst_tour.cpp` file comment now say five steps, matching `FirstRunTour::defaultSteps()` and `tst_tour`. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 54.86 sec`, `egoboard smoke test: OK`. Next: R0-2.
 
 **Revision 2026-12-28 (modern rewrite from a full-repo review):** the queue is now a status board, a Now/Next/Later split, and a condensed archive. Every prior ID is kept. No shipped milestone is reopened, and no manual row is marked passed without evidence. New work comes from the tree at `6f6d030`, not from unused P10 ideas.
@@ -24,7 +26,7 @@
 
 **Revision 2026-12-13 (condensed rewrite):** previous ~78 KB revision log condensed; per-revision detail lives in `git log -- ROADMAP.md`. This 2026-12-28 rewrite repeats that condensation after the December notes accumulated again.
 
-**Status:** `v0.3.0` · Last updated: 2026-12-29 — R0-1 delivered (five-step tour comments). Product surface is shipped. The open queue is manual acceptance, the remaining R0 truth/drift rows, the unfinished P9 sequence, then the P10 horizon.
+**Status:** `v0.3.0` · Last updated: 2026-12-29 — R0-1 and R0-2 delivered. Product surface is shipped. The open queue is manual acceptance, the remaining R0 truth/drift rows, the unfinished P9 sequence, then the P10 horizon.
 
 ---
 
@@ -40,13 +42,13 @@
 | Search | FTS5 `unicode61`. Locale matrix **13/15**. Two ja-JP CJK-run cells stay `QEXPECT_FAIL`. Host SQLite **3.55.0**: ICU tokenizer absent; **trigram is present** (re-probe; the 2026-12-13 review measured 3.54.1). |
 | Gates last recorded | 2026-12-24: bench 14/14, ASan/UBSan 46/46, SQLCipher-off smoke OK. This rewrite did not re-run the suite. |
 | Installed daily build | `~/Applications/Egoboard` is the 2026-12-17 `0.3.0` AppImage. `dist/` still holds a dangling `0.3.0` symlink, the matching `.sha256`, and leftover `0.2*` artifacts. |
-| ← next | **R0-2** release-checklist image preview text. Manual acceptance stays a parallel track and does not block R0. |
+| ← next | **R0-3** LIKE fallback orthographic variants. Manual acceptance stays a parallel track and does not block R0. |
 
 ### What is actually left
 
 The product already captures, searches, organizes, pastes, encrypts, backs up, imports, and themes. Remaining work is four kinds:
 
-1. **Truth** — remaining R0 rows: checklist image-preview text, LIKE fallback variants, Appearance sidebar comment, `AGENT.md` Wayland cursor row, unrecorded stacked reflow. R0-1 (tour step count) is delivered.
+1. **Truth** — remaining R0 rows: LIKE fallback variants, Appearance sidebar comment, `AGENT.md` Wayland cursor row, unrecorded stacked reflow. R0-1 (tour step count) and R0-2 (checklist image-preview text) are delivered.
 2. **Manual evidence** — Wayland/X11/Orca/touch/physical-scale rows that offscreen tests cannot close.
 3. **P9 sequence** — research, visual consistency, onboarding, perceived performance, feedback loop.
 4. **P10 horizon** — proposals only, each needing a scoped review before it enters Now.
@@ -64,7 +66,7 @@ Grounded in the 2026-12-28 tree. Small, user-visible or contract-visible, no new
 | ID | Gap | Evidence | Done when |
 | --- | --- | --- | --- |
 | ~~**R0-1**~~ | ~~Tour step count drift — delivered 2026-12-29~~ | Comments and `AGENT.md` now say five steps; `tst_tour` stays the source of truth. | ~~Comments and `AGENT.md` say five steps; `tst_tour` stays the source of truth.~~ |
-| **R0-2** | Release-checklist image preview text | `docs/release-checklist.md` P9-30 still says images show “as OCR or a text summary”. Code and `docs/usage.md` keep the bitmap primary and OCR as footer metadata (corrected 2026-12-16). | Checklist matches `PreviewPane` + `tst_preview`. |
+| ~~**R0-2**~~ | ~~Release-checklist image preview text — delivered 2026-12-29~~ | Checklist now matches `PreviewPane` + `tst_preview`: images stay the bitmap, OCR is footer metadata. | ~~Checklist matches `PreviewPane` + `tst_preview`.~~ |
 | **R0-3** | LIKE fallback ignores orthographic variants | Variants live in `SearchEngine::buildFtsQuery` / `buildFtsTerm`. `StorageManager::fetchPageSql` LIKE path binds the literal term. `tst_searchlocales` skips when FTS5 is missing. Documented in `docs/p10-34-lexical-search.md` §8. | LIKE fallback ORs the same bounded variants; a core test drives the fallback path; FTS path unchanged. |
 | **R0-4** | Settings sidebar comment omits Appearance | `SettingsStructure.h` still lists Normal pages as General, Capture, History, Usage, Shortcuts, Storage. The builder order is General, **Appearance**, Capture, … | Header comment matches `sidebarRows()`. |
 | **R0-5** | `AGENT.md` Wayland cursor row | Style guide table still says popup positioning uses `QCursor::pos()` on Wayland. Shipped path is `KWinCursorTracker` with `QCursor::pos()` fallback. | Table matches `AGENTS.md` and the tracker. |
@@ -87,7 +89,7 @@ These rows need a person, a compositor, or a signing key. Offscreen ctest is not
 | **P9-27** privacy truth ◐ | Code delivered (keepPinned, live PrivacyBlur, incomplete regex, UTF-8 MaxItemBytes). Remaining: Wayland manual acceptance. | Wayland session |
 | **P9-28** keyboard/contrast ◐ | Code delivered 2026-12-13. Remaining: Orca + 125%/150% on Plasma Wayland. | Orca + Wayland |
 | **P9-29** Appearance page ◐ | Code delivered 2026-12-13; stacked reflow follow-up in `6f6d030`. Remaining: Plasma Wayland visual pass at 125%/150%. | Wayland session |
-| **P9-30** plain-text previews ◐ | Code delivered; image-first correction 2026-12-16. Remaining: Plasma Wayland visual pass. Checklist text is R0-2. | Wayland session |
+| **P9-30** plain-text previews ◐ | Code delivered; image-first correction 2026-12-16. Checklist text aligned in R0-2 (2026-12-29). Remaining: Plasma Wayland visual pass. | Wayland session |
 | **P9-31** X11 review ◐ | Scope audit + `tst_x11` + `scripts/check-x11.sh` delivered 2026-12-13. Remaining: logged-in Plasma X11 rows (backup UI, scale/touch, P9 visual/AT, shortcuts, tray, autostart, cross-app XTest paste). | Plasma X11 session |
 | Tray / portal / screencast | Wayland tray D-Bus menu landed 2026-12-17; live portal handshake; positive screencast detection. Best-effort limits stay documented. | Compositor |
 
@@ -174,7 +176,7 @@ Code delivered 2026-12-13. Remaining: Orca + 125%/150% on Plasma Wayland.
 Code delivered 2026-12-13. Appearance is its own sidebar page with a page-scoped reset. Remaining: Plasma Wayland 125%/150%.
 
 ### P9-30 — Plain-text-only entry preview mode ◐
-Code delivered; images stay bitmaps with optional OCR footer. Remaining: Plasma Wayland visual pass. Checklist text is R0-2.
+Code delivered; images stay bitmaps with optional OCR footer. Checklist text aligned in R0-2 (2026-12-29). Remaining: Plasma Wayland visual pass.
 
 ### P9-31 — Deferred X11 scope and compatibility review ◐
 Scope audit delivered 2026-12-13. Remaining: logged-in Plasma X11 manual rows. No X11 behaviour removed.
@@ -288,6 +290,7 @@ Phase evidence: P0, P1 docs/packaging/data-safety ✅ 2026-09-23; P2-A dashboard
 
 ## 6. Delivery ledger (condensed; full detail in `git log`)
 
+- 2026-12-29 — R0-2: `docs/release-checklist.md` P9-30 now says images stay the bitmap with OCR as secondary footer metadata. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 47.19 sec`, `egoboard smoke test: OK`.
 - 2026-12-29 — R0-1: tour comments and `AGENT.md` now say five steps, matching `FirstRunTour::defaultSteps()` and `tst_tour`. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 54.86 sec`, `egoboard smoke test: OK`.
 - 2026-12-28 — Modern roadmap rewrite after a full-repo review. Queue split into R0 truth/drift, R1 manual acceptance, R2/P9 sequence, P10 horizon. Findings recorded: five-step tour vs four-step comments; P9-30 checklist image text; LIKE fallback without variants; Appearance omitted from the sidebar header comment; `AGENT.md` Wayland cursor row; unrecorded `6f6d030` stacked reflow; composition-root 388 lines; SQLite 3.55.0 trigram available, ICU still absent; P9-22–P9-26 restored to the sequence; P10 overlap audit. Suite not re-run in this docs-only pass.
 - 2026-12-24 — `6f6d030` stacked layout reflow for narrow width horizontal rows (`SettingsStructure.cpp`). Not previously ledgered.
@@ -373,4 +376,4 @@ Ideas grouped by area. None enter Now without a scoped item. Shipped behaviour i
 
 ---
 
-Last updated: 2026-12-29 (R0-1 delivered: five-step tour comments. Next: R0-2 release-checklist image preview text. Manual acceptance stays parallel. P10 remains unscoped. Prior revision notes condensed into §6; full text in `git log -- ROADMAP.md`.)
+Last updated: 2026-12-29 (R0-2 delivered: checklist image-preview text. Next: R0-3 LIKE fallback orthographic variants. Manual acceptance stays parallel. P10 remains unscoped. Prior revision notes condensed into §6; full text in `git log -- ROADMAP.md`.)
