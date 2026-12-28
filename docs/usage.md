@@ -22,7 +22,7 @@ In Settings, `Ctrl+F` focuses the settings search. Escape clears a non-empty sea
 
 ## Search syntax
 
-Type plain words (every word must match; prefix matching with diacritics folded), plus field filters: `app:`, `type:`, `tag:`, `pinned:`, `sensitive:`, `has:ocr`, `before:`, `after:`. Quote phrases (`"exact words"`); `-word` excludes; `OR`/`AND`/`NOT` combine. The search box explains each typed filter live, and committed queries are remembered as recent searches.
+Type plain words (every word must match; prefix matching with diacritics folded), plus field filters: `app:`, `type:`, `tag:`, `pinned:`, `sensitive:`, `has:ocr`, `before:`, `after:`. Quote phrases (`"exact words"`); `-word` excludes; `OR`/`AND`/`NOT` combine. Queries also match the bounded spelling variants `ı`/`i`, `ß`/`ss` and full-width/half-width letters, including when FTS5 is unavailable and search falls back to substring matching. The search box explains each typed filter live, and committed queries are remembered as recent searches.
 
 ## Snippets, transforms & scripts
 

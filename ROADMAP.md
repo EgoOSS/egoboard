@@ -6,6 +6,8 @@
 >
 > Full history of this file: `git log -- ROADMAP.md`.
 
+**Revision 2026-12-29 (R0-3 LIKE fallback orthographic variants):** when FTS5 is unavailable, `StorageManager::fetchPageSql` ORs the same bounded `SearchEngine::orthographicVariants` spellings for include and exclude terms. `tst_searchengine::likeFallbackHonorsOrthographicVariants` drops `entries_fts` and drives the query through `parseQuery`. FTS MATCH expressions are unchanged. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 55.75 sec`, `egoboard smoke test: OK`. `--bench=100000` held every absolute p95 budget (FTS query p95 67 ms vs 500 ms); the 2026-12-23 baseline compare failed on this host for the pre-change binary as well. Next: R0-4.
+
 **Revision 2026-12-29 (R0-2 checklist image-preview text):** `docs/release-checklist.md` P9-30 now says images stay the bitmap with OCR as secondary footer metadata, matching `PreviewPane` and `tst_preview`. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 47.19 sec`, `egoboard smoke test: OK`. Next: R0-3.
 
 **Revision 2026-12-29 (R0-1 tour step-count comments):** `AGENT.md`, `FirstRunTour.h`, and the `tst_tour.cpp` file comment now say five steps, matching `FirstRunTour::defaultSteps()` and `tst_tour`. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 54.86 sec`, `egoboard smoke test: OK`. Next: R0-2.
@@ -26,7 +28,7 @@
 
 **Revision 2026-12-13 (condensed rewrite):** previous ~78 KB revision log condensed; per-revision detail lives in `git log -- ROADMAP.md`. This 2026-12-28 rewrite repeats that condensation after the December notes accumulated again.
 
-**Status:** `v0.3.0` · Last updated: 2026-12-29 — R0-1 and R0-2 delivered. Product surface is shipped. The open queue is manual acceptance, the remaining R0 truth/drift rows, the unfinished P9 sequence, then the P10 horizon.
+**Status:** `v0.3.0` · Last updated: 2026-12-29 — R0-1 through R0-3 delivered. Product surface is shipped. The open queue is manual acceptance, the remaining R0 truth/drift rows, the unfinished P9 sequence, then the P10 horizon.
 
 ---
 
@@ -42,13 +44,13 @@
 | Search | FTS5 `unicode61`. Locale matrix **13/15**. Two ja-JP CJK-run cells stay `QEXPECT_FAIL`. Host SQLite **3.55.0**: ICU tokenizer absent; **trigram is present** (re-probe; the 2026-12-13 review measured 3.54.1). |
 | Gates last recorded | 2026-12-24: bench 14/14, ASan/UBSan 46/46, SQLCipher-off smoke OK. This rewrite did not re-run the suite. |
 | Installed daily build | `~/Applications/Egoboard` is the 2026-12-17 `0.3.0` AppImage. `dist/` still holds a dangling `0.3.0` symlink, the matching `.sha256`, and leftover `0.2*` artifacts. |
-| ← next | **R0-3** LIKE fallback orthographic variants. Manual acceptance stays a parallel track and does not block R0. |
+| ← next | **R0-4** settings sidebar comment omits Appearance. Manual acceptance stays a parallel track and does not block R0. |
 
 ### What is actually left
 
 The product already captures, searches, organizes, pastes, encrypts, backs up, imports, and themes. Remaining work is four kinds:
 
-1. **Truth** — remaining R0 rows: LIKE fallback variants, Appearance sidebar comment, `AGENT.md` Wayland cursor row, unrecorded stacked reflow. R0-1 (tour step count) and R0-2 (checklist image-preview text) are delivered.
+1. **Truth** — remaining R0 rows: Appearance sidebar comment, `AGENT.md` Wayland cursor row, unrecorded stacked reflow. R0-1 (tour step count), R0-2 (checklist image-preview text) and R0-3 (LIKE fallback variants) are delivered.
 2. **Manual evidence** — Wayland/X11/Orca/touch/physical-scale rows that offscreen tests cannot close.
 3. **P9 sequence** — research, visual consistency, onboarding, perceived performance, feedback loop.
 4. **P10 horizon** — proposals only, each needing a scoped review before it enters Now.
@@ -67,7 +69,7 @@ Grounded in the 2026-12-28 tree. Small, user-visible or contract-visible, no new
 | --- | --- | --- | --- |
 | ~~**R0-1**~~ | ~~Tour step count drift — delivered 2026-12-29~~ | Comments and `AGENT.md` now say five steps; `tst_tour` stays the source of truth. | ~~Comments and `AGENT.md` say five steps; `tst_tour` stays the source of truth.~~ |
 | ~~**R0-2**~~ | ~~Release-checklist image preview text — delivered 2026-12-29~~ | Checklist now matches `PreviewPane` + `tst_preview`: images stay the bitmap, OCR is footer metadata. | ~~Checklist matches `PreviewPane` + `tst_preview`.~~ |
-| **R0-3** | LIKE fallback ignores orthographic variants | Variants live in `SearchEngine::buildFtsQuery` / `buildFtsTerm`. `StorageManager::fetchPageSql` LIKE path binds the literal term. `tst_searchlocales` skips when FTS5 is missing. Documented in `docs/p10-34-lexical-search.md` §8. | LIKE fallback ORs the same bounded variants; a core test drives the fallback path; FTS path unchanged. |
+| ~~**R0-3**~~ | ~~LIKE fallback ignores orthographic variants — delivered 2026-12-29~~ | LIKE fallback ORs the same bounded variants; `tst_searchengine::likeFallbackHonorsOrthographicVariants` drives the fallback path; FTS path unchanged. | ~~LIKE fallback ORs the same bounded variants; a core test drives the fallback path; FTS path unchanged.~~ |
 | **R0-4** | Settings sidebar comment omits Appearance | `SettingsStructure.h` still lists Normal pages as General, Capture, History, Usage, Shortcuts, Storage. The builder order is General, **Appearance**, Capture, … | Header comment matches `sidebarRows()`. |
 | **R0-5** | `AGENT.md` Wayland cursor row | Style guide table still says popup positioning uses `QCursor::pos()` on Wayland. Shipped path is `KWinCursorTracker` with `QCursor::pos()` fallback. | Table matches `AGENTS.md` and the tracker. |
 | **R0-6** | Stacked settings reflow unrecorded | `6f6d030` added stacked layout reflow for narrow horizontal rows in `SettingsStructure.cpp` after the last roadmap revision. | Ledger line + P9-23/P9-29 notes mention the commit; no behaviour change in this item. |
@@ -198,7 +200,7 @@ Candidate proposals, drafted 2026-12-13 and expanded the same day. **Not commitm
 | Snippet placeholders `{{clipboard}}`/`{{date}}`/`{{time}}`/`{{datetime}}`/`{{timestamp}}` and per-snippet global shortcuts | P10-49 (custom fill-in fields and a keyboard expansion dialog are the remainder) |
 | `TransformChainDialog` + 17 built-in transforms | P10-50 (named chains on global shortcuts are the remainder; the composer exists) |
 | Settings profiles (`>profile`) | Not P10-42. Profiles switch settings, not databases. Work-spaces remain unbuilt. |
-| Query-side `ı`/`i`, `ß`/`ss`, full-width folds | P10-34 remainder: CJK runs, LIKE fallback (R0-3), half-width katakana, locale sort |
+| Query-side `ı`/`i`, `ß`/`ss`, full-width folds; LIKE fallback variants (R0-3, 2026-12-29) | P10-34 remainder: CJK runs, half-width katakana, locale sort |
 
 Sequencing: Cluster A may run beside P9. Cluster B pairs with P9-27 close-out. C/D/E queue after P9 or an explicit re-sequence. F/G/H are start-anytime. Optimization items may slot beside any open row whose bench they tighten.
 
@@ -236,7 +238,7 @@ Sequencing: Cluster A may run beside P9. Cluster B pairs with P9-27 close-out. C
 
 ### Cluster D — Search, organization and scale
 
-**P10-34 — Lexical search truth for non-ASCII scripts.** ◐ scoped. Matrix 13/15. Delivered: evidence matrix, `ı`/`i` + `ß`/`ss` variants, full-width fold. Open: two CJK-run cells; LIKE fallback (R0-3); half-width katakana; locale-aware sort; mixed-script/emoji cells. Tokenizer stays `unicode61` until a new scoped review. **2026-12-28:** host SQLite 3.55.0 still has no ICU tokenizer; **trigram is available** and still needs its own review because it changes prefix semantics for every script.
+**P10-34 — Lexical search truth for non-ASCII scripts.** ◐ scoped. Matrix 13/15. Delivered: evidence matrix, `ı`/`i` + `ß`/`ss` variants, full-width fold, LIKE fallback variants (R0-3, 2026-12-29). Open: two CJK-run cells; half-width katakana; locale-aware sort; mixed-script/emoji cells. Tokenizer stays `unicode61` until a new scoped review. **2026-12-28:** host SQLite 3.55.0 still has no ICU tokenizer; **trigram is available** and still needs its own review because it changes prefix semantics for every script.
 
 **P10-51 — Query grammar unification.** One documented grammar for search box, saved searches, CLI and D-Bus. Pure parser in core; legacy saved searches migrate with notice.
 
@@ -290,6 +292,7 @@ Phase evidence: P0, P1 docs/packaging/data-safety ✅ 2026-09-23; P2-A dashboard
 
 ## 6. Delivery ledger (condensed; full detail in `git log`)
 
+- 2026-12-29 — R0-3: LIKE fallback ORs the same bounded orthographic variants as FTS. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 55.75 sec`, `egoboard smoke test: OK`. `--bench=100000` absolute p95 budgets held; baseline compare failed on this host for the pre-change binary as well.
 - 2026-12-29 — R0-2: `docs/release-checklist.md` P9-30 now says images stay the bitmap with OCR as secondary footer metadata. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 47.19 sec`, `egoboard smoke test: OK`.
 - 2026-12-29 — R0-1: tour comments and `AGENT.md` now say five steps, matching `FirstRunTour::defaultSteps()` and `tst_tour`. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 54.86 sec`, `egoboard smoke test: OK`.
 - 2026-12-28 — Modern roadmap rewrite after a full-repo review. Queue split into R0 truth/drift, R1 manual acceptance, R2/P9 sequence, P10 horizon. Findings recorded: five-step tour vs four-step comments; P9-30 checklist image text; LIKE fallback without variants; Appearance omitted from the sidebar header comment; `AGENT.md` Wayland cursor row; unrecorded `6f6d030` stacked reflow; composition-root 388 lines; SQLite 3.55.0 trigram available, ICU still absent; P9-22–P9-26 restored to the sequence; P10 overlap audit. Suite not re-run in this docs-only pass.
@@ -376,4 +379,4 @@ Ideas grouped by area. None enter Now without a scoped item. Shipped behaviour i
 
 ---
 
-Last updated: 2026-12-29 (R0-2 delivered: checklist image-preview text. Next: R0-3 LIKE fallback orthographic variants. Manual acceptance stays parallel. P10 remains unscoped. Prior revision notes condensed into §6; full text in `git log -- ROADMAP.md`.)
+Last updated: 2026-12-29 (R0-3 delivered: LIKE fallback orthographic variants. Next: R0-4 settings sidebar comment. Manual acceptance stays parallel. P10 remains unscoped. Prior revision notes condensed into §6; full text in `git log -- ROADMAP.md`.)

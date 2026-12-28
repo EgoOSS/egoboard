@@ -144,7 +144,7 @@ QString widthVariant(const QString &term)
 // it keeps dotless ı apart from ASCII i, never folds ß to ss and keeps
 // full-width forms apart. Returns the original spelling only when the term has
 // no alternative at all, so an ordinary query keeps its exact expression.
-QStringList orthographicVariants(const QString &term)
+QStringList collectOrthographicVariants(const QString &term)
 {
     // Case folding of the tokenizer already makes the query case-insensitive,
     // so variants are generated from the lowered form (which also normalizes
@@ -236,7 +236,7 @@ QString ftsTerm(const QString &raw)
     if (term.isEmpty())
         return {};
 
-    const QStringList variants = orthographicVariants(term);
+    const QStringList variants = collectOrthographicVariants(term);
     if (variants.size() <= 1)
         return QStringLiteral("\"") + escapeQuotes(term) + QStringLiteral("\"*");
     QStringList alternatives;
@@ -354,6 +354,11 @@ QString SearchEngine::likeEscape(const QString &text)
         out += c;
     }
     return out;
+}
+
+QStringList SearchEngine::orthographicVariants(const QString &term)
+{
+    return collectOrthographicVariants(term);
 }
 
 QString SearchEngine::buildFtsQuery(const QString &userText, FilterSpec::SearchScope scope)

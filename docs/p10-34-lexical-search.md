@@ -143,9 +143,11 @@ range offset.
 - **Full-width folds cost a branch for every query.** Every term with letters or
   digits doubles its FTS branches (letter fold × width fold, still capped at 8);
   the `--bench=100000` FTS leg still holds (p95 334 ms vs limit 432 ms).
-- **LIKE fallback path.** The variant expansion lives in the FTS5 query
-  builder; when FTS5 is unavailable the LIKE fallback still uses the literal
-  term. The matrix skips without FTS5.
+- **LIKE fallback path.** Delivered 2026-12-29 (R0-3): when FTS5 is
+  unavailable, `StorageManager::fetchPageSql` ORs the same bounded
+  `SearchEngine::orthographicVariants` spellings. `tst_searchengine::likeFallbackHonorsOrthographicVariants`
+  drops `entries_fts` and drives the query through `parseQuery`. The FTS
+  matrix still skips without FTS5.
 - **Locale-aware sort.** No shipped surface uses a collation yet. A locale-sort
   row is needed before this can be claimed.
 - **Mixed-script entries** and emoji-only queries are not in the matrix.

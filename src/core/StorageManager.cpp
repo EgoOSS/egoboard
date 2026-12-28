@@ -488,14 +488,26 @@ QVector<ClipboardRecord> StorageManager::fetchPageSql(const FilterSpec &filter,
                                     : QStringLiteral("idx_entries_order");
             }
         } else {
-            // OR-groups: alternatives of AND terms ("a b OR c").
+            // OR-groups: alternatives of AND terms ("a b OR c"). Each term
+            // ORs the same bounded orthographic variants as the FTS builder.
             QStringList orParts;
             for (const QStringList &group : SearchEngine::orGroups(filter.searchText)) {
                 QStringList andParts;
                 for (const QString &term : group) {
-                    const QString needle =
-                        QStringLiteral("%") + SearchEngine::likeEscape(term) + QStringLiteral("%");
-                    andParts << likeMatch(addBind(needle));
+                    QStringList variants = SearchEngine::orthographicVariants(term);
+                    if (variants.isEmpty())
+                        variants << term;
+                    QStringList variantParts;
+                    variantParts.reserve(variants.size());
+                    for (const QString &variant : variants) {
+                        const QString needle = QStringLiteral("%")
+                            + SearchEngine::likeEscape(variant) + QStringLiteral("%");
+                        variantParts << likeMatch(addBind(needle));
+                    }
+                    andParts << (variantParts.size() == 1
+                                     ? variantParts.first()
+                                     : QStringLiteral("(%1)").arg(
+                                           variantParts.join(QStringLiteral(" OR "))));
                 }
                 if (!andParts.isEmpty())
                     orParts << QStringLiteral("(%1)").arg(andParts.join(QStringLiteral(" AND ")));
@@ -516,15 +528,21 @@ QVector<ClipboardRecord> StorageManager::fetchPageSql(const FilterSpec &filter,
                                  .arg(placeholder);
                     continue;
                 }
-                const QString needle =
-                    QStringLiteral("%") + SearchEngine::likeEscape(term) + QStringLiteral("%");
-                const QString placeholder = addBind(needle);
-                // COALESCE: NULL NOT LIKE x is NULL, which would drop every row.
-                where << QStringLiteral(
-                             "(COALESCE(preview, '') NOT LIKE %1 ESCAPE '\\'"
-                             " AND COALESCE(text_data, '') NOT LIKE %1 ESCAPE '\\'"
-                             " AND COALESCE(ocr_text, '') NOT LIKE %1 ESCAPE '\\')")
-                             .arg(placeholder);
+                QStringList variants = SearchEngine::orthographicVariants(term);
+                if (variants.isEmpty())
+                    variants << term;
+                // A hit on any spelling drops the row, matching FTS exclusions.
+                for (const QString &variant : variants) {
+                    const QString needle = QStringLiteral("%")
+                        + SearchEngine::likeEscape(variant) + QStringLiteral("%");
+                    const QString placeholder = addBind(needle);
+                    // COALESCE: NULL NOT LIKE x is NULL, which would drop every row.
+                    where << QStringLiteral(
+                                 "(COALESCE(preview, '') NOT LIKE %1 ESCAPE '\\'"
+                                 " AND COALESCE(text_data, '') NOT LIKE %1 ESCAPE '\\'"
+                                 " AND COALESCE(ocr_text, '') NOT LIKE %1 ESCAPE '\\')")
+                                 .arg(placeholder);
+                }
             }
         }
     }
