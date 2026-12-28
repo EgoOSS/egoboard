@@ -703,6 +703,7 @@ void MainWindow::connectSignals()
 
     connect(m_typeCombo, &QComboBox::currentIndexChanged, this, &MainWindow::applyCurrentFilter);
     if (m_timeline) {
+        connect(m_timeline, &TimelineStrip::countsChanged, this, &MainWindow::updateTimelineCombo);
         connect(m_timeline, &TimelineStrip::daySelected, this, [this](qint64 from, qint64 to){
             // The timeline picked the day itself: set the range without going
             // through the combo's "Custom range…" entry, which would open the

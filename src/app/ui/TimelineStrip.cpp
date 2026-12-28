@@ -18,6 +18,7 @@
 #include <QLocale>
 #include <QMouseEvent>
 #include <QVariantAnimation>
+#include <QTimer>
 #include "SearchEngine.h"
 
 namespace {
@@ -220,8 +221,26 @@ TimelineStrip::TimelineStrip(IClipboardStorage *storage, QWidget *parent)
 void TimelineStrip::setFilter(const FilterSpec &filter)
 {
     m_filter = filter;
-    recompute();
+    // Drop the previous filter's counts immediately so the strip never shows
+    // yesterday's histogram as if it belonged to the new query.
+    for (DayBin &bin : m_bins)
+        bin.count = 0;
     update();
+    scheduleRecompute();
+}
+
+void TimelineStrip::scheduleRecompute()
+{
+    // P9-25a: the list's first page is the search-to-results path. Recounting
+    // 14 day bins can walk every match, so it runs after that page paints.
+    const int generation = ++m_recomputeGeneration;
+    QTimer::singleShot(0, this, [this, generation] {
+        if (generation != m_recomputeGeneration)
+            return;
+        recompute();
+        update();
+        emit countsChanged();
+    });
 }
 
 void TimelineStrip::clearSelection()
@@ -419,9 +438,20 @@ void TimelineStrip::recompute()
         QStringList where;
         QList<QVariant> binds;
         if (!m_filter.searchText.isEmpty()) {
-            where << QStringLiteral("(preview LIKE ? ESCAPE '\\' OR text_data LIKE ? ESCAPE '\\')");
-            const QString needle = QStringLiteral("%") + SearchEngine::likeEscape(m_filter.searchText) + QStringLiteral("%");
-            binds << needle << needle;
+            // Same membership as the history list: FTS MATCH when the index
+            // exists, otherwise the substring fallback. LIKEing the raw search
+            // string scanned every row and treated "a b" as one phrase.
+            const QString ftsQuery =
+                SearchEngine::buildFtsQuery(m_filter.searchText, m_filter.searchScope);
+            if (!ftsQuery.isEmpty() && SearchEngine::isFtsAvailable(db)) {
+                where << QStringLiteral(
+                    "id IN (SELECT rowid FROM entries_fts WHERE entries_fts MATCH ?)");
+                binds << ftsQuery;
+            } else {
+                where << QStringLiteral("(preview LIKE ? ESCAPE '\\' OR text_data LIKE ? ESCAPE '\\')");
+                const QString needle = QStringLiteral("%") + SearchEngine::likeEscape(m_filter.searchText) + QStringLiteral("%");
+                binds << needle << needle;
+            }
         }
         if (m_filter.contentType >= 0) { where << QStringLiteral("content_type = ?"); binds << m_filter.contentType; }
         if (!m_filter.sourceApp.isEmpty()) { where << QStringLiteral("source_app = ?"); binds << m_filter.sourceApp; }

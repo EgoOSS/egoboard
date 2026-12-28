@@ -45,8 +45,9 @@ trivial repainting widget on the same virtual output measured 52 fps (p95
 keyset page; the broad-FTS sort-index walk cut page fetch from 115 ms to 20 ms
 at 50k, and filtered scroll held 51–52 fps with one page-boundary gap ≤96 ms.
 This is compositor frame timing on a virtual output, not an eye review on a
-physical display; the initial filtered reload still blocks ~170 ms at 50k
-(tracked with P9-25 perceived performance).
+physical display. The initial filtered reload now paints the list first page
+before the 14-day histogram recount; day bins use the same FTS membership as
+the list (P9-25a, 2026-12-29).
 
 ### UI scale, touch & accessibility (P7-16; Wayland-first)
 

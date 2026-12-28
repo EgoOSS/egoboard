@@ -172,6 +172,7 @@ private slots:
     void timelineAccessibleNamesBars();
     void timelineCollapsesBelowItsWidth();
     void timelineDayOptionsFeedNarrowCombo();
+    void timelineSearchCountsFollowTheListQuery();
     void groupsOverlayDrawerFloats();
     void safeHtmlViewRefusesLocalResources();
     void touchScrollGrabbedOnViewport();
@@ -1607,6 +1608,40 @@ void TestUiDesign::timelineDayOptionsFeedNarrowCombo()
     QCOMPARE(strip.barDayStart(-1), qint64(0));
     QCOMPARE(strip.barDayStart(99), qint64(0));
     QVERIFY(strip.barDayStart(13) > 0);
+}
+
+void TestUiDesign::timelineSearchCountsFollowTheListQuery()
+{
+    // P9-25a: day bins use the same FTS membership as the history list, and
+    // setFilter clears the previous counts until the deferred recount lands.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    StorageManager storage(dir.filePath(QStringLiteral("timeline-search.db")));
+
+    auto insert = [&](const QByteArray &hash, const QString &text, qint64 timestamp) {
+        ClipboardRecord record = makeTimelineRecord(hash, timestamp);
+        record.textData = text;
+        record.preview = text;
+        record.sizeBytes = text.size();
+        QVERIFY(storage.insertOrUpdate(record) != 0);
+    };
+    insert(QByteArrayLiteral("ts-alpha"), QStringLiteral("alpha only"), dayRecordMs(0));
+    insert(QByteArrayLiteral("ts-both"), QStringLiteral("alpha beta extra"), dayRecordMs(0));
+    insert(QByteArrayLiteral("ts-beta"), QStringLiteral("beta only"), dayRecordMs(1));
+
+    TimelineStrip strip(&storage);
+    QCOMPARE(strip.dayOptions().size(), 2);
+
+    FilterSpec filter;
+    filter.searchText = QStringLiteral("alpha beta");
+    QSignalSpy ready(&strip, &TimelineStrip::countsChanged);
+    strip.setFilter(filter);
+    QCOMPARE(strip.dayOptions().size(), 0); // stale bins are not shown as current
+    QTRY_COMPARE(ready.count(), 1);
+    const QVector<TimelineStrip::DayOption> options = strip.dayOptions();
+    QCOMPARE(options.size(), 1);
+    QCOMPARE(options.at(0).label, QStringLiteral("Today"));
+    QCOMPARE(options.at(0).count, 1); // AND terms, not the phrase "alpha beta"
 }
 
 void TestUiDesign::groupsOverlayDrawerFloats()

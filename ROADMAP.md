@@ -6,6 +6,8 @@
 >
 > Full history of this file: `git log -- ROADMAP.md`.
 
+**Revision 2026-12-29 (P9-25a filtered reload):** the history list paints its first page before the timeline recount; day bins use FTS MATCH like the list and clear stale counts immediately. `tst_uidesign::timelineSearchCountsFollowTheListQuery` pins AND-term membership. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 44.91 sec`, `egoboard smoke test: OK`. Next: P9-22 after the parallel manual track.
+
 **Revision 2026-12-29 (R0-6 stacked settings reflow recorded):** P9-29 now names `6f6d030` beside the existing ledger line and P9-23 note. No behaviour change. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 59.78 sec`, `egoboard smoke test: OK`. R0 is closed. Next implementable Now item after the parallel manual track: P9-25a.
 
 **Revision 2026-12-29 (R0-5 AGENT.md Wayland cursor row):** the style-guide popup-positioning row now names `KWinCursorTracker` on Wayland with `QCursor::pos()` fallback, matching `AGENTS.md` and the tracker. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 59.96 sec`, `egoboard smoke test: OK`. Next: R0-6.
@@ -34,7 +36,7 @@
 
 **Revision 2026-12-13 (condensed rewrite):** previous ~78 KB revision log condensed; per-revision detail lives in `git log -- ROADMAP.md`. This 2026-12-28 rewrite repeats that condensation after the December notes accumulated again.
 
-**Status:** `v0.3.0` · Last updated: 2026-12-29 — R0 delivered. Product surface is shipped. The open queue is manual acceptance, P9-25a, the unfinished P9 sequence, then the P10 horizon.
+**Status:** `v0.3.0` · Last updated: 2026-12-29 — R0 and P9-25a delivered. Product surface is shipped. The open queue is manual acceptance, the unfinished P9 sequence, then the P10 horizon.
 
 ---
 
@@ -50,7 +52,7 @@
 | Search | FTS5 `unicode61`. Locale matrix **13/15**. Two ja-JP CJK-run cells stay `QEXPECT_FAIL`. Host SQLite **3.55.0**: ICU tokenizer absent; **trigram is present** (re-probe; the 2026-12-13 review measured 3.54.1). |
 | Gates last recorded | 2026-12-24: bench 14/14, ASan/UBSan 46/46, SQLCipher-off smoke OK. This rewrite did not re-run the suite. |
 | Installed daily build | `~/Applications/Egoboard` is the 2026-12-17 `0.3.0` AppImage. `dist/` still holds a dangling `0.3.0` symlink, the matching `.sha256`, and leftover `0.2*` artifacts. |
-| ← next | **P9-25a** filtered history reload (~170 ms at 50k). Manual acceptance stays a parallel track. |
+| ← next | **P9-22** visual consistency inventory. Manual acceptance stays a parallel track. |
 
 ### What is actually left
 
@@ -58,7 +60,7 @@ The product already captures, searches, organizes, pastes, encrypts, backs up, i
 
 1. **Truth** — R0 delivered.
 2. **Manual evidence** — Wayland/X11/Orca/touch/physical-scale rows that offscreen tests cannot close.
-3. **P9 sequence** — research, visual consistency, onboarding, perceived performance, feedback loop.
+3. **P9 sequence** — research, visual consistency, onboarding, perceived performance, feedback loop. P9-25a (filtered reload) is delivered.
 4. **P10 horizon** — proposals only, each needing a scoped review before it enters Now.
 
 ---
@@ -101,11 +103,11 @@ These rows need a person, a compositor, or a signing key. Offscreen ctest is not
 | **P9-31** X11 review ◐ | Scope audit + `tst_x11` + `scripts/check-x11.sh` delivered 2026-12-13. Remaining: logged-in Plasma X11 rows (backup UI, scale/touch, P9 visual/AT, shortcuts, tray, autostart, cross-app XTest paste). | Plasma X11 session |
 | Tray / portal / screencast | Wayland tray D-Bus menu landed 2026-12-17; live portal handshake; positive screencast detection. Best-effort limits stay documented. | Compositor |
 
-### R2 — Perceived performance leftover (P1) ← next
+### R2 — Perceived performance leftover (P1)
 
 | ID | Gap | Evidence |
 | --- | --- | --- |
-| **P9-25a** | Initial filtered history reload still blocks ~170 ms at 50k | Recorded at P6-15 close-out. Belongs to P9-25; do not open a second performance system. |
+| ~~**P9-25a**~~ | ~~Initial filtered history reload still blocks ~170 ms at 50k — delivered 2026-12-29~~ | List first page paints before the histogram recount; day bins use FTS membership. |
 
 ### Delivered and struck (kept for the archive)
 
@@ -163,7 +165,7 @@ P9-27 through P9-31 already have code in tree; their leftover is manual (see R1)
 
 ### P9-25 — Perceived performance and state feedback
 **Objective:** The interface stays responsive and honest about work.
-**Deliverables:** local timing baseline (cold first page, search-to-results, preview, quick-paste on synthetic 50k+); state rules for fast/slow, stale, empty, error, cancelable operations; reuse P6-15 — no second performance system. Includes **P9-25a** (~170 ms filtered reload at 50k).
+**Deliverables:** local timing baseline (cold first page, search-to-results, preview, quick-paste on synthetic 50k+); state rules for fast/slow, stale, empty, error, cancelable operations; reuse P6-15 — no second performance system. **P9-25a** (filtered reload) delivered 2026-12-29: list first page paints before the timeline recount; day bins use FTS membership.
 **Dependencies:** P6-15, P9-24.
 **Acceptance:** published p50/p95 interaction timings; loading feedback clears; stale content never presented as current; reduced motion disables shimmer; `--bench=100000` holds.
 
@@ -298,6 +300,7 @@ Phase evidence: P0, P1 docs/packaging/data-safety ✅ 2026-09-23; P2-A dashboard
 
 ## 6. Delivery ledger (condensed; full detail in `git log`)
 
+- 2026-12-29 — P9-25a: filtered reload paints the list first page before the timeline recount; day bins use FTS MATCH. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 44.91 sec`, `egoboard smoke test: OK`.
 - 2026-12-29 — R0-6: P9-29 now names `6f6d030` stacked settings reflow; ledger and P9-23 already did. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 59.78 sec`, `egoboard smoke test: OK`.
 - 2026-12-29 — R0-5: `AGENT.md` popup-positioning row now names `KWinCursorTracker` on Wayland. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 59.96 sec`, `egoboard smoke test: OK`.
 - 2026-12-29 — R0-4: `SettingsStructure.h` sidebar comment now includes Appearance in Normal page order. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 69.12 sec`, `egoboard smoke test: OK`.
@@ -388,4 +391,4 @@ Ideas grouped by area. None enter Now without a scoped item. Shipped behaviour i
 
 ---
 
-Last updated: 2026-12-29 (R0-6 delivered: stacked settings reflow recorded. R0 closed. Next: P9-25a filtered reload. Manual acceptance stays parallel. P10 remains unscoped. Prior revision notes condensed into §6; full text in `git log -- ROADMAP.md`.)
+Last updated: 2026-12-29 (P9-25a delivered: filtered reload no longer waits on the histogram LIKE scan. Next: P9-22 visual consistency. Manual acceptance stays parallel. P10 remains unscoped. Prior revision notes condensed into §6; full text in `git log -- ROADMAP.md`.)
