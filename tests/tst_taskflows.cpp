@@ -17,13 +17,17 @@
 #include "SettingsDialog.h"
 #include "SettingsManager.h"
 #include "StorageManager.h"
+#include "TimelineStrip.h"
 
+#include <QAbstractItemModel>
 #include <QAction>
 #include <QApplication>
+#include <QItemSelectionModel>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QListView>
 #include <QListWidget>
@@ -150,6 +154,7 @@ private slots:
     void flow6RestoreMissingBackupWarnsBeforeOverwrite();
     void focusAreasAndModalFocusRestoration();
     void cheatsheetAndSearchShortcutsWorkFromFocusedViews();
+    void tabOrderFollowsTheVisualLayout();
 
 private:
     std::unique_ptr<EnvRestore> m_envRestore;
@@ -625,6 +630,79 @@ void TestTaskFlows::cheatsheetAndSearchShortcutsWorkFromFocusedViews()
     QTest::keyClick(list, Qt::Key_Slash);
     QCOMPARE(window.focusWidget(), search);
 }
+
+void TestTaskFlows::tabOrderFollowsTheVisualLayout()
+{
+    // Tab must walk the header in the order it is painted on screen —
+    // search row, command bar, timeline — and reach the history list next.
+    // The command bar is constructed after the list it sits above, so
+    // without an explicit chain its buttons land at the far end of the tab
+    // sequence instead.
+    IsolatedContext env;
+    QVERIFY(env.init(/*startCtx=*/true));
+    QVERIFY(env.addText(QStringLiteral("tab-order fixture"), 1700000001000LL) > 0);
+
+    MainWindow window(*env.ctx);
+    window.resize(1200, 760);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&window));
+
+    QLineEdit *search = findSearchField(&window, MainWindow::tr("Search history"));
+    QListView *list = findHistoryList(&window);
+    auto *timeline = window.findChild<TimelineStrip *>();
+    auto *preview = window.findChild<PreviewPane *>();
+    QVERIFY(search && list && timeline && preview);
+
+    QToolButton *filtersButton = nullptr;
+    QToolButton *savedSearches = nullptr;
+    for (QToolButton *button : window.findChildren<QToolButton *>()) {
+        if (button->accessibleName() == MainWindow::tr("Filter options"))
+            filtersButton = button;
+        if (button->accessibleName() == MainWindow::tr("Saved searches"))
+            savedSearches = button;
+    }
+    QVERIFY(filtersButton && savedSearches);
+
+    // Command-bar buttons in painted order (More sits between Groups and
+    // Settings), walked straight off the bar's layout.
+    QList<QWidget *> barButtons;
+    if (QWidget *bar = window.findChild<QWidget *>(QStringLiteral("commandBar"))) {
+        const auto *barLayout = bar->layout();
+        for (int i = 0; barLayout && i < barLayout->count(); ++i) {
+            if (auto *button = qobject_cast<QToolButton *>(barLayout->itemAt(i)->widget()))
+                barButtons << button;
+        }
+    }
+    QCOMPARE(barButtons.size(), 8); // Paste, Copy, Pin, Delete, Pinned only, Groups, More, Settings
+
+    // A selection enables the primary command buttons (Paste/Copy/Pin/Delete
+    // stay disabled without one, and focus navigation skips disabled stops).
+    if (QAbstractItemModel *model = list->model()) {
+        list->selectionModel()->select(model->index(0, 0),
+                                       QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        list->setCurrentIndex(model->index(0, 0));
+    }
+    QTest::qWait(20);
+
+    // Expected stops in visual order (the filter row is collapsed by default).
+    QList<QWidget *> expected;
+    expected << search << filtersButton << savedSearches << barButtons << timeline << list;
+
+    search->setFocus(Qt::TabFocusReason);
+    QCOMPARE(window.focusWidget(), search);
+    for (QWidget *stop : expected) {
+        QCOMPARE(QApplication::focusWidget(), stop);
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
+    }
+
+    // The stop after the list is the preview — the walk left the header for
+    // the content area, never cycling straight back to the search field.
+    QVERIFY(window.focusWidget() != search);
+    QVERIFY(preview->isAncestorOf(window.focusWidget()) || window.focusWidget() == preview);
+}
+
 
 QTEST_MAIN(TestTaskFlows)
 #include "tst_taskflows.moc"

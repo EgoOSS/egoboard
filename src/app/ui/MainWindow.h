@@ -70,6 +70,10 @@ protected:
 private:
     void buildUi();
     void connectSignals();
+    // Tab order follows the visual order (search row, filter combos, command
+    // bar, chips, timeline, list, preview), not the construction order — the
+    // command bar is built after the list it sits above.
+    void applyTabOrder();
     // Responsive shell (R1): Wide = list + preview side-by-side, Medium =
     // preview bottom drawer, Narrow = single pane + preview dialog/drawer.
     void applyResponsiveMode(int width);

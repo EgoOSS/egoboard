@@ -674,6 +674,49 @@ void MainWindow::buildUi()
     // Wide breakpoint so the preview starts beside the list, not in a drawer.
     resize(1100, 720);
     updateActionStates();
+    applyTabOrder();
+}
+
+void MainWindow::applyTabOrder()
+{
+    // The command bar and the chip row are built after the list they sit
+    // above, so the default construction-order focus chain put them at the
+    // far end of the Tab sequence. Splice one explicit chain that matches
+    // the visual stack: search row, filter combos (skipped while collapsed),
+    // command bar, filter chips (re-run when they rebuild), timeline, list.
+    // The preview and the bulk bar keep their construction order after the
+    // list. Hidden widgets are skipped by focus navigation, so the chain
+    // works at every responsive width.
+    QWidget *previous = m_search;
+    const auto chain = [&](QWidget *next) {
+        if (previous && next)
+            setTabOrder(previous, next);
+        if (next)
+            previous = next;
+    };
+    chain(m_filtersButton);
+    chain(m_savedSearchesButton);
+    chain(m_typeCombo);
+    chain(m_dateCombo);
+    chain(m_appCombo);
+    chain(m_tagCombo);
+    chain(m_sortCombo);
+    // Command bar: walk the bar layout, not the button vector, so the chain
+    // keeps the visual order (More sits between Groups and Settings).
+    if (m_commandBar && m_commandBar->layout()) {
+        const auto *barLayout = m_commandBar->layout();
+        for (int i = 0; i < barLayout->count(); ++i) {
+            if (QWidget *widget = barLayout->itemAt(i)->widget())
+                chain(widget);
+        }
+    }
+    // Filter chips are rebuilt dynamically: splice whatever is present.
+    for (int i = 0; m_chipLayout && i < m_chipLayout->count(); ++i) {
+        if (QWidget *widget = m_chipLayout->itemAt(i)->widget())
+            chain(widget);
+    }
+    chain(m_timeline);
+    chain(m_list);
 }
 
 void MainWindow::connectSignals()
@@ -2444,6 +2487,9 @@ void MainWindow::rebuildFilterChips()
         m_chipLayout->insertWidget(m_chipLayout->count() - 1, clearAll);
     }
     m_chipRow->setVisible(!chips.isEmpty());
+    // New chips are created after the window: put them back into the visual
+    // Tab position (between the command bar and the timeline).
+    applyTabOrder();
 }
 
 void MainWindow::clearTypeFilter()
