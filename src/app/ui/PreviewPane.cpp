@@ -314,7 +314,8 @@ void PreviewPane::buildTransformBar()
         const QString t = m_textEdit->toPlainText();
         if (!t.isEmpty()) {
             QGuiApplication::clipboard()->setText(t);
-            m_transformStatus->setText(tr("Copied ✓"));
+            m_transformStatus->setText(tr("<b style='%1'>Copied ✓</b>")
+                                             .arg(UiHelpers::positiveStyle()));
         }
     });
     bar->addWidget(m_copyResultBtn);
@@ -476,7 +477,8 @@ void PreviewPane::openChainDialog()
         m_transformStatus->setText(tr("Chain applied — %1 chars").arg(out.size()));
         if (!out.isEmpty()) {
             QGuiApplication::clipboard()->setText(out);
-            m_transformStatus->setText(tr("Chain applied — copied ✓"));
+            m_transformStatus->setText(tr("<b style='%1'>Chain applied — copied ✓</b>")
+                                         .arg(UiHelpers::positiveStyle()));
         }
     }
 }

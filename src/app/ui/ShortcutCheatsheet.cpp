@@ -116,12 +116,16 @@ QList<ShortcutCheatsheet::Section> ShortcutCheatsheet::defaultSections()
          {
              {QStringLiteral(">"), tr("Command mode (>tag, >export, >pause…)")},
              {QStringLiteral(">export"), tr("Export history by format")},
-             {QStringLiteral("Settings ▸ Storage"),
-              tr("ZIP/multi-file backup and restore; unencrypted CopyQ .cpq import")},
              {QStringLiteral(">dashboard"), tr("Usage dashboard (local aggregates)")},
              {QStringLiteral("Tab"), tr("Complete the suggestion")},
              {QStringLiteral("Enter"), tr("Run / paste")},
              {QStringLiteral("Esc"), tr("Close the palette")},
+         }},
+        {tr("Settings"),
+         {
+             {QStringLiteral("Settings ▸ Storage"),
+              tr("ZIP/multi-file backup and restore; unencrypted CopyQ .cpq import")},
+             {QStringLiteral("Ctrl+F (in Settings)"), tr("Focus the settings search")},
          }},
         {tr("Timeline strip"),
          {

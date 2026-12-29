@@ -318,9 +318,9 @@ CommandPalette::CommandPalette(IClipboardStorage *storage, QWidget *parent)
     m_input->setPlaceholderText(tr("Type to search history…  •  > for commands (>tag, >export, >pause…)"));
     m_input->setClearButtonEnabled(true);
     m_input->setAccessibleName(tr("Command palette search"));
-    QFont f = m_input->font();
-    f.setPointSizeF(f.pointSizeF() + 1.5);
-    m_input->setFont(f);
+    // The input sits one token step up from body text (the palette's primary
+    // field), never on a hand-rolled half-point offset.
+    m_input->setFont(DesignTokens::fontWithOffset(m_input->font(), DesignTokens::TypeTitleOffset));
     UiHelpers::styleSearchField(m_input);
     inputStack->addWidget(m_input);
     m_ghost = UiHelpers::makeHint(QString(), inputRow, /*richText=*/false);

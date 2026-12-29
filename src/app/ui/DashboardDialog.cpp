@@ -248,7 +248,7 @@ QRect DashboardBarChart::barRect(int index) const
     const int n = m_bars.size();
     if (index < 0 || index >= n)
         return {};
-    const QFontMetrics captions(TextAppearance::withFontPointDelta(font(), -3));
+    const QFontMetrics captions(DesignTokens::microFont(font()));
     const DesignTokens::TimelineGeometry geometry =
         DesignTokens::timelineGeometry(size(), n, captions.height());
     int maxCount = 1;
@@ -272,7 +272,7 @@ void DashboardBarChart::paintEvent(QPaintEvent *)
     painter.setBrush(palette().color(QPalette::Base));
     painter.drawRoundedRect(rect(), DesignTokens::RadiusL, DesignTokens::RadiusL);
 
-    const QFont captions = TextAppearance::withFontPointDelta(font(), -3);
+    const QFont captions = DesignTokens::microFont(font());
     const QFontMetrics captionMetrics(captions);
     const DesignTokens::TimelineGeometry geometry =
         DesignTokens::timelineGeometry(size(), n, captionMetrics.height());

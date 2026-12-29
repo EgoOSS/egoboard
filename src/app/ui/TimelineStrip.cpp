@@ -24,11 +24,11 @@
 namespace {
 constexpr qint64 kDayMs = 86400000;
 
-// Day captions are drawn three points below the UI font (and follow the
-// "Text size" setting with it) instead of at a fixed point size.
+// Day captions sit at the scale's smallest level (and follow the "Text size"
+// setting with it) instead of at a fixed point size.
 QFont captionFont(const QFont &uiFont)
 {
-    return TextAppearance::withFontPointDelta(uiFont, -3);
+    return TextAppearance::withFontPointDelta(uiFont, DesignTokens::TypeMicroOffset);
 }
 } // namespace
 

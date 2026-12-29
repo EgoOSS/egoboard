@@ -171,6 +171,10 @@ void ensureControlHeight(QWidget *widget);
 // because the stylesheet reads the palette.
 void styleFocusRing(QWidget *widget);
 
+// A keycap chip for showing a fixed shortcut inline in prose: monospace on a
+// quiet palette surface, shared padding and radius, text selectable.
+void styleKeycap(QLabel *label);
+
 // One reference-table style (shortcut cheatsheet): alternating row surfaces
 // from the palette, no grid lines, token padding, so section titles and
 // shortcut rows scan as one sheet on every scheme.

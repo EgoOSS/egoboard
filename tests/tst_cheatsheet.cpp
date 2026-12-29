@@ -24,10 +24,10 @@ private slots:
 
 void TestCheatsheet::defaultSectionsCoverEveryArea()
 {
-    // U15: system, window, quick-paste, palette and timeline areas, every row
-    // with both a key combo and a description.
+    // U15: system, window, quick-paste, palette, settings and timeline areas,
+    // every row with both a key combo and a description.
     const QList<ShortcutCheatsheet::Section> sections = ShortcutCheatsheet::defaultSections();
-    QCOMPARE(sections.size(), 5);
+    QCOMPARE(sections.size(), 6);
     int totalRows = 0;
     bool hasMetaV = false;
     bool hasCtrlK = false;

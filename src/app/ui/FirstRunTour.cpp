@@ -66,10 +66,7 @@ FirstRunTour::FirstRunTour(const QList<Step> &steps, QWidget *parent)
     m_icon->setAccessibleName(tr("Step icon"));
     header->addWidget(m_icon);
     m_title = new QLabel(this);
-    QFont titleFont = m_title->font();
-    titleFont.setWeight(QFont::DemiBold);
-    titleFont.setPointSize(titleFont.pointSize() + 2);
-    m_title->setFont(titleFont);
+    m_title->setFont(DesignTokens::semibold(m_title->font(), DesignTokens::TypeTitleOffset));
     m_title->setWordWrap(true);
     m_title->setTextFormat(Qt::RichText);
     header->addWidget(m_title, 1);
