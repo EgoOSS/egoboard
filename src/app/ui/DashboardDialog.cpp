@@ -180,12 +180,17 @@ DashboardBarChart::DashboardBarChart(QWidget *parent)
 {
     setFocusPolicy(Qt::StrongFocus); // Tab reaches the chart, arrows move
     setMinimumHeight(DesignTokens::DashboardActivityMinHeight);
+    setMouseTracking(true); // hover highlights the bar under the pointer
 }
 
-void DashboardBarChart::setBars(const QVector<QPair<QString, int>> &bars)
+void DashboardBarChart::setBars(const QVector<QPair<QString, int>> &bars, int todayIndex)
 {
     m_bars = bars;
     m_focusedBar = bars.isEmpty() ? -1 : bars.size() - 1;
+    // Only the day chart knows which bar is today; the "today" rendering is
+    // reserved for that bar, not for whichever bar happens to be tallest.
+    m_todayBar = bars.isEmpty() ? -1 : qBound(-1, todayIndex, bars.size() - 1);
+    m_hoveredBar = -1;
     update();
 }
 
@@ -280,8 +285,8 @@ void DashboardBarChart::paintEvent(QPaintEvent *)
         const int count = m_bars.at(i).second;
         DesignTokens::TimelineBarState state;
         state.count = count;
-        state.today = count == maxCount && count > 0;
-        state.hovered = false;
+        state.today = i == m_todayBar;
+        state.hovered = i == m_hoveredBar;
         state.selected = i == m_focusedBar && hasFocus();
         state.hoverStrength = 1.0;
         painter.setPen(Qt::NoPen);
@@ -367,6 +372,27 @@ void DashboardBarChart::mousePressEvent(QMouseEvent *event)
     if (index >= 0)
         setFocusedBar(index);
     QWidget::mousePressEvent(event);
+}
+
+void DashboardBarChart::mouseMoveEvent(QMouseEvent *event)
+{
+    // The bar under the pointer answers before it is clicked, the same way
+    // the timeline strip does.
+    const int index = DesignTokens::timelineBarAt(size(), m_bars.size(), event->pos());
+    if (index != m_hoveredBar) {
+        m_hoveredBar = index;
+        update();
+    }
+    QWidget::mouseMoveEvent(event);
+}
+
+void DashboardBarChart::leaveEvent(QEvent *event)
+{
+    if (m_hoveredBar != -1) {
+        m_hoveredBar = -1;
+        update();
+    }
+    QWidget::leaveEvent(event);
 }
 
 QString DashboardPanel::activityTitle()
@@ -563,7 +589,9 @@ void DashboardPanel::rebuild()
             bars.append({shortDayLabel(day.dayStartMs, i == n - 1, i == n - 2), day.count});
         }
         m_dayChart = new DashboardBarChart(m_content);
-        m_dayChart->setBars(bars);
+        // Oldest first: the last bar is today, and only that one renders as
+        // "today" — not whichever bar happens to be tallest.
+        m_dayChart->setBars(bars, bars.isEmpty() ? -1 : bars.size() - 1);
         int total = 0;
         for (const auto &bar : bars)
             total += bar.second;

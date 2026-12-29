@@ -24,28 +24,35 @@ class DashboardBarChart : public QWidget {
 public:
     explicit DashboardBarChart(QWidget *parent = nullptr);
 
-    void setBars(const QVector<QPair<QString, int>> &bars);
+    void setBars(const QVector<QPair<QString, int>> &bars, int todayIndex = -1);
     int barCount() const { return m_bars.size(); }
     int barValue(int index) const;
     QString barAccessibleName(int index) const;
     int focusedBar() const { return m_focusedBar; }
     void setFocusedBar(int index);
+    // Read-backs for verification (and for tests to pin the painted state).
+    int todayBar() const { return m_todayBar; }
+    int hoveredBar() const { return m_hoveredBar; }
+    QRect barRect(int index) const;
 
 protected:
     void paintEvent(QPaintEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
     void focusInEvent(QFocusEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void leaveEvent(QEvent *event) override;
 
 private:
     friend class DashboardBarAccessible;
     friend class DashboardBarChartAccessible;
-    QRect barRect(int index) const;
     int barIndexAt(const QPoint &pos) const;
     void announceFocus() const;
 
     QVector<QPair<QString, int>> m_bars;
     int m_focusedBar = -1;
+    int m_todayBar = -1; // bar that is actually today (day chart only)
+    int m_hoveredBar = -1;
 };
 
 // The dashboard content itself, shared by the standalone dialog below and the
