@@ -7,8 +7,10 @@
 class QCheckBox;
 class QComboBox;
 class QDateEdit;
+class QLabel;
 class QLineEdit;
 class QListWidget;
+class QPushButton;
 class QRadioButton;
 class QSpinBox;
 
@@ -37,6 +39,8 @@ public:
 private:
     QDateEdit *m_from = nullptr;
     QDateEdit *m_to = nullptr;
+    QLabel *m_rangeWarning = nullptr; // reversed-range note, shown while invalid
+    QPushButton *m_okButton = nullptr; // disabled while the range is reversed
 };
 
 class ExportDialog : public QDialog {

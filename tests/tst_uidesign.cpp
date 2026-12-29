@@ -150,6 +150,7 @@ private slots:
     void polishedDialogsConstructAndPaintOffscreen();
     void appearancePreviewPaintsLiveTileAccentAndRows();
     void referenceTableAndDashboardHeightsFollowTokens();
+    void dateRangeDialogSaysSoWhenReversed();
     void filterChipEnterSpaceClearThisFilter();
     void timelineHeightFollowsTheFont();
     void popupElevationAndShadowAreShared();
@@ -2826,6 +2827,42 @@ void TestUiDesign::groupsTreeAndDashboardCardUseSharedSurfaces()
     QCOMPARE(card->objectName(), QStringLiteral("surfaceFrame"));
     QVERIFY(card->styleSheet().contains(QStringLiteral("palette(base)")));
     QVERIFY(card->styleSheet().contains(QStringLiteral("palette(mid)")));
+}
+
+
+void TestUiDesign::dateRangeDialogSaysSoWhenReversed()
+{
+    // A reversed range used to be silently invalid; the dialog now shows an
+    // inline warning and keeps Ok disabled until the dates are in order.
+    ExportImportDialogs::DateRangeDialog dialog;
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    const QList<QDateEdit *> edits = dialog.findChildren<QDateEdit *>();
+    QCOMPARE(edits.size(), 2);
+    QPushButton *okButton = nullptr;
+    for (QPushButton *button : dialog.findChildren<QPushButton *>()) {
+        if (button->text() == QStringLiteral("OK"))
+            okButton = button;
+    }
+    QVERIFY(okButton);
+
+    const QDate today = QDate::currentDate();
+    edits.at(0)->setDate(today); // from = today
+    edits.at(1)->setDate(today.addDays(-3)); // to = before from
+    QTest::qWait(20);
+    QVERIFY(!okButton->isEnabled());
+    QVERIFY(!dialog.range().isValid);
+    QLabel *warning = nullptr;
+    for (QLabel *label : dialog.findChildren<QLabel *>()) {
+        if (!label->text().isEmpty())
+            warning = label;
+    }
+    QVERIFY2(warning && warning->isVisible(), "reversed range shows an inline note");
+
+    edits.at(1)->setDate(today.addDays(3));
+    QTest::qWait(20);
+    QVERIFY(okButton->isEnabled());
+    QVERIFY(dialog.range().isValid);
 }
 
 QTEST_MAIN(TestUiDesign)
