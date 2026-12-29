@@ -69,6 +69,7 @@ private slots:
     void aggregatesStayBounded();
     void dialogShellPolishMatchesMainWindow();
     void barChartsExposeAccessibleChildrenAndFocus();
+    void todayBarIsTheOneMarkedNotTheTallest();
 };
 
 void TestDashboard::aggregatesFixtureCountsByDayAppTypeAndSize()
@@ -371,7 +372,10 @@ void TestDashboard::dialogShellPolishMatchesMainWindow()
     auto *panel = dialog.findChild<DashboardPanel *>();
     QVERIFY(panel);
     QVERIFY(panel->layout());
-    QCOMPARE(panel->layout()->contentsMargins().left(), DesignTokens::ShellMargin);
+    // One margin rhythm: the dialog carries the shell margin and the panel
+    // only insets its content by the small page inset (single 20+8 rhythm,
+    // same as the settings pages inside their scroll areas).
+    QCOMPARE(panel->layout()->contentsMargins().left(), DesignTokens::SpaceS);
     auto *panelBox = qobject_cast<QBoxLayout *>(panel->layout());
     QVERIFY(panelBox);
     QCOMPARE(panelBox->spacing(), DesignTokens::SectionSpacing);
@@ -444,6 +448,62 @@ void TestDashboard::barChartsExposeAccessibleChildrenAndFocus()
     const QPoint center = textBar->rect().center();
     QCOMPARE(iface->childAt(center.x(), center.y()), textBar);
     dialog.close();
+}
+
+
+void TestDashboard::todayBarIsTheOneMarkedNotTheTallest()
+{
+    // The "today" rendering (full-opacity bar) belongs to the bar that IS
+    // today, and hover must answer the pointer — the old paint marked the
+    // tallest bar as today and never hovered.
+    DashboardBarChart chart;
+    chart.resize(560, 160);
+    chart.show();
+    QTest::qWait(20);
+    chart.setBars({{QStringLiteral("Mon"), 2}, {QStringLiteral("Tue"), 9},
+                   {QStringLiteral("Wed"), 5}},
+                  /*todayIndex=*/0);
+
+    const QPalette palette = chart.palette();
+    const QColor highlight = palette.color(QPalette::Highlight);
+    // The bars blend palette(Highlight) over the opaque Base card: the today
+    // bar is full-strength Highlight, an idle bar is the TimelineBarAlpha
+    // (180/255) blend toward Base. Compare the sampled fill against both.
+    auto colorAt = [&chart, &palette](int index) {
+        const QRect bar = chart.barRect(index);
+        const QImage image = chart.grab().toImage();
+        const int x = bar.center().x();
+        for (int y = bar.top() + 2; y <= bar.bottom() - 2; ++y) {
+            const QColor c = image.pixelColor(x, y);
+            if (c != palette.color(QPalette::Base))
+                return c;
+        }
+        return QColor();
+    };
+    const QColor base = palette.color(QPalette::Base);
+    const QColor blended = QColor::fromRgbF(
+        highlight.redF() * (180.0 / 255.0) + base.redF() * (75.0 / 255.0),
+        highlight.greenF() * (180.0 / 255.0) + base.greenF() * (75.0 / 255.0),
+        highlight.blueF() * (180.0 / 255.0) + base.blueF() * (75.0 / 255.0));
+    const QColor todayColor = colorAt(0);
+    const QColor tallestColor = colorAt(1);
+    const int fullStrength = qMax(qAbs(todayColor.red() - highlight.red()),
+                          qMax(qAbs(todayColor.green() - highlight.green()),
+                               qAbs(todayColor.blue() - highlight.blue())));
+    const int blendDistance = qMax(qAbs(tallestColor.red() - blended.red()),
+                          qMax(qAbs(tallestColor.green() - blended.green()),
+                               qAbs(tallestColor.blue() - blended.blue())));
+    QVERIFY2(fullStrength <= 24, "the today bar renders at full Highlight strength");
+    QVERIFY2(blendDistance <= 24, "the tallest non-today bar stays translucent");
+
+    // Hover highlights the hovered bar and only it.
+    const QRect hovered = chart.barRect(1);
+    QTest::mouseMove(&chart, hovered.center());
+    QTest::qWait(30);
+    chart.grab(); // repaint
+    QTRY_VERIFY(chart.hoveredBar() == 1);
+    QTest::mouseMove(&chart, chart.rect().bottomRight());
+    QTRY_VERIFY(chart.hoveredBar() == -1);
 }
 
 QTEST_MAIN(TestDashboard)

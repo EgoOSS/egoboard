@@ -45,8 +45,9 @@ trivial repainting widget on the same virtual output measured 52 fps (p95
 keyset page; the broad-FTS sort-index walk cut page fetch from 115 ms to 20 ms
 at 50k, and filtered scroll held 51–52 fps with one page-boundary gap ≤96 ms.
 This is compositor frame timing on a virtual output, not an eye review on a
-physical display; the initial filtered reload still blocks ~170 ms at 50k
-(tracked with P9-25 perceived performance).
+physical display. The initial filtered reload now paints the list first page
+before the 14-day histogram recount; day bins use the same FTS membership as
+the list (P9-25a, 2026-12-29).
 
 ### UI scale, touch & accessibility (P7-16; Wayland-first)
 
@@ -262,9 +263,12 @@ acceptance; record exact environment blockers rather than inferring success.
 - [ ] **P9-21 — Accessibility:** complete keyboard-only and Orca passes across
   the inventory; check focus order/restoration, names/roles, selected/disabled
   state, contrast, pseudo-long text, touch targets, and `Reduce motion`.
-- [ ] **P9-22 — Visual consistency:** review all inventory states with installed
-  light, dark, and high-contrast schemes; confirm contrast floors and graceful
-  fallback when an optional theme resource is missing.
+- [ ] **P9-22 — Visual consistency:** review all inventory states in
+  [`docs/visual-consistency-inventory.md`](visual-consistency-inventory.md)
+  with installed light, dark, and high-contrast schemes; confirm contrast
+  floors and graceful fallback when an optional theme resource is missing.
+  Automated coverage is in `tst_uidesign`, `tst_preview` and `tst_ui`; those
+  offscreen tests do not close the Wayland manual row.
 - [ ] **P9-23 — Responsive layouts:** inspect 600/800/1366 px windows and
   125%/150% scaling on Wayland; verify no clipped/unreachable controls, narrow
   drawers, preview, touch scrolling, and count visibility. Complete matching
@@ -297,8 +301,9 @@ acceptance; record exact environment blockers rather than inferring success.
   `tst_settings` page-scoped Appearance reset; the Wayland visual pass is the
   open row.)
 - [ ] **P9-30 — Plain-text-only previews:** on a fresh profile, confirm the
-  default-on mode shows text/HTML as plain text, images as OCR or a text
-  summary, and files as a text list. Toggle it off and confirm existing
+  default-on mode shows text/HTML as plain text, images as the bitmap with
+  recognized OCR text as secondary footer metadata when available, and files
+  as a text list. Toggle it off and confirm existing
   previews return; verify sensitive blur and stored/pasted content are intact.
   (Automated: `tst_preview` text/HTML/image/files/missing payloads, live toggle
   and blur; `tst_settings` default-on + persistence + page-scoped reset; the

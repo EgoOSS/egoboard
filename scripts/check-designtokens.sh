@@ -64,6 +64,15 @@ for file in "${files[@]}"; do
         [ -z "${entry}" ] && continue
         report "${rel}" "${entry%%:*}" "fixed pixel size: ${entry#*:}"
     done < <(grep -nE 'setFixed(Width|Height|Size)\(\s*[1-9][0-9]*' "${file}" | grep -v ':[[:space:]]*//' || true)
+
+    # 5. Stylesheet padding literals: call sites interpolate DesignTokens.
+    # `padding: 0` is a layout reset. Continuation lines hide values from this
+    # line-based scan, so keep each padding declaration on one line.
+    while IFS= read -r entry; do
+        [ -z "${entry}" ] && continue
+        report "${rel}" "${entry%%:*}" "hardcoded stylesheet padding: ${entry#*:}"
+    done < <(grep -nE 'padding:[[:space:]]*[1-9]|padding:[[:space:]]*0[[:space:]]+[1-9]' "${file}" \
+        | grep -v ':[[:space:]]*//' || true)
 done
 
 if [ "${failures}" -ne 0 ]; then

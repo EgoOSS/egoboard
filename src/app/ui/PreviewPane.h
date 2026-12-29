@@ -64,6 +64,10 @@ private:
     void applySearchHighlights();
     void updateImageView();
     void updateBlurOverlay();
+    // Sets an explicit zoom (never fit): unchecks Fit, parks the slider at
+    // the value, repaints. All zoom entry points funnel through here so the
+    // button, slider, label and image can never disagree.
+    void setZoom(double zoom);
     // P9-30: re-render the current entry when the plain-text-only setting
     // changes while a preview is open, without disturbing an edit or a
     // transformed view.

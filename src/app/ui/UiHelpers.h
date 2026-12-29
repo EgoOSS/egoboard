@@ -21,6 +21,7 @@ class QBoxLayout;
 class QDialog;
 class QDialogButtonBox;
 class QTableWidget;
+class QTreeView;
 class QWidget;
 
 // Small shared building blocks for the widgets: one look for the muted hint
@@ -58,6 +59,17 @@ void styleCommandPillButton(QToolButton *button, bool iconOnly);
 // and the selection fill while pressed/checkable. One shared style so the
 // header never mixes native and painted affordances.
 void stylePillButton(QToolButton *button, bool square);
+
+// Preview header / transform / image bars: Base fill and one bottom hairline.
+// The widget needs an object name so the sheet cannot leak onto children.
+void styleHairlineBar(QWidget *bar);
+
+// Popup footer line (quick-paste, command palette): one top hairline and a
+// token pad, so the hint reads as the card edge rather than a second toolbar.
+void styleFooterHint(QLabel *label, int paddingTop);
+
+// Groups tree: the same quiet list language as styleItemList, on QTreeView.
+void styleQuietTree(QTreeView *tree);
 
 // A title label one point above the UI font, semibold — for empty states and
 // dialog section headings that need one clear level of emphasis.
@@ -158,6 +170,10 @@ void ensureControlHeight(QWidget *widget);
 // uses the Highlight role at the token width; a theme switch repaints it
 // because the stylesheet reads the palette.
 void styleFocusRing(QWidget *widget);
+
+// A keycap chip for showing a fixed shortcut inline in prose: monospace on a
+// quiet palette surface, shared padding and radius, text selectable.
+void styleKeycap(QLabel *label);
 
 // One reference-table style (shortcut cheatsheet): alternating row surfaces
 // from the palette, no grid lines, token padding, so section titles and

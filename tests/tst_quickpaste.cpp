@@ -40,8 +40,10 @@ private slots:
     void activeThemeReachesQuickPastePanel();
     void numberKeysPasteWithDefaultSearchFocus();
     void searchFiltersUpDownEscapeAndFocusOut();
+    void pageKeysJumpToEndsAndDigitsStayGatedOutsideTheField();
     void emptyHistoryDistinguishedFromNoMatch();
     void popupAndRowsExposeAccessibleMetadata();
+    void footerHintWrapsInsideTheCard();
 
 private:
     QTemporaryDir m_dir;
@@ -411,6 +413,75 @@ void TestQuickPaste::popupAndRowsExposeAccessibleMetadata()
     QVERIFY(!list->item(0)->data(Qt::AccessibleDescriptionRole).toString().isEmpty());
     popup.setTwoLine(true);
     QVERIFY(!list->item(0)->data(Qt::AccessibleDescriptionRole).toString().isEmpty());
+}
+
+void TestQuickPaste::footerHintWrapsInsideTheCard()
+{
+    QuickPasteMenu popup(m_storage, 5);
+    popup.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&popup));
+
+    QFrame *card = popup.findChild<QFrame *>(QStringLiteral("quickPasteCard"));
+    QVERIFY(card);
+    QLabel *footer = nullptr;
+    for (QLabel *label : popup.findChildren<QLabel *>()) {
+        if (label->text().contains(QStringLiteral("Esc")))
+            footer = label;
+    }
+    QVERIFY(footer);
+    QVERIFY(footer->wordWrap());
+    QVERIFY(card->rect().contains(footer->geometry().adjusted(0, 0, -1, -1))
+            || card->rect().contains(footer->geometry()));
+    const int textWidth = QFontMetrics(footer->font()).horizontalAdvance(footer->text());
+    if (textWidth > footer->contentsRect().width())
+        QVERIFY2(footer->height() >= 2 * QFontMetrics(footer->font()).height(),
+                 "footer hint is wider than the card but did not wrap");
+    QVERIFY(footer->contentsRect().width() > 0);
+    QVERIFY2(footer->geometry().right() <= card->contentsRect().right()
+                 + DesignTokens::QuickPasteCardPaddingH,
+             qPrintable(QStringLiteral("footer right %1 card right %2")
+                            .arg(footer->geometry().right())
+                            .arg(card->contentsRect().right())));
+}
+
+
+void TestQuickPaste::pageKeysJumpToEndsAndDigitsStayGatedOutsideTheField()
+{
+    QuickPasteMenu popup(m_storage, 5);
+    QSignalSpy spy(&popup, &QuickPasteMenu::pasteRequested);
+    popup.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&popup));
+    QListWidget *list = popup.findChild<QListWidget *>();
+    QLineEdit *search = popup.findChild<QLineEdit *>();
+    QVERIFY(list && search);
+    QCOMPARE(list->count(), 3);
+
+    // PageUp/PageDown jump to the row ends while focus stays in the field.
+    QTest::keyClick(search, Qt::Key_PageDown);
+    QCOMPARE(list->currentRow(), 2);
+    QTest::keyClick(search, Qt::Key_PageUp);
+    QCOMPARE(list->currentRow(), 0);
+
+    // With the focus on the popup itself (not the field or list), a bare
+    // digit still pastes the matching row...
+    popup.setFocus();
+    QVERIFY(!search->hasFocus());
+    QTest::keyClick(&popup, Qt::Key_2, Qt::NoModifier);
+    QCOMPARE(spy.count(), 1);
+    QVERIFY(!popup.isVisible());
+
+    // ...but once a filter is typed, a bare digit is query text, not a
+    // shortcut: only Ctrl+digit pastes from outside the field.
+    popup.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&popup));
+    QTest::keyClicks(search, QStringLiteral("entry "));
+    popup.setFocus();
+    QTest::keyClick(&popup, Qt::Key_1, Qt::NoModifier);
+    QCOMPARE(spy.count(), 1);
+    QVERIFY(popup.isVisible());
+    QTest::keyClick(&popup, Qt::Key_1, Qt::ControlModifier);
+    QCOMPARE(spy.count(), 2);
+    QVERIFY(!popup.isVisible());
 }
 
 QTEST_MAIN(TestQuickPaste)

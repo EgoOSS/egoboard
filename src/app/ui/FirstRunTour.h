@@ -8,9 +8,10 @@ class QLabel;
 class QPushButton;
 class QStackedWidget;
 
-// U15 first-run tour: 4-step overlay (hotkeys, palette, privacy, settings
-// search) shown once on first launch only. Content is plain data (no
-// managers), so the dialog constructs anywhere — including offscreen tests.
+// U15 first-run tour: 5-step overlay (hotkeys, palette, privacy, settings
+// search, storage portability) shown once on first launch only. Content is
+// plain data (no managers), so the dialog constructs anywhere — including
+// offscreen tests.
 class FirstRunTour : public QDialog {
     Q_OBJECT
 public:
@@ -21,7 +22,8 @@ public:
         QString hint; // one-line shortcut/action hint
     };
 
-    // The four documented steps: hotkeys, palette, privacy, settings search.
+    // The five documented steps: hotkeys, palette, privacy, settings search,
+    // storage portability.
     static QList<Step> defaultSteps();
     // Pure first-launch decision: the tour shows until it has been seen once
     // (finished, skipped or closed — re-open via More ▸ Tour or `>tour`).

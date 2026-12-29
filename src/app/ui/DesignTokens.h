@@ -31,7 +31,6 @@ inline constexpr int SpaceSection = 24;
 // reads as the primary action rather than one more button.
 inline constexpr int CommandBarHeight = 36;
 inline constexpr int SearchFieldHeight = 40;
-inline constexpr int HeaderPaddingH = 18;
 
 // The quick-paste panel keeps its hit targets readable while trimming the
 // card's outer whitespace and using compact, font-aware result rows.
@@ -45,6 +44,12 @@ inline constexpr int QuickPasteSearchHeight = 36;
 // Settings sidebar rows: a roomier hit area than the 24 px list default, so
 // the navigation stays comfortable without a second styling language.
 inline constexpr int SidebarRowHeight = 36;
+
+// Vertical pad on list, tree and sidebar items. 6 px keeps a 32 px row
+// without jumping to the next 4 px step, which would grow every nav row.
+inline constexpr int ItemPaddingV = 6;
+// Horizontal pad on framed command-bar pills.
+inline constexpr int PillPaddingH = 10;
 
 // Type scale as point offsets from the application font, so the "Text size"
 // accessibility setting moves every level with the UI instead of pinning px.

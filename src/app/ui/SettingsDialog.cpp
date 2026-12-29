@@ -97,9 +97,13 @@ using UiHelpers::makeStatusPanel;
 // stack), so no page needs a horizontal scrollbar at any supported width.
 QWidget *makeScrollable(QWidget *page)
 {
-    // Shared page chrome: the same margin and section rhythm on every page.
+    // Shared page chrome: the dialog already carries the page margin, so the
+    // page itself only insets far enough to clear the scrollbar gutter. One
+    // margin rhythm: chrome (title, search, sidebar) at the dialog edge,
+    // page content one small inset in.
     if (auto *pageLayout = page->layout()) {
-        UiHelpers::applyPageMargins(pageLayout);
+        pageLayout->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceS,
+                                       DesignTokens::SpaceS, DesignTokens::SpaceS);
         UiHelpers::setPageSpacing(pageLayout);
     }
     // One tappable height for the controls in the rows (combos, spins, edits,
@@ -231,8 +235,12 @@ SettingsDialog::SettingsDialog(ApplicationContext &context, QWidget *parent)
     auto *title = UiHelpers::makeTitleLabel(tr("Settings"), header);
     title->setFont(DesignTokens::displayFont(title->font()));
     headerLayout->addWidget(title);
+    // Honest about the mixed save model: most knobs commit on Apply/OK, but
+    // appearance text options, global shortcuts and automation toggles apply
+    // the moment you change them (and stay applied after Cancel).
     headerLayout->addWidget(UiHelpers::makeHint(
-        tr("Changes are saved when you click Apply or OK. Appearance previews update live."),
+        tr("Changes are saved when you click Apply or OK. Text size and colors, "
+           "global shortcuts and automation toggles apply immediately."),
         header, /*richText=*/false));
     layout->addWidget(header);
     auto *rule = new QFrame(this);
@@ -253,6 +261,12 @@ SettingsDialog::SettingsDialog(ApplicationContext &context, QWidget *parent)
     UiHelpers::styleSearchField(m_search);
     searchRow->addWidget(m_search, 1);
     m_searchCount = UiHelpers::makeHint(QString(), this, /*richText=*/false);
+    // Reserve the widest fixed message so the count never makes the search
+    // field breathe while typing. The count text is right-aligned in it.
+    m_searchCount->setMinimumWidth(
+        m_searchCount->fontMetrics().horizontalAdvance(tr("No matching settings"))
+        + DesignTokens::SpaceS);
+    m_searchCount->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     searchRow->addWidget(m_searchCount);
     layout->addLayout(searchRow);
     connect(m_search, &QLineEdit::textChanged, this, &SettingsDialog::applySettingsSearch);
@@ -436,17 +450,23 @@ QWidget *SettingsDialog::buildGeneralPage()
             [autostartRow](bool on) { autostartRow->setEnabled(on); });
     startupLayout->addWidget(m_rememberGeometry);
     startupLayout->addWidget(m_restoreFilter);
-    startupLayout->addWidget(makeHint(tr("The window is never truly quit — closing hides to tray. Use tray → Quit to exit. Autostart writes <code>~/.config/autostart/org.egoboard.Egoboard.desktop</code> with an absolute <code>Exec=</code>, rewritten on every start — Plasma 6 turns these files into systemd units and silently skips entries whose command cannot be resolved. Choose the .AppImage above to always start that copy at login."), startupBox));
+    startupLayout->addWidget(makeHint(tr("Closing the window keeps Egoboard running — quit from the tray. "
+                                           "The autostart entry is rewritten on every start."), startupBox));
     layout->addWidget(startupBox);
 
     auto *trayBox = new QGroupBox(tr("Tray & notifications"), page);
-    auto *trayLayout = new QFormLayout(trayBox);
-    trayLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    // Labeled combos sit in the form; independent checkboxes stack full-width
+    // under it — the same idiom as the other groups — instead of being
+    // indented into the field column as if they were sub-options of a row.
+    auto *trayLayout = new QVBoxLayout(trayBox);
+    auto *trayForm = new QFormLayout();
+    trayForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     m_trayMode = new QComboBox(trayBox);
     m_trayMode->addItem(tr("Auto (show when history not empty)"), QStringLiteral("auto"));
     m_trayMode->addItem(tr("Always show"), QStringLiteral("always"));
     m_trayMode->addItem(tr("Hidden (no tray icon)"), QStringLiteral("hidden"));
-    trayLayout->addRow(tr("Tray icon:"), m_trayMode);
+    m_trayMode->setToolTip(tr("Auto shows the tray icon as soon as history exists; hidden keeps the app running without an icon."));
+    trayForm->addRow(tr("Tray icon:"), m_trayMode);
 
     // What the clicks do. Both combos share the same options; the wheel below
     // walks the recent entries like Klipper does.
@@ -459,26 +479,28 @@ QWidget *SettingsDialog::buildGeneralPage()
     m_trayPrimaryClick = new QComboBox(trayBox);
     addClickOptions(m_trayPrimaryClick);
     m_trayPrimaryClick->setToolTip(tr("Middle click is the secondary button; left click is the usual activation."));
-    trayLayout->addRow(tr("Left click:"), m_trayPrimaryClick);
+    trayForm->addRow(tr("Left click:"), m_trayPrimaryClick);
     m_traySecondaryClick = new QComboBox(trayBox);
     addClickOptions(m_traySecondaryClick);
-    trayLayout->addRow(tr("Middle click:"), m_traySecondaryClick);
+    m_traySecondaryClick->setToolTip(tr("Both mouse buttons are configurable; the middle button is the secondary click."));
+    trayForm->addRow(tr("Middle click:"), m_traySecondaryClick);
+    trayLayout->addLayout(trayForm);
     m_trayWheelCycles = new QCheckBox(tr("Scroll wheel walks the recent entries"), trayBox);
     m_trayWheelCycles->setToolTip(tr("Wheel up copies the next older entry to the clipboard, wheel down comes back. A new copy starts over."));
-    trayLayout->addRow(QString(), m_trayWheelCycles);
+    trayLayout->addWidget(m_trayWheelCycles);
 
     m_notifications = new QCheckBox(tr("Show notification when sensitive content is skipped"), trayBox);
-    trayLayout->addRow(QString(), m_notifications);
+    trayLayout->addWidget(m_notifications);
 
     m_captureSound = new QCheckBox(tr("Play a sound on new copy"), trayBox);
     m_captureSound->setToolTip(tr("Play a short system sound when a new clipboard entry is captured (not when the same content is already at the top)."));
-    trayLayout->addRow(QString(), m_captureSound);
+    trayLayout->addWidget(m_captureSound);
 
     m_captureNotification = new QCheckBox(tr("Show a notification on new copy"), trayBox);
     m_captureNotification->setToolTip(tr("Shows the source app and a preview of the new clipboard entry. Requires the global notifications setting to be on."));
-    trayLayout->addRow(QString(), m_captureNotification);
+    trayLayout->addWidget(m_captureNotification);
 
-    trayLayout->addRow(QString(), makeHint(tr("Tray uses <code>KStatusNotifierItem</code> (Plasma). Hidden still keeps the app running — show via hotkey."), trayBox));
+    trayLayout->addWidget(makeHint(tr("Tray uses <code>KStatusNotifierItem</code> (Plasma). Hidden still keeps the app running — show via hotkey."), trayBox));
     layout->addWidget(trayBox);
 
     auto *pastingBox = new QGroupBox(tr("Pasting"), page);
@@ -499,22 +521,14 @@ QWidget *SettingsDialog::buildGeneralPage()
     pastingLayout->addWidget(m_portalPaste);
     m_portalStatus = makeStatusPanel(QString(), pastingBox);
     pastingLayout->addWidget(m_portalStatus);
-    pastingLayout->addWidget(makeHint(tr("How it works: on the first paste of each session Plasma shows a permission prompt from the compositor — nothing is pasted without that approval, and clipboard contents never leave the machine. Turn this off anytime to go back to the manual Ctrl+V notification; the fallback always stays. Needs a portal-providing compositor (Plasma Wayland); without one the notification path is used automatically."), pastingBox));
+    pastingLayout->addWidget(makeHint(tr("Plasma asks for permission on the first paste of each session; "
+                                           "nothing leaves this machine. Without a portal the manual "
+                                           "notification is used, and turning this off returns to it."), pastingBox));
     layout->addWidget(pastingBox);
 
-    auto *generalResetRow = new QHBoxLayout();
-    auto *generalResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
-                                            tr("Reset this page to defaults"), page);
-    generalResetBtn->setToolTip(tr("Restores startup, tray and pasting options to their defaults. Appearance and history data are kept."));
-    generalResetBtn->setAccessibleName(tr("Reset General page to defaults"));
-    generalResetBtn->setAccessibleDescription(
-        tr("Restores startup, tray and pasting options to their defaults. Appearance and history data are kept."));
-    connect(generalResetBtn, &QPushButton::clicked, this, [this] {
-        resetPageToDefaults(SettingsManager::SettingsPage::General);
-    });
-    generalResetRow->addWidget(generalResetBtn);
-    generalResetRow->addStretch(1);
-    layout->addLayout(generalResetRow);
+    layout->addLayout(makeResetRow(
+        page, SettingsManager::SettingsPage::General, tr("Reset General page to defaults"),
+        tr("Restores startup, tray and pasting options to their defaults. Appearance and history data are kept.")));
 
     layout->addStretch(1);
     return makeScrollable(page);
@@ -531,6 +545,9 @@ QWidget *SettingsDialog::buildAppearancePage()
     auto *appearanceForm = new QFormLayout();
     appearanceForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     m_themeCombo = new QComboBox(appearanceBox);
+    m_themeCombo->setToolTip(tr("Colors for lists, controls and accents, read from the KDE color "
+                                "schemes installed on this system. Previews live."));
+    m_themeCombo->setAccessibleName(tr("Color theme"));
     m_themeCombo->addItem(tr("System (follow desktop)"), QStringLiteral("system"));
     const QVector<ColorSchemeIndex::Entry> schemes = ColorSchemeIndex::scan();
     for (const ColorSchemeIndex::Entry &scheme : schemes)
@@ -592,9 +609,6 @@ QWidget *SettingsDialog::buildAppearancePage()
             m_ctx.settings()->setDimTextColor(color.name());
     });
 
-    appearanceLayout->addWidget(makeHint(
-        tr("Preview — the rows, hint and placeholder text as the app draws them:"), appearanceBox));
-    appearanceLayout->addWidget(new AppearancePreview(appearanceBox));
     m_densityCombo = new QComboBox(appearanceBox);
     m_densityCombo->addItem(tr("Compact"), QStringLiteral("compact"));
     m_densityCombo->addItem(tr("Comfortable"), QStringLiteral("comfortable"));
@@ -604,10 +618,19 @@ QWidget *SettingsDialog::buildAppearancePage()
     m_timestampCombo = new QComboBox(appearanceBox);
     m_timestampCombo->addItem(tr("Relative (2 h ago)"), QStringLiteral("relative"));
     m_timestampCombo->addItem(tr("Absolute (2026-09-09 14:30)"), QStringLiteral("absolute"));
+    m_timestampCombo->setToolTip(tr("How the time of each capture is shown in the history list."));
     appearanceForm->addRow(tr("Timestamps:"), m_timestampCombo);
-    m_clock24h = new QCheckBox(tr("Use 24-hour clock in timestamps"), appearanceBox);
-    appearanceLayout->addWidget(m_clock24h);
+    // A sub-option of the Timestamps row above it, indented into the field
+    // column so it reads as belonging to that row, not as a stray checkbox.
+    m_clock24h = new QCheckBox(tr("Use 24-hour clock"), appearanceBox);
+    appearanceForm->addRow(QString(), m_clock24h);
     appearanceLayout->addLayout(appearanceForm);
+
+    // The knobs first, the live rendering after them: the preview mirrors
+    // the rows the form above just set.
+    appearanceLayout->addWidget(makeHint(
+        tr("Preview — the rows, hint and placeholder text as the app draws them:"), appearanceBox));
+    appearanceLayout->addWidget(new AppearancePreview(appearanceBox));
     m_toolbarIconOnly = new QCheckBox(tr("Show toolbar buttons as icons only (compact)"), appearanceBox);
     m_toolbarIconOnly->setToolTip(tr("Toolbar buttons appear as logos only — hover for the label. Text+icon otherwise. Takes effect immediately, also while the window is open."));
     appearanceLayout->addWidget(m_toolbarIconOnly);
@@ -621,25 +644,21 @@ QWidget *SettingsDialog::buildAppearancePage()
     appearanceLayout->addWidget(m_showEntryIndex);
     m_showUseCountBadge = new QCheckBox(tr("Show use-count badge in rows (0 pastes)"), appearanceBox);
     appearanceLayout->addWidget(m_showUseCountBadge);
+    // Quick-paste rows are a presentation concern like the row extras above,
+    // so the toggle lives with them (the count itself stays in Capture limits).
+    m_quickPasteTwoLine = new QCheckBox(
+        tr("Two-line rows in quick paste (preview + type · app · age)"), appearanceBox);
+    m_quickPasteTwoLine->setToolTip(tr("Shows a second meta line per row. Off = single-line rows."));
+    appearanceLayout->addWidget(m_quickPasteTwoLine);
     m_privacyBlur = new QCheckBox(tr("Blur sensitive previews until hovered"), appearanceBox);
     m_privacyBlur->setToolTip(tr("Sensitive entries stay blurred in the preview until hovered or focused."));
     appearanceLayout->addWidget(m_privacyBlur);
     appearanceLayout->addWidget(makeHint(tr("Color themes are the KDE color schemes (<code>color-schemes</code> dirs) and icon themes installed on this system; System follows whichever Plasma has active. Themes preview live and apply on OK/Apply; text size and colors take effect as you change them. Text colors marked \"contrast-checked\" keep the scheme's color but raise it until it is readable."), appearanceBox));
     layout->addWidget(appearanceBox);
 
-    auto *appearanceResetRow = new QHBoxLayout();
-    auto *appearanceResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
-                                            tr("Reset this page to defaults"), page);
-    appearanceResetBtn->setToolTip(tr("Restores theme, text size, text colors, density, timestamps and row options to their defaults. History data is kept."));
-    appearanceResetBtn->setAccessibleName(tr("Reset Appearance page to defaults"));
-    appearanceResetBtn->setAccessibleDescription(
-        tr("Restores theme, text size, text colors, density, timestamps and row options to their defaults."));
-    connect(appearanceResetBtn, &QPushButton::clicked, this, [this] {
-        resetPageToDefaults(SettingsManager::SettingsPage::Appearance);
-    });
-    appearanceResetRow->addWidget(appearanceResetBtn);
-    appearanceResetRow->addStretch(1);
-    layout->addLayout(appearanceResetRow);
+    layout->addLayout(makeResetRow(
+        page, SettingsManager::SettingsPage::Appearance, tr("Reset Appearance page to defaults"),
+        tr("Restores theme, text size, text colors, density, timestamps and row options to their defaults. History data is kept.")));
 
     layout->addStretch(1);
     return makeScrollable(page);
@@ -701,10 +720,6 @@ QWidget *SettingsDialog::buildCapturePage()
     countRow->addWidget(m_quickPasteCount);
     countRow->addStretch(1);
     limitsForm->addRow(tr("Entries in quick paste menu:"), countRow);
-    m_quickPasteTwoLine = new QCheckBox(
-        tr("Two-line rows in quick paste (preview + type · app · age)"), limitsBox);
-    m_quickPasteTwoLine->setToolTip(tr("Shows a second meta line per row. Off = single-line rows."));
-    limitsForm->addRow(QString(), m_quickPasteTwoLine);
     auto *countHint = makeHint(QString(), limitsBox);
     limitsForm->addRow(QString(), countHint);
     connect(m_quickPasteCount, QOverload<int>::of(&QSpinBox::valueChanged), this, [countHint,this](int v){
@@ -774,19 +789,9 @@ QWidget *SettingsDialog::buildCapturePage()
 
     layout->addWidget(appsBox);
 
-    auto *captureResetRow = new QHBoxLayout();
-    auto *captureResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
-                                            tr("Reset this page to defaults"), page);
-    captureResetBtn->setToolTip(tr("Restores capture types, limits and ignored apps to their defaults. Existing history is kept."));
-    captureResetBtn->setAccessibleName(tr("Reset Capture page to defaults"));
-    captureResetBtn->setAccessibleDescription(
-        tr("Restores capture types, limits and ignored apps to their defaults."));
-    connect(captureResetBtn, &QPushButton::clicked, this, [this] {
-        resetPageToDefaults(SettingsManager::SettingsPage::Capture);
-    });
-    captureResetRow->addWidget(captureResetBtn);
-    captureResetRow->addStretch(1);
-    layout->addLayout(captureResetRow);
+    layout->addLayout(makeResetRow(
+        page, SettingsManager::SettingsPage::Capture, tr("Reset Capture page to defaults"),
+        tr("Restores capture types, limits and ignored apps to their defaults. Existing history is kept.")));
 
     layout->addStretch(1);
     return makeScrollable(page);
@@ -929,19 +934,9 @@ QWidget *SettingsDialog::buildPrivacyPage()
             &SettingsDialog::rotateEncryptionKey);
     historyLayout->addWidget(encryptBox);
 
-    auto *privacyResetRow = new QHBoxLayout();
-    auto *privacyResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
-                                            tr("Reset this page to defaults"), historyPage);
-    privacyResetBtn->setToolTip(tr("Restores sensitive-data handling to its defaults. The encryption checkbox is left untouched."));
-    privacyResetBtn->setAccessibleName(tr("Reset Privacy page to defaults"));
-    privacyResetBtn->setAccessibleDescription(
-        tr("Restores sensitive-data handling to its defaults without changing encryption."));
-    connect(privacyResetBtn, &QPushButton::clicked, this, [this] {
-        resetPageToDefaults(SettingsManager::SettingsPage::Privacy);
-    });
-    privacyResetRow->addWidget(privacyResetBtn);
-    privacyResetRow->addStretch(1);
-    historyLayout->addLayout(privacyResetRow);
+    historyLayout->addLayout(makeResetRow(
+        historyPage, SettingsManager::SettingsPage::Privacy, tr("Reset Privacy page to defaults"),
+        tr("Restores sensitive-data handling to its defaults. The encryption checkbox is left untouched.")));
 
     historyLayout->addStretch(1);
     return makeScrollable(historyPage);
@@ -990,6 +985,8 @@ QWidget *SettingsDialog::buildHistoryPage()
     expireLayout->addWidget(m_expireList);
     auto *expireForm = new QGridLayout();
     m_expireType = new QComboBox(expireBox);
+    m_expireType->setToolTip(tr("Rule applies to this content type only."));
+    m_expireType->setAccessibleName(tr("Rule content type"));
     m_expireType->addItem(tr("Any type"), -1);
     m_expireType->addItem(tr("Text"), int(ContentType::Text));
     m_expireType->addItem(tr("Rich text"), int(ContentType::RichText));
@@ -1004,7 +1001,9 @@ QWidget *SettingsDialog::buildHistoryPage()
     m_expireKeepPinned = new QCheckBox(tr("Keep pinned"), expireBox);
     m_expireKeepPinned->setChecked(true);
     auto *addExpireBtn = new QPushButton(tr("Add rule"), expireBox);
+    addExpireBtn->setToolTip(tr("Adds the rule above to the list; rules take effect on the next sweep."));
     auto *removeExpireBtn = new QPushButton(tr("Remove"), expireBox);
+    removeExpireBtn->setToolTip(tr("Removes the rule selected in the list."));
     expireForm->addWidget(m_expireType, 0, 0);
     expireForm->addWidget(m_expireApp, 0, 1);
     expireForm->addWidget(m_expireAgeH, 0, 2);
@@ -1031,19 +1030,9 @@ QWidget *SettingsDialog::buildHistoryPage()
     });
     historyLayout->addWidget(expireBox);
 
-    auto *historyResetRow = new QHBoxLayout();
-    auto *historyResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
-                                            tr("Reset this page to defaults"), historyPage);
-    historyResetBtn->setToolTip(tr("Restores retention limits and clears auto-expire rules. History entries are kept."));
-    historyResetBtn->setAccessibleName(tr("Reset History page to defaults"));
-    historyResetBtn->setAccessibleDescription(
-        tr("Restores retention limits and clears auto-expire rules."));
-    connect(historyResetBtn, &QPushButton::clicked, this, [this] {
-        resetPageToDefaults(SettingsManager::SettingsPage::History);
-    });
-    historyResetRow->addWidget(historyResetBtn);
-    historyResetRow->addStretch(1);
-    historyLayout->addLayout(historyResetRow);
+    historyLayout->addLayout(makeResetRow(
+        historyPage, SettingsManager::SettingsPage::History, tr("Reset History page to defaults"),
+        tr("Restores retention limits and clears auto-expire rules. History entries are kept.")));
 
     historyLayout->addStretch(1);
     return makeScrollable(historyPage);
@@ -1056,7 +1045,8 @@ QWidget *SettingsDialog::buildUsagePage()
     // No knobs, so no load()/save()/reset wiring; the constructor visits row 0
     // and the currentRowChanged hook above refreshes on every later visit.
     // The panel scrolls internally, so unlike the knob pages it is returned
-    // directly instead of through makeScrollable().
+    // directly instead of through makeScrollable() — its own inset matches
+    // the knob pages' chrome.
     m_usagePanel = new DashboardPanel(m_ctx.storage(), this);
     return m_usagePanel;
 }
@@ -1173,10 +1163,11 @@ QWidget *SettingsDialog::buildSearchPreviewPage()
         m_previewSample->setText(
             tr("Sample: <code>{\"a\": 1}</code> → highlighted keys, "
                "<a href=\"https://example.com\">https://example.com</a> → 🔗, "
-               "<span style=\"background:%1; color:%2; padding:0 6px; border-radius:%3px;\">%1</span> "
+               "<span style=\"background:%1; color:%2; padding:0 %4px; border-radius:%3px;\">%1</span> "
                "→ 🎨. Toggle above to disable.")
                 .arg(accent.name(), onAccent.name())
-                .arg(DesignTokens::RadiusM));
+                .arg(DesignTokens::RadiusM)
+                .arg(DesignTokens::ItemPaddingV));
     }
     previewLayout->addWidget(m_previewSample);
     previewLayout->addWidget(makeHint(tr("All detectors are local regex. Disabling restores raw text preview and speeds up rendering for huge entries."), previewBox));
@@ -1224,19 +1215,10 @@ QWidget *SettingsDialog::buildSearchPreviewPage()
     });
     layout->addWidget(ocrBox);
 
-    auto *previewResetRow = new QHBoxLayout();
-    auto *previewResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
-                                            tr("Reset this page to defaults"), page);
-    previewResetBtn->setToolTip(tr("Restores preview enrichments, timeline and OCR options to their defaults."));
-    previewResetBtn->setAccessibleName(tr("Reset Search and Preview page to defaults"));
-    previewResetBtn->setAccessibleDescription(
-        tr("Restores preview enrichments, timeline and OCR options to their defaults."));
-    connect(previewResetBtn, &QPushButton::clicked, this, [this] {
-        resetPageToDefaults(SettingsManager::SettingsPage::SearchPreview);
-    });
-    previewResetRow->addWidget(previewResetBtn);
-    previewResetRow->addStretch(1);
-    layout->addLayout(previewResetRow);
+    layout->addLayout(makeResetRow(
+        page, SettingsManager::SettingsPage::SearchPreview,
+        tr("Reset Search and Preview page to defaults"),
+        tr("Restores preview enrichments, timeline and OCR options to their defaults.")));
 
     layout->addStretch(1);
     return makeScrollable(page);
@@ -1814,19 +1796,9 @@ QWidget *SettingsDialog::buildStoragePage()
     });
     layout->addWidget(maintenanceBox);
 
-    auto *storageResetRow = new QHBoxLayout();
-    auto *storageResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
-                                            tr("Reset this page to defaults"), page);
-    storageResetBtn->setToolTip(tr("Restores automatic-backup options to their defaults. History entries and backup files are kept."));
-    storageResetBtn->setAccessibleName(tr("Reset Storage page to defaults"));
-    storageResetBtn->setAccessibleDescription(
-        tr("Restores automatic-backup options to their defaults."));
-    connect(storageResetBtn, &QPushButton::clicked, this, [this] {
-        resetPageToDefaults(SettingsManager::SettingsPage::Storage);
-    });
-    storageResetRow->addWidget(storageResetBtn);
-    storageResetRow->addStretch(1);
-    layout->addLayout(storageResetRow);
+    layout->addLayout(makeResetRow(
+        page, SettingsManager::SettingsPage::Storage, tr("Reset Storage page to defaults"),
+        tr("Restores automatic-backup options to their defaults. History entries and backup files are kept.")));
 
     layout->addStretch(1);
     return makeScrollable(page);
@@ -2069,8 +2041,11 @@ QWidget *SettingsDialog::buildAutomationPage()
     snippetLayout->addWidget(makeHint(tr("Placeholders: <code>{{clipboard}}</code> / <code>{{text}}</code>, <code>{{date}}</code> YYYY-MM-DD, <code>{{time}}</code> HH:mm, <code>{{datetime}}</code>, <code>{{timestamp}}</code>. Expand via palette <code>&gt;snippet</code>, context menu, or a global shortcut set in Tools ▸ Snippets."), snippetBox));
     auto *snippetRow = new QHBoxLayout();
     auto *addSnippetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("list-add")), tr("Add"), snippetBox);
+    addSnippetBtn->setToolTip(tr("Creates a snippet with the template from the form."));
     auto *editSnippetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("document-edit")), tr("Edit"), snippetBox);
+    editSnippetBtn->setToolTip(tr("Loads the selected snippet into the form."));
     auto *delSnippetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("list-remove")), tr("Remove"), snippetBox);
+    delSnippetBtn->setToolTip(tr("Deletes the selected snippet."));
     snippetRow->addWidget(addSnippetBtn);
     snippetRow->addWidget(editSnippetBtn);
     snippetRow->addWidget(delSnippetBtn);
@@ -2121,7 +2096,10 @@ QWidget *SettingsDialog::buildAutomationPage()
     m_scriptList = new QListWidget(scriptBox);
     m_scriptList->setMaximumHeight(120);
     scriptLayout->addWidget(m_scriptList);
-    scriptLayout->addWidget(makeHint(tr("JS files in <code>~/.local/share/egoboard/actions/*.js</code> — each must define <code>function transform(text){ return ...; }</code> and optional <code>var meta = { label: \"Name\", match: \"regex\" }</code>. No file/network globals, 256 kB input cap, 1 MB output cap, 64 kB file cap, timeout 2 s. The folder is owner-only; a script that changes after approval stops running until <code>.approved-hashes</code> is removed."), scriptBox));
+    scriptLayout->addWidget(makeHint(tr("Each <code>*.js</code> defines <code>function transform(text){ … }</code> "
+                                           "and optional <code>var meta = { label, match }</code>. Sandboxed: no "
+                                           "file or network globals, 2 s timeout, bounded in/out. A changed script "
+                                           "stops running until re-approved."), scriptBox));
     auto *scriptRow = new QHBoxLayout();
     auto *openFolderBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("folder")), tr("Open actions folder"), scriptBox);
     auto *reloadBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("view-refresh")), tr("Reload"), scriptBox);
@@ -2169,30 +2147,23 @@ QWidget *SettingsDialog::buildAutomationPage()
         scheduleDiagnosticsRefresh();
     });
 
-    scriptLayout->addWidget(makeHint(tr("D-Bus: <code>org.egoboard.Egoboard</code> at <code>/org/egoboard/Egoboard</code>, split into a read interface (<code>Search</code>/<code>SearchDetailed</code>/<code>Preview</code>; same-UID, rate limited) and <code>org.egoboard.Egoboard.Control</code> (<code>Paste</code>/<code>Copy</code>/<code>Pin</code>/<code>Delete</code>; same-UID and only trusted clients — KRunner, KWin, egoboard). Try: <code>qdbus org.egoboard.Egoboard /org/egoboard/Egoboard org.egoboard.Egoboard.Search hello 5</code>. Local session bus only, no network."), scriptBox));
+    scriptLayout->addWidget(makeHint(tr("Scriptable on the local session bus: a read interface "
+                                           "(<code>Search</code>, <code>Preview</code>) and a restricted control "
+                                           "interface (<code>Paste</code>, <code>Copy</code>, <code>Pin</code>, "
+                                           "<code>Delete</code>). Try <code>qdbus org.egoboard.Egoboard "
+                                           "/org/egoboard/Egoboard org.egoboard.Egoboard.Search hello 5</code>."), scriptBox));
 
     layout->addWidget(scriptBox);
 
-    auto *automationResetRow = new QHBoxLayout();
-    auto *automationResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
-                                               tr("Reset this page to defaults"), page);
-    automationResetBtn->setToolTip(tr("Shows all transforms and re-enables all script actions. Snippets and script files are kept."));
-    automationResetBtn->setAccessibleName(tr("Reset Automation page to defaults"));
-    automationResetBtn->setAccessibleDescription(
-        tr("Shows all transforms and re-enables all script actions."));
-    connect(automationResetBtn, &QPushButton::clicked, this, [this] {
-        resetPageToDefaults(SettingsManager::SettingsPage::Automation);
-    });
-    automationResetRow->addWidget(automationResetBtn);
-    automationResetRow->addStretch(1);
-    layout->addLayout(automationResetRow);
+    layout->addLayout(makeResetRow(
+        page, SettingsManager::SettingsPage::Automation, tr("Reset Automation page to defaults"),
+        tr("Shows all transforms and re-enables all script actions. Snippets and script files are kept.")));
 
     layout->addStretch(1);
-    auto *scroll = new QScrollArea(this);
-    scroll->setWidgetResizable(true);
-    scroll->setWidget(page);
-    scroll->setFrameShape(QFrame::NoFrame);
-    return scroll;
+    // Same shared chrome as every other knob page (margins, section rhythm,
+    // touch floors, responsive reflow) — this page used to hand-roll its own
+    // scroll area and was the only page that could grow a horizontal bar.
+    return makeScrollable(page);
 }
 
 QWidget *SettingsDialog::buildHotkeysPage()
@@ -2242,11 +2213,7 @@ QWidget *SettingsDialog::buildHotkeysPage()
     hotkeyForm->addRow(tr("Pause/resume capture:"), pauseKey);
 
     auto *paletteKey = new QLabel(QStringLiteral("Ctrl+K"), hotkeyBox);
-    paletteKey->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    paletteKey->setStyleSheet(QStringLiteral("font-family: monospace; background: palette(midlight); padding: %1px %2px; border-radius: %3px;")
-                                   .arg(DesignTokens::SpaceXs)
-                                   .arg(DesignTokens::SpaceS)
-                                   .arg(DesignTokens::RadiusS));
+    UiHelpers::styleKeycap(paletteKey);
     hotkeyForm->addRow(tr("Command palette (in-app):"), paletteKey);
 
     auto *resetKeys = new QPushButton(tr("Reset to defaults (Meta+V quick paste / Meta+Shift+V window / Meta+Shift+D / Meta+Shift+P pause)"), hotkeyBox);
@@ -3173,6 +3140,21 @@ void SettingsDialog::save()
         m_ctx.settings()->setPreviewPlainTextOnly(m_previewPlainTextOnly->isChecked());
     // transform/script hidden/disabled are saved immediately on toggle, but also save here
     refreshDiagnostics();
+}
+
+QLayout *SettingsDialog::makeResetRow(QWidget *parent, SettingsManager::SettingsPage page,
+                                      const QString &accessibleName, const QString &tooltip)
+{
+    auto *row = new QHBoxLayout();
+    auto *button = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
+                                   tr("Reset this page to defaults"), parent);
+    button->setToolTip(tooltip);
+    button->setAccessibleName(accessibleName);
+    button->setAccessibleDescription(tooltip);
+    connect(button, &QPushButton::clicked, this, [this, page] { resetPageToDefaults(page); });
+    row->addWidget(button);
+    row->addStretch(1);
+    return row;
 }
 
 void SettingsDialog::resetPageToDefaults(SettingsManager::SettingsPage page)

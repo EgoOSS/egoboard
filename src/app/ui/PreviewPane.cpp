@@ -171,9 +171,7 @@ void PreviewPane::buildHeaderBar()
     m_headerBar->setObjectName(QStringLiteral("previewHeaderBar"));
     // A quiet bar with one hairline rule: the actions sit above the payload,
     // and the rule is the only separator between them and the content.
-    m_headerBar->setStyleSheet(QStringLiteral(
-        "QWidget#previewHeaderBar { background: palette(base); "
-        "border-bottom: 1px solid palette(mid); }"));
+    UiHelpers::styleHairlineBar(m_headerBar);
     auto *bar = new QHBoxLayout(m_headerBar);
     bar->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceS,
                            DesignTokens::SpaceL, DesignTokens::SpaceS);
@@ -182,7 +180,7 @@ void PreviewPane::buildHeaderBar()
     auto styleAction = [&](QToolButton *button) {
         UiHelpers::styleCommandButton(button, false);
         button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        button->setMinimumHeight(32);
+        button->setMinimumHeight(DesignTokens::TouchTargetCompact);
         button->setAutoRaise(true);
     };
 
@@ -286,9 +284,7 @@ void PreviewPane::buildTransformBar()
 {
     m_transformBar = new QWidget(this);
     m_transformBar->setObjectName(QStringLiteral("previewTransformBar"));
-    m_transformBar->setStyleSheet(QStringLiteral(
-        "QWidget#previewTransformBar { background: palette(base); "
-        "border-bottom: 1px solid palette(mid); }"));
+    UiHelpers::styleHairlineBar(m_transformBar);
     auto *bar = new QHBoxLayout(m_transformBar);
     bar->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceS,
                            DesignTokens::SpaceL, DesignTokens::SpaceS);
@@ -297,7 +293,7 @@ void PreviewPane::buildTransformBar()
     auto styleAction = [&](QToolButton *button) {
         UiHelpers::styleCommandButton(button, false);
         button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        button->setMinimumHeight(32);
+        button->setMinimumHeight(DesignTokens::TouchTargetCompact);
         button->setAutoRaise(true);
     };
 
@@ -318,7 +314,8 @@ void PreviewPane::buildTransformBar()
         const QString t = m_textEdit->toPlainText();
         if (!t.isEmpty()) {
             QGuiApplication::clipboard()->setText(t);
-            m_transformStatus->setText(tr("Copied ✓"));
+            m_transformStatus->setText(tr("<b style='%1'>Copied ✓</b>")
+                                             .arg(UiHelpers::positiveStyle()));
         }
     });
     bar->addWidget(m_copyResultBtn);
@@ -480,7 +477,8 @@ void PreviewPane::openChainDialog()
         m_transformStatus->setText(tr("Chain applied — %1 chars").arg(out.size()));
         if (!out.isEmpty()) {
             QGuiApplication::clipboard()->setText(out);
-            m_transformStatus->setText(tr("Chain applied — copied ✓"));
+            m_transformStatus->setText(tr("<b style='%1'>Chain applied — copied ✓</b>")
+                                         .arg(UiHelpers::positiveStyle()));
         }
     }
 }
@@ -531,9 +529,7 @@ QWidget *PreviewPane::pageImage()
     // by one hairline so the canvas stays the focus.
     m_imageBar = new QWidget(page);
     m_imageBar->setObjectName(QStringLiteral("previewImageBar"));
-    m_imageBar->setStyleSheet(QStringLiteral(
-        "QWidget#previewImageBar { background: palette(base); "
-        "border-bottom: 1px solid palette(mid); }"));
+    UiHelpers::styleHairlineBar(m_imageBar);
     auto *bar = new QHBoxLayout(m_imageBar);
     bar->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceS,
                            DesignTokens::SpaceL, DesignTokens::SpaceS);
@@ -545,17 +541,22 @@ QWidget *PreviewPane::pageImage()
     zoomOut->setAccessibleName(tr("Zoom out"));
     zoomOut->setToolTip(tr("Zoom out"));
     connect(zoomOut, &QToolButton::clicked, this, [this] {
-        m_zoom = m_zoom <= 0.0 ? 0.75 : qMax(0.25, m_zoom - 0.25);
-        m_zoomSlider->setValue(qRound(m_zoom * 100));
-        updateImageView();
+        // Leaving fit starts from 100%, so the first step lands on 75%.
+        const double base = m_zoom <= 0.0 ? 1.0 : m_zoom;
+        setZoom(qMax(0.25, base - 0.25));
     });
     bar->addWidget(zoomOut);
     m_zoomSlider = new QSlider(Qt::Horizontal, m_imageBar);
     m_zoomSlider->setRange(25, 400);
-    m_zoomSlider->setValue(0); // 0 = fit (special-cased)
     m_zoomSlider->setAccessibleName(tr("Image zoom"));
+    // The slider holds an explicit zoom only. While fit is active it is
+    // parked at 100% and disabled — the old design stored 0 (= fit) in a
+    // 25–400 range, which clamps to 25 and silently rendered 25%.
+    m_zoomSlider->setValue(100);
+    m_zoomSlider->setEnabled(false);
     connect(m_zoomSlider, &QSlider::valueChanged, this, [this](int value) {
-        m_zoom = value <= 0 ? 0.0 : value / 100.0;
+        // A drag is always an explicit zoom; setZoom keeps the widgets in step.
+        m_zoom = value / 100.0;
         updateImageView();
     });
     bar->addWidget(m_zoomSlider, 1);
@@ -566,9 +567,8 @@ QWidget *PreviewPane::pageImage()
     zoomIn->setAccessibleName(tr("Zoom in"));
     zoomIn->setToolTip(tr("Zoom in"));
     connect(zoomIn, &QToolButton::clicked, this, [this] {
-        m_zoom = m_zoom <= 0.0 ? 1.25 : qMin(4.0, m_zoom + 0.25);
-        m_zoomSlider->setValue(qRound(m_zoom * 100));
-        updateImageView();
+        const double base = m_zoom <= 0.0 ? 1.0 : m_zoom;
+        setZoom(qMin(4.0, base + 0.25));
     });
     bar->addWidget(zoomIn);
     m_zoomFitBtn = new QToolButton(m_imageBar);
@@ -580,12 +580,16 @@ QWidget *PreviewPane::pageImage()
     m_zoomFitBtn->setToolTip(tr("Fit to width / 100%"));
     connect(m_zoomFitBtn, &QToolButton::toggled, this, [this](bool fit) {
         m_zoomFitBtn->setText(fit ? tr("Fit") : tr("100%"));
+        if (m_zoomSlider) {
+            const QSignalBlocker blocker(m_zoomSlider);
+            m_zoomSlider->setValue(100); // manual zoom starts from 100% on both ends
+            m_zoomSlider->setEnabled(!fit);
+        }
         m_zoom = fit ? 0.0 : 1.0;
-        m_zoomSlider->setValue(fit ? 0 : 100);
         updateImageView();
     });
     bar->addWidget(m_zoomFitBtn);
-    m_zoomLabel = UiHelpers::makeHint(QStringLiteral("100%"), m_imageBar, /*richText=*/false);
+    m_zoomLabel = UiHelpers::makeHint(tr("Fit"), m_imageBar, /*richText=*/false);
     bar->addWidget(m_zoomLabel);
     layout->addWidget(m_imageBar);
 
@@ -614,6 +618,22 @@ QWidget *PreviewPane::pageImage()
     m_blurLabel->hide();
     m_blurLabel->installEventFilter(this);
     return page;
+}
+
+void PreviewPane::setZoom(double zoom)
+{
+    m_zoom = zoom;
+    if (m_zoomFitBtn && m_zoomFitBtn->isChecked()) {
+        const QSignalBlocker blocker(m_zoomFitBtn);
+        m_zoomFitBtn->setChecked(false);
+        m_zoomFitBtn->setText(tr("100%"));
+    }
+    if (m_zoomSlider) {
+        const QSignalBlocker blocker(m_zoomSlider);
+        m_zoomSlider->setEnabled(true);
+        m_zoomSlider->setValue(qRound(zoom * 100));
+    }
+    updateImageView();
 }
 
 void PreviewPane::updateImageView()
@@ -763,14 +783,9 @@ QWidget *PreviewPane::pageFiles()
     m_filesList->setAccessibleName(tr("Copied files"));
     m_filesList->setSelectionMode(QAbstractItemView::NoSelection);
     m_filesList->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    // File lists read as a quiet ledger: no frame, generous leading edge.
-    m_filesList->setStyleSheet(QStringLiteral(
-        "QListWidget { border: none; outline: none; background: transparent; "
-        "padding: %1px %2px; }"
-        "QListWidget::item { padding: 8px 0; min-height: %3px; }")
-        .arg(DesignTokens::SpaceL)
-        .arg(DesignTokens::SpaceL * 2)
-        .arg(DesignTokens::TouchTargetCompact));
+    // The shared quiet list style — this used to be the one hand-rolled
+    // sheet, a third list look next to quick paste and the palette.
+    UiHelpers::styleItemList(m_filesList);
     return m_filesList;
 }
 
@@ -798,8 +813,7 @@ void PreviewPane::applySearchHighlights()
         return;
 
     const QString lower = text.toLower();
-    QColor fill = m_textEdit->palette().color(QPalette::Highlight);
-    fill.setAlpha(80);
+    const QColor fill = DesignTokens::searchHighlightFill(m_textEdit->palette(), /*selected=*/false);
     QList<QTextEdit::ExtraSelection> selections;
     for (const QString &term : m_searchTerms) {
         const QString needle = term.toLower();
@@ -988,9 +1002,11 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
                     for (const QString &c : cols) {
                         // Rich text has no palette() roles, so the outline color
                         // is resolved here instead of silently doing nothing.
-                        swatchesList << QStringLiteral("<span style=\"background:%1; border:1px solid %2; padding:0 8px; margin-right:4px; border-radius:%3px;\">%1</span>")
+                        swatchesList << QStringLiteral("<span style=\"background:%1; border:1px solid %2; padding:0 %4px; margin-right:%5px; border-radius:%3px;\">%1</span>")
                                             .arg(c, borderColor)
-                                            .arg(DesignTokens::RadiusM);
+                                            .arg(DesignTokens::RadiusM)
+                                            .arg(DesignTokens::SpaceS)
+                                            .arg(DesignTokens::SpaceXs);
                     }
                     extraMeta += QStringLiteral("<br/>🎨 ") + swatchesList.join(QStringLiteral(" "));
                 }
@@ -1027,9 +1043,14 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
             return;
         }
         m_image = image;
-        if (m_zoomSlider)
-            m_zoomSlider->setValue(0);
+        // Every image opens in fit mode: park the slider (100%, disabled)
+        // instead of writing the fit sentinel into its 25-400 range.
         m_zoom = 0.0;
+        if (m_zoomSlider) {
+            const QSignalBlocker blocker(m_zoomSlider);
+            m_zoomSlider->setValue(100);
+            m_zoomSlider->setEnabled(false);
+        }
         if (m_zoomFitBtn) {
             QSignalBlocker blocker(m_zoomFitBtn);
             m_zoomFitBtn->setChecked(true);

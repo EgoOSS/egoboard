@@ -180,12 +180,17 @@ DashboardBarChart::DashboardBarChart(QWidget *parent)
 {
     setFocusPolicy(Qt::StrongFocus); // Tab reaches the chart, arrows move
     setMinimumHeight(DesignTokens::DashboardActivityMinHeight);
+    setMouseTracking(true); // hover highlights the bar under the pointer
 }
 
-void DashboardBarChart::setBars(const QVector<QPair<QString, int>> &bars)
+void DashboardBarChart::setBars(const QVector<QPair<QString, int>> &bars, int todayIndex)
 {
     m_bars = bars;
     m_focusedBar = bars.isEmpty() ? -1 : bars.size() - 1;
+    // Only the day chart knows which bar is today; the "today" rendering is
+    // reserved for that bar, not for whichever bar happens to be tallest.
+    m_todayBar = bars.isEmpty() ? -1 : qBound(-1, todayIndex, bars.size() - 1);
+    m_hoveredBar = -1;
     update();
 }
 
@@ -243,7 +248,7 @@ QRect DashboardBarChart::barRect(int index) const
     const int n = m_bars.size();
     if (index < 0 || index >= n)
         return {};
-    const QFontMetrics captions(TextAppearance::withFontPointDelta(font(), -3));
+    const QFontMetrics captions(DesignTokens::microFont(font()));
     const DesignTokens::TimelineGeometry geometry =
         DesignTokens::timelineGeometry(size(), n, captions.height());
     int maxCount = 1;
@@ -267,7 +272,7 @@ void DashboardBarChart::paintEvent(QPaintEvent *)
     painter.setBrush(palette().color(QPalette::Base));
     painter.drawRoundedRect(rect(), DesignTokens::RadiusL, DesignTokens::RadiusL);
 
-    const QFont captions = TextAppearance::withFontPointDelta(font(), -3);
+    const QFont captions = DesignTokens::microFont(font());
     const QFontMetrics captionMetrics(captions);
     const DesignTokens::TimelineGeometry geometry =
         DesignTokens::timelineGeometry(size(), n, captionMetrics.height());
@@ -280,8 +285,8 @@ void DashboardBarChart::paintEvent(QPaintEvent *)
         const int count = m_bars.at(i).second;
         DesignTokens::TimelineBarState state;
         state.count = count;
-        state.today = count == maxCount && count > 0;
-        state.hovered = false;
+        state.today = i == m_todayBar;
+        state.hovered = i == m_hoveredBar;
         state.selected = i == m_focusedBar && hasFocus();
         state.hoverStrength = 1.0;
         painter.setPen(Qt::NoPen);
@@ -369,6 +374,27 @@ void DashboardBarChart::mousePressEvent(QMouseEvent *event)
     QWidget::mousePressEvent(event);
 }
 
+void DashboardBarChart::mouseMoveEvent(QMouseEvent *event)
+{
+    // The bar under the pointer answers before it is clicked, the same way
+    // the timeline strip does.
+    const int index = DesignTokens::timelineBarAt(size(), m_bars.size(), event->pos());
+    if (index != m_hoveredBar) {
+        m_hoveredBar = index;
+        update();
+    }
+    QWidget::mouseMoveEvent(event);
+}
+
+void DashboardBarChart::leaveEvent(QEvent *event)
+{
+    if (m_hoveredBar != -1) {
+        m_hoveredBar = -1;
+        update();
+    }
+    QWidget::leaveEvent(event);
+}
+
 QString DashboardPanel::activityTitle()
 {
     return tr("Activity — entries per day (last 14 days)");
@@ -427,8 +453,11 @@ DashboardPanel::DashboardPanel(IClipboardStorage *storage, QWidget *parent)
         tr("Local-only aggregates over the clipboard history — no entry text is shown."));
 
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(DesignTokens::SpacePage, DesignTokens::SpacePage,
-                               DesignTokens::SpacePage, DesignTokens::SpacePage);
+    // One margin rhythm: the host (dashboard dialog, Settings ▸ Usage) already
+    // carries the page margin, so the panel only insets its content by the
+    // same small amount as the knob pages inside their scroll areas.
+    layout->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceS,
+                               DesignTokens::SpaceS, DesignTokens::SpaceS);
     layout->setSpacing(DesignTokens::SectionSpacing);
 
     // Header: one clear "Usage" heading with the aggregate line under it and
@@ -560,7 +589,9 @@ void DashboardPanel::rebuild()
             bars.append({shortDayLabel(day.dayStartMs, i == n - 1, i == n - 2), day.count});
         }
         m_dayChart = new DashboardBarChart(m_content);
-        m_dayChart->setBars(bars);
+        // Oldest first: the last bar is today, and only that one renders as
+        // "today" — not whichever bar happens to be tallest.
+        m_dayChart->setBars(bars, bars.isEmpty() ? -1 : bars.size() - 1);
         int total = 0;
         for (const auto &bar : bars)
             total += bar.second;
@@ -588,12 +619,7 @@ void DashboardPanel::rebuild()
     {
         // Top apps get the same card language as the charts: a Base surface,
         // one hairline and a quiet list inside a generous padding.
-        auto *card = new QFrame(m_content);
-        card->setObjectName(QStringLiteral("dashboardTopApps"));
-        card->setStyleSheet(QStringLiteral(
-            "QFrame#dashboardTopApps { background: palette(base); "
-            "border: 1px solid palette(mid); border-radius: %1px; }")
-            .arg(DesignTokens::RadiusXl));
+        QFrame *card = UiHelpers::makeSurface(m_content, DesignTokens::RadiusXl);
         auto *cardLayout = new QVBoxLayout(card);
         cardLayout->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceL,
                                       DesignTokens::SpaceL, DesignTokens::SpaceL);

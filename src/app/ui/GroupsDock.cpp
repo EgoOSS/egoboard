@@ -290,8 +290,10 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
     // One quiet title rule and a hairline under the action row; the dock
     // title carries the panel name without a filled header bar.
     setStyleSheet(QStringLiteral(
-        "QDockWidget::title { padding: 8px 12px; font-weight: 600; }"
-        "QToolBar { border: none; border-bottom: 1px solid palette(mid); }"));
+                      "QDockWidget::title { padding: %1px %2px; font-weight: 600; }"
+                      "QToolBar { border: none; border-bottom: 1px solid palette(mid); }")
+                      .arg(DesignTokens::SpaceS)
+                      .arg(DesignTokens::SpaceM));
 
     auto *container = new QWidget(this);
     auto *layout = new QVBoxLayout(container);
@@ -303,12 +305,15 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
     toolbar->setMovable(false);
     toolbar->setIconSize(QSize(DesignTokens::IconS, DesignTokens::IconS));
     toolbar->setMinimumHeight(DesignTokens::TouchTargetCompact);
-    // A quiet row of flat actions, not a second title bar.
+    // A quiet row of flat actions, not a second title bar. Hover/pressed/
+    // focus stay with the platform style (Breeze paints the subtle wash);
+    // only the chrome (no border, compact padding, shared radius) is set.
     toolbar->setStyleSheet(QStringLiteral(
-        "QToolBar { border: none; background: transparent; padding: 0; }"
-        "QToolButton { padding: 4px 8px; border-radius: %1px; }"
-        "QToolButton:hover { background: palette(highlight); }")
-        .arg(DesignTokens::RadiusM));
+                               "QToolBar { border: none; background: transparent; padding: 0; }"
+                               "QToolButton { padding: %1px %2px; border-radius: %3px; }")
+                               .arg(DesignTokens::SpaceXs)
+                               .arg(DesignTokens::SpaceS)
+                               .arg(DesignTokens::RadiusM));
     QAction *newAction = toolbar->addAction(QIcon::fromTheme(QStringLiteral("list-add")),
                                             tr("New group"));
     connect(newAction, &QAction::triggered, this, &GroupsDock::newGroup);
@@ -332,13 +337,7 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
         tr("Select a group to filter history. Use the arrow keys to navigate and expand groups."));
     m_defaultTreeIndentation = m_tree->indentation();
     m_tree->setHeaderHidden(true);
-    m_tree->setStyleSheet(QStringLiteral(
-        "QTreeView { border: none; background: transparent; }"
-        "QTreeView::item { padding: 6px 8px; border-radius: %1px; min-height: %2px; }"
-        "QTreeView::item:selected { background: palette(highlight); "
-        "color: palette(highlighted-text); }")
-        .arg(DesignTokens::RadiusM)
-        .arg(DesignTokens::TouchTargetCompact));
+    UiHelpers::styleQuietTree(m_tree);
     m_tree->setDragDropMode(QAbstractItemView::DragDrop);
     m_tree->setDragEnabled(true);
     m_tree->setAcceptDrops(true);

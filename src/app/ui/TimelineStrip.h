@@ -21,7 +21,7 @@ class TimelineStrip : public QWidget {
 
 public:
     explicit TimelineStrip(IClipboardStorage *storage, QWidget *parent = nullptr);
-    void setFilter(const FilterSpec &filter);
+    void setFilter(const FilterSpec &filter); // clears stale bins, recounts on the next event-loop turn
     // The day filter was dropped somewhere else (date preset, "Any time"):
     // stop showing a clicked bar as active.
     void clearSelection();
@@ -57,8 +57,10 @@ protected:
     void focusInEvent(QFocusEvent *event) override;
 signals:
     void daySelected(qint64 fromMs, qint64 toMs); // emits range for clicked bar, 0/0 = clear
+    void countsChanged(); // deferred recount finished; combo rows can refresh
 private:
     void recompute();
+    void scheduleRecompute();
     // Moves the hover highlight (with the capped transition) to another bar.
     void setHovered(int index);
     // Moves the keyboard cursor and announces it to assistive tech.
@@ -73,6 +75,7 @@ private:
     FilterSpec m_filter;
     struct DayBin { qint64 dayStartMs = 0; int count = 0; };
     QVector<DayBin> m_bins;
+    int m_recomputeGeneration = 0;
     int m_hovered = -1;
     int m_selected = -1;
     int m_focusedBar = -1; // keyboard cursor

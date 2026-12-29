@@ -17,13 +17,17 @@
 #include "SettingsDialog.h"
 #include "SettingsManager.h"
 #include "StorageManager.h"
+#include "TimelineStrip.h"
 
+#include <QAbstractItemModel>
 #include <QAction>
 #include <QApplication>
+#include <QItemSelectionModel>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QListView>
 #include <QListWidget>
@@ -150,6 +154,8 @@ private slots:
     void flow6RestoreMissingBackupWarnsBeforeOverwrite();
     void focusAreasAndModalFocusRestoration();
     void cheatsheetAndSearchShortcutsWorkFromFocusedViews();
+    void tabOrderFollowsTheVisualLayout();
+    void narrowShellIsReachableByResize();
 
 private:
     std::unique_ptr<EnvRestore> m_envRestore;
@@ -624,6 +630,135 @@ void TestTaskFlows::cheatsheetAndSearchShortcutsWorkFromFocusedViews()
     QCOMPARE(window.focusWidget(), list);
     QTest::keyClick(list, Qt::Key_Slash);
     QCOMPARE(window.focusWidget(), search);
+}
+
+void TestTaskFlows::tabOrderFollowsTheVisualLayout()
+{
+    // Tab must walk the header in the order it is painted on screen —
+    // search row, command bar, timeline — and reach the history list next.
+    // The command bar is constructed after the list it sits above, so
+    // without an explicit chain its buttons land at the far end of the tab
+    // sequence instead.
+    IsolatedContext env;
+    QVERIFY(env.init(/*startCtx=*/true));
+    QVERIFY(env.addText(QStringLiteral("tab-order fixture"), 1700000001000LL) > 0);
+
+    MainWindow window(*env.ctx);
+    window.resize(1200, 760);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&window));
+
+    QLineEdit *search = findSearchField(&window, MainWindow::tr("Search history"));
+    QListView *list = findHistoryList(&window);
+    auto *timeline = window.findChild<TimelineStrip *>();
+    auto *preview = window.findChild<PreviewPane *>();
+    QVERIFY(search && list && timeline && preview);
+
+    QToolButton *filtersButton = nullptr;
+    QToolButton *savedSearches = nullptr;
+    for (QToolButton *button : window.findChildren<QToolButton *>()) {
+        if (button->accessibleName() == MainWindow::tr("Filter options"))
+            filtersButton = button;
+        if (button->accessibleName() == MainWindow::tr("Saved searches"))
+            savedSearches = button;
+    }
+    QVERIFY(filtersButton && savedSearches);
+
+    // Command-bar buttons in painted order (More sits between Groups and
+    // Settings), walked straight off the bar's layout.
+    QList<QWidget *> barButtons;
+    if (QWidget *bar = window.findChild<QWidget *>(QStringLiteral("commandBar"))) {
+        const auto *barLayout = bar->layout();
+        for (int i = 0; barLayout && i < barLayout->count(); ++i) {
+            if (auto *button = qobject_cast<QToolButton *>(barLayout->itemAt(i)->widget()))
+                barButtons << button;
+        }
+    }
+    QCOMPARE(barButtons.size(), 8); // Paste, Copy, Pin, Delete, Pinned only, Groups, More, Settings
+
+    // A selection enables the primary command buttons (Paste/Copy/Pin/Delete
+    // stay disabled without one, and focus navigation skips disabled stops).
+    if (QAbstractItemModel *model = list->model()) {
+        list->selectionModel()->select(model->index(0, 0),
+                                       QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        list->setCurrentIndex(model->index(0, 0));
+    }
+    QTest::qWait(20);
+
+    // Expected stops in visual order (the filter row is collapsed by default).
+    QList<QWidget *> expected;
+    expected << search << filtersButton << savedSearches << barButtons << timeline << list;
+
+    search->setFocus(Qt::TabFocusReason);
+    QCOMPARE(window.focusWidget(), search);
+    for (QWidget *stop : expected) {
+        QCOMPARE(QApplication::focusWidget(), stop);
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
+    }
+
+    // The stop after the list is the preview — the walk left the header for
+    // the content area, never cycling straight back to the search field.
+    QVERIFY(window.focusWidget() != search);
+    QVERIFY(preview->isAncestorOf(window.focusWidget()) || window.focusWidget() == preview);
+}
+
+
+
+void TestTaskFlows::narrowShellIsReachableByResize()
+{
+    // The labeled command bar was the widest row in the window and held the
+    // window's minimum at ~840 px, so the 720 px Narrow shell (floating preview
+    // drawer, groups overlay, icon-only bar) could never be reached by
+    // resizing — dead responsive code. Labels must give way to icons before
+    // the bar can force a minimum above the breakpoint.
+    IsolatedContext env;
+    QVERIFY(env.init(/*startCtx=*/true));
+    QVERIFY(env.addText(QStringLiteral("narrow-shell fixture"), 1700000001000LL) > 0);
+
+    MainWindow window(*env.ctx);
+    window.resize(1200, 800);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTest::qWait(50);
+
+    // Wide window: labeled primary buttons (More always keeps its label).
+    QToolButton *more = nullptr;
+    QList<QToolButton *> primary;
+    if (QWidget *bar = window.findChild<QWidget *>(QStringLiteral("commandBar"))) {
+        for (QToolButton *button : bar->findChildren<QToolButton *>()) {
+            if (button->accessibleName() == MainWindow::tr("More actions"))
+                more = button;
+            else
+                primary << button;
+        }
+    }
+    QVERIFY(more && !primary.isEmpty());
+    for (QToolButton *button : primary)
+        QCOMPARE(button->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+
+    // One resize straight into the narrow range — no second attempt needed:
+    // the primary buttons' minimum is their icon-only width, so the labeled
+    // bar cannot clamp the shrink (saved narrow geometry restores the same
+    // way).
+    window.resize(640, 600);
+    QTest::qWait(50);
+    QCOMPARE(window.width(), 640);
+    QVERIFY(window.width() < DesignTokens::BreakpointNarrow);
+    for (QToolButton *button : primary)
+        QCOMPARE(button->toolButtonStyle(), Qt::ToolButtonIconOnly);
+    QCOMPARE(more->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+    // Narrow shell engaged: the preview lives in a floating drawer, not the
+    // wide side-by-side splitter.
+    if (QDockWidget *previewDock = window.findChild<QDockWidget *>(QStringLiteral("previewDock")))
+        QVERIFY(previewDock->isFloating());
+
+    // Growing back restores the labeled bar.
+    window.resize(1200, 800);
+    QTest::qWait(50);
+    for (QToolButton *button : primary)
+        QCOMPARE(button->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
 }
 
 QTEST_MAIN(TestTaskFlows)

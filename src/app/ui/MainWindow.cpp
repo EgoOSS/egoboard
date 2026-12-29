@@ -485,9 +485,10 @@ void MainWindow::buildUi()
     m_commandBar = new QWidget(central);
     m_commandBar->setObjectName(QStringLiteral("commandBar"));
     auto *barLayout = new QHBoxLayout(m_commandBar);
-    barLayout->setContentsMargins(DesignTokens::HeaderPaddingH, 0,
-                                 DesignTokens::HeaderPaddingH, 0);
-    barLayout->setSpacing(DesignTokens::SpaceXs);
+    // Flush with the search field above: both header rows start at the same
+    // x, so the search box and the pill buttons read as one aligned column.
+    barLayout->setContentsMargins(0, 0, 0, 0);
+    barLayout->setSpacing(DesignTokens::SpaceS);
 
     auto addCommand = [&](QAction *action) {
         auto *button = new QToolButton(m_commandBar);
@@ -631,6 +632,34 @@ void MainWindow::buildUi()
     layout->insertWidget(1, m_commandBar);
     m_commandBar->setFixedHeight(DesignTokens::CommandBarHeight);
 
+    // Measure the labeled bar once, at its all-labels width: the label→icon
+    // collapse in updateFilterBarMode compares against this number, so the
+    // threshold adapts to the real font size and translated labels rather
+    // than a magic pixel constant. Measured while unshown by activating the
+    // bar's layout directly; sizeHint (not minimumSizeHint) because the
+    // button minimums below deliberately no longer carry the label width.
+    {
+        for (QToolButton *button : m_commandButtons)
+            button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        if (auto *barLayout = m_commandBar->layout()) {
+            barLayout->activate();
+            m_commandBarLabeledMinWidth = m_commandBar->sizeHint().width();
+        }
+        const bool preferIcons = m_ctx.settings()->toolbarIconOnly();
+        for (QToolButton *button : m_commandButtons)
+            button->setToolButtonStyle(preferIcons ? Qt::ToolButtonIconOnly
+                                                  : Qt::ToolButtonTextBesideIcon);
+        // The labeled bar must not hold the window's minimum at its full
+        // width: floor each primary button at its icon-only width so a saved
+        // narrow window restores in one shot (a single resize otherwise gets
+        // clamped once before the collapse engages). Labels never render
+        // squeezed: updateFilterBarMode drops them to icons exactly when the
+        // bar stops fitting.
+        const int iconFloor = DesignTokens::IconM + 2 * DesignTokens::PillPaddingH;
+        for (QToolButton *button : m_commandButtons)
+            button->setMinimumWidth(iconFloor);
+    }
+
     // --- groups dock --------------------------------------------------------
     m_groupsDock = new GroupsDock(m_ctx.bookmarks(), this, m_ctx.storage());
     addDockWidget(Qt::LeftDockWidgetArea, m_groupsDock);
@@ -674,6 +703,49 @@ void MainWindow::buildUi()
     // Wide breakpoint so the preview starts beside the list, not in a drawer.
     resize(1100, 720);
     updateActionStates();
+    applyTabOrder();
+}
+
+void MainWindow::applyTabOrder()
+{
+    // The command bar and the chip row are built after the list they sit
+    // above, so the default construction-order focus chain put them at the
+    // far end of the Tab sequence. Splice one explicit chain that matches
+    // the visual stack: search row, filter combos (skipped while collapsed),
+    // command bar, filter chips (re-run when they rebuild), timeline, list.
+    // The preview and the bulk bar keep their construction order after the
+    // list. Hidden widgets are skipped by focus navigation, so the chain
+    // works at every responsive width.
+    QWidget *previous = m_search;
+    const auto chain = [&](QWidget *next) {
+        if (previous && next)
+            setTabOrder(previous, next);
+        if (next)
+            previous = next;
+    };
+    chain(m_filtersButton);
+    chain(m_savedSearchesButton);
+    chain(m_typeCombo);
+    chain(m_dateCombo);
+    chain(m_appCombo);
+    chain(m_tagCombo);
+    chain(m_sortCombo);
+    // Command bar: walk the bar layout, not the button vector, so the chain
+    // keeps the visual order (More sits between Groups and Settings).
+    if (m_commandBar && m_commandBar->layout()) {
+        const auto *barLayout = m_commandBar->layout();
+        for (int i = 0; i < barLayout->count(); ++i) {
+            if (QWidget *widget = barLayout->itemAt(i)->widget())
+                chain(widget);
+        }
+    }
+    // Filter chips are rebuilt dynamically: splice whatever is present.
+    for (int i = 0; m_chipLayout && i < m_chipLayout->count(); ++i) {
+        if (QWidget *widget = m_chipLayout->itemAt(i)->widget())
+            chain(widget);
+    }
+    chain(m_timeline);
+    chain(m_list);
 }
 
 void MainWindow::connectSignals()
@@ -703,6 +775,7 @@ void MainWindow::connectSignals()
 
     connect(m_typeCombo, &QComboBox::currentIndexChanged, this, &MainWindow::applyCurrentFilter);
     if (m_timeline) {
+        connect(m_timeline, &TimelineStrip::countsChanged, this, &MainWindow::updateTimelineCombo);
         connect(m_timeline, &TimelineStrip::daySelected, this, [this](qint64 from, qint64 to){
             // The timeline picked the day itself: set the range without going
             // through the combo's "Custom range…" entry, which would open the
@@ -2357,10 +2430,18 @@ void MainWindow::updateFilterBarMode()
         m_filtersButton->setText(count > 0 ? tr("Filters (%1)").arg(count) : tr("Filters"));
     }
     // Keep the command bar inside a narrow window: labels give way to icons
-    // before the bar can overflow the right edge.
+    // before the bar can force the window's minimum above the narrow
+    // breakpoint (the all-labels bar is the widest row in the window — with
+    // it clamped the 720 px Narrow shell was unreachable by resizing, which
+    // is why the threshold is measured, not a constant). "More" keeps its
+    // label at every width: it is the only entry point to the secondary
+    // actions. The 2 × SpaceS slack keeps a bar that merely exactly fits
+    // from flipping between the two styles at one width.
     if (!m_commandButtons.isEmpty()) {
-        const bool iconOnly = m_shellMode == DesignTokens::ShellMode::Narrow
-                             || m_ctx.settings()->toolbarIconOnly();
+        const int available = qMax(0, width() - 2 * DesignTokens::ShellMargin);
+        const bool labelsFit = m_commandBarLabeledMinWidth > 0
+            && m_commandBarLabeledMinWidth + 2 * DesignTokens::SpaceS <= available;
+        const bool iconOnly = m_ctx.settings()->toolbarIconOnly() || !labelsFit;
         for (QToolButton *button : m_commandButtons)
             button->setToolButtonStyle(iconOnly ? Qt::ToolButtonIconOnly
                                                : Qt::ToolButtonTextBesideIcon);
@@ -2443,6 +2524,9 @@ void MainWindow::rebuildFilterChips()
         m_chipLayout->insertWidget(m_chipLayout->count() - 1, clearAll);
     }
     m_chipRow->setVisible(!chips.isEmpty());
+    // New chips are created after the window: put them back into the visual
+    // Tab position (between the command bar and the timeline).
+    applyTabOrder();
 }
 
 void MainWindow::clearTypeFilter()

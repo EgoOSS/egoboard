@@ -150,6 +150,7 @@ private slots:
     void polishedDialogsConstructAndPaintOffscreen();
     void appearancePreviewPaintsLiveTileAccentAndRows();
     void referenceTableAndDashboardHeightsFollowTokens();
+    void dateRangeDialogSaysSoWhenReversed();
     void filterChipEnterSpaceClearThisFilter();
     void timelineHeightFollowsTheFont();
     void popupElevationAndShadowAreShared();
@@ -172,6 +173,7 @@ private slots:
     void timelineAccessibleNamesBars();
     void timelineCollapsesBelowItsWidth();
     void timelineDayOptionsFeedNarrowCombo();
+    void timelineSearchCountsFollowTheListQuery();
     void groupsOverlayDrawerFloats();
     void safeHtmlViewRefusesLocalResources();
     void touchScrollGrabbedOnViewport();
@@ -198,6 +200,9 @@ private slots:
     void filterChipExposesAccessibleButtonAndPressAction();
     void settingsSidebarSkipsHeaderRowOnKeyboardNavigation();
     void appearancePreviewAndDialogsExposeAccessibleMetadata();
+    void sharedHairlineBarsFooterHintsAndTreesUsePaletteRoles();
+    void lightDarkAndHighContrastPalettesKeepContrastFloors();
+    void groupsTreeAndDashboardCardUseSharedSurfaces();
 };
 
 void TestUiDesign::delegateTextRolesKeepTheirContrastFloor()
@@ -1609,6 +1614,40 @@ void TestUiDesign::timelineDayOptionsFeedNarrowCombo()
     QVERIFY(strip.barDayStart(13) > 0);
 }
 
+void TestUiDesign::timelineSearchCountsFollowTheListQuery()
+{
+    // P9-25a: day bins use the same FTS membership as the history list, and
+    // setFilter clears the previous counts until the deferred recount lands.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    StorageManager storage(dir.filePath(QStringLiteral("timeline-search.db")));
+
+    auto insert = [&](const QByteArray &hash, const QString &text, qint64 timestamp) {
+        ClipboardRecord record = makeTimelineRecord(hash, timestamp);
+        record.textData = text;
+        record.preview = text;
+        record.sizeBytes = text.size();
+        QVERIFY(storage.insertOrUpdate(record) != 0);
+    };
+    insert(QByteArrayLiteral("ts-alpha"), QStringLiteral("alpha only"), dayRecordMs(0));
+    insert(QByteArrayLiteral("ts-both"), QStringLiteral("alpha beta extra"), dayRecordMs(0));
+    insert(QByteArrayLiteral("ts-beta"), QStringLiteral("beta only"), dayRecordMs(1));
+
+    TimelineStrip strip(&storage);
+    QCOMPARE(strip.dayOptions().size(), 2);
+
+    FilterSpec filter;
+    filter.searchText = QStringLiteral("alpha beta");
+    QSignalSpy ready(&strip, &TimelineStrip::countsChanged);
+    strip.setFilter(filter);
+    QCOMPARE(strip.dayOptions().size(), 0); // stale bins are not shown as current
+    QTRY_COMPARE(ready.count(), 1);
+    const QVector<TimelineStrip::DayOption> options = strip.dayOptions();
+    QCOMPARE(options.size(), 1);
+    QCOMPARE(options.at(0).label, QStringLiteral("Today"));
+    QCOMPARE(options.at(0).count, 1); // AND terms, not the phrase "alpha beta"
+}
+
 void TestUiDesign::groupsOverlayDrawerFloats()
 {
     // U10 groups overlay: off Wide the dock floats as a drawer (drawer width
@@ -2673,6 +2712,157 @@ void TestUiDesign::appearancePreviewAndDialogsExposeAccessibleMetadata()
     for (QPushButton *btn : imageDlg.findChildren<QPushButton *>())
         QVERIFY2(btn->minimumHeight() >= DesignTokens::TouchTargetCompact,
                  qPrintable(btn->text()));
+}
+
+void TestUiDesign::sharedHairlineBarsFooterHintsAndTreesUsePaletteRoles()
+{
+    QWidget bar;
+    bar.setObjectName(QStringLiteral("previewHeaderBar"));
+    UiHelpers::styleHairlineBar(&bar);
+    QVERIFY(bar.styleSheet().contains(QStringLiteral("palette(base)")));
+    QVERIFY(bar.styleSheet().contains(QStringLiteral("palette(mid)")));
+    QVERIFY(bar.styleSheet().contains(QStringLiteral("#previewHeaderBar")));
+    QVERIFY(!bar.styleSheet().contains(QRegularExpression(QStringLiteral("#[0-9a-fA-F]{6}"))));
+
+    QLabel footer;
+    UiHelpers::styleFooterHint(&footer, DesignTokens::SpaceS);
+    QVERIFY(footer.styleSheet().contains(QStringLiteral("palette(mid)")));
+    QVERIFY(footer.styleSheet().contains(
+        QStringLiteral("padding-top: %1px").arg(DesignTokens::SpaceS)));
+
+    QTreeView tree;
+    UiHelpers::styleQuietTree(&tree);
+    QVERIFY(tree.styleSheet().contains(QStringLiteral("palette(highlight)")));
+    QVERIFY(tree.styleSheet().contains(QStringLiteral("palette(highlighted-text)")));
+    QVERIFY(tree.styleSheet().contains(
+        QStringLiteral("padding: %1px %2px")
+            .arg(DesignTokens::ItemPaddingV)
+            .arg(DesignTokens::SpaceS)));
+    QVERIFY(tree.styleSheet().contains(
+        QStringLiteral("min-height: %1px").arg(DesignTokens::TouchTargetCompact)));
+}
+
+void TestUiDesign::lightDarkAndHighContrastPalettesKeepContrastFloors()
+{
+    const auto assertFloors = [](const QPalette &palette, const QString &label) {
+        const QPalette readable = TextAppearance::applyOverrides(palette, {});
+        QVERIFY2(TextAppearance::contrastRatio(readable.color(QPalette::Text),
+                                               readable.color(QPalette::Base))
+                     >= TextAppearance::kTextContrastRatio,
+                 qPrintable(label));
+        QVERIFY2(TextAppearance::contrastRatio(readable.color(QPalette::WindowText),
+                                               readable.color(QPalette::Window))
+                     >= TextAppearance::kTextContrastRatio,
+                 qPrintable(label));
+        QVERIFY2(TextAppearance::contrastRatio(
+                     DesignTokens::previewTextColor(readable, false, true),
+                     readable.color(QPalette::Base))
+                     >= TextAppearance::kTextContrastRatio,
+                 qPrintable(label));
+        QVERIFY2(TextAppearance::contrastRatio(DesignTokens::rowAccent(readable),
+                                               readable.color(QPalette::Highlight))
+                     >= TextAppearance::kTextContrastRatio,
+                 qPrintable(label));
+        QVERIFY2(TextAppearance::contrastRatio(
+                     DesignTokens::groupCountTextColor(readable, false),
+                     readable.color(QPalette::Base))
+                     >= TextAppearance::kTextContrastRatio,
+                 qPrintable(label));
+    };
+
+    bool sawLight = false;
+    bool sawDark = false;
+    const QVector<Scheme> schemes = installedSchemes();
+    QVERIFY2(!schemes.isEmpty(), "no KDE color schemes installed to discover");
+    for (const Scheme &scheme : schemes) {
+        const int lightness = scheme.palette.color(QPalette::Base).lightness();
+        if (lightness >= 128)
+            sawLight = true;
+        else
+            sawDark = true;
+        assertFloors(scheme.palette, scheme.id);
+    }
+    QVERIFY2(sawLight, "no light installed scheme (Base lightness >= 128)");
+    QVERIFY2(sawDark, "no dark installed scheme (Base lightness < 128)");
+
+    // No high-contrast *.colors file is required on the host: a synthetic
+    // black/white/yellow palette stands in for the missing optional resource.
+    QPalette highContrast;
+    highContrast.setColor(QPalette::Window, Qt::black);
+    highContrast.setColor(QPalette::WindowText, Qt::white);
+    highContrast.setColor(QPalette::Base, Qt::black);
+    highContrast.setColor(QPalette::AlternateBase, QColor(20, 20, 20));
+    highContrast.setColor(QPalette::Text, Qt::white);
+    highContrast.setColor(QPalette::Button, Qt::black);
+    highContrast.setColor(QPalette::ButtonText, Qt::white);
+    highContrast.setColor(QPalette::Highlight, Qt::yellow);
+    highContrast.setColor(QPalette::HighlightedText, Qt::black);
+    highContrast.setColor(QPalette::Mid, QColor(80, 80, 80));
+    highContrast.setColor(QPalette::PlaceholderText, QColor(180, 180, 180));
+    assertFloors(highContrast, QStringLiteral("synthetic-high-contrast"));
+}
+
+void TestUiDesign::groupsTreeAndDashboardCardUseSharedSurfaces()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    StorageManager storage(dir.filePath(QStringLiteral("visual-groups.db")));
+    BookmarkManager bookmarks(storage.database());
+    GroupsDock dock(&bookmarks);
+    auto *tree = dock.findChild<QTreeView *>();
+    QVERIFY(tree);
+    QTreeView expected;
+    UiHelpers::styleQuietTree(&expected);
+    QCOMPARE(tree->styleSheet(), expected.styleSheet());
+
+    QVERIFY(storage.insertOrUpdate(makeSettingsProbeRecord(
+                QByteArrayLiteral("visual-dash"), QStringLiteral("dashboard fixture"),
+                QStringLiteral("firefox"), QDateTime::currentMSecsSinceEpoch()))
+            != 0);
+    DashboardPanel panel(&storage);
+    auto *topApps = panel.topAppsList();
+    QVERIFY(topApps);
+    auto *card = qobject_cast<QFrame *>(topApps->parentWidget());
+    QVERIFY(card);
+    QCOMPARE(card->objectName(), QStringLiteral("surfaceFrame"));
+    QVERIFY(card->styleSheet().contains(QStringLiteral("palette(base)")));
+    QVERIFY(card->styleSheet().contains(QStringLiteral("palette(mid)")));
+}
+
+
+void TestUiDesign::dateRangeDialogSaysSoWhenReversed()
+{
+    // A reversed range used to be silently invalid; the dialog now shows an
+    // inline warning and keeps Ok disabled until the dates are in order.
+    ExportImportDialogs::DateRangeDialog dialog;
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    const QList<QDateEdit *> edits = dialog.findChildren<QDateEdit *>();
+    QCOMPARE(edits.size(), 2);
+    QPushButton *okButton = nullptr;
+    for (QPushButton *button : dialog.findChildren<QPushButton *>()) {
+        if (button->text() == QStringLiteral("OK"))
+            okButton = button;
+    }
+    QVERIFY(okButton);
+
+    const QDate today = QDate::currentDate();
+    edits.at(0)->setDate(today); // from = today
+    edits.at(1)->setDate(today.addDays(-3)); // to = before from
+    QTest::qWait(20);
+    QVERIFY(!okButton->isEnabled());
+    QVERIFY(!dialog.range().isValid);
+    QLabel *warning = nullptr;
+    for (QLabel *label : dialog.findChildren<QLabel *>()) {
+        if (!label->text().isEmpty())
+            warning = label;
+    }
+    QVERIFY2(warning && warning->isVisible(), "reversed range shows an inline note");
+
+    edits.at(1)->setDate(today.addDays(3));
+    QTest::qWait(20);
+    QVERIFY(okButton->isEnabled());
+    QVERIFY(dialog.range().isValid);
 }
 
 QTEST_MAIN(TestUiDesign)

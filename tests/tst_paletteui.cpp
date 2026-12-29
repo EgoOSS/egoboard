@@ -41,6 +41,7 @@ private slots:
     void historyRowsCarryTypeAndSource();
     void historyRowsPaintTileAndAccent();
     void arrowKeysNavigateResultsFromSearchInput();
+    void emptyResultIsAStateNotABlankBox();
 
 private:
     QModelIndex firstRow() const;
@@ -123,7 +124,7 @@ void TestPaletteUi::narrowsCommandsWhileTyping()
     // A unique prefix resolves to the command: it acts on the selection, so the
     // hint says what Enter will do instead of listing rows.
     QCOMPARE(m_list->model()->rowCount(), 0);
-    QLabel *hint = m_palette->findChild<QLabel *>();
+    QLabel *hint = m_palette->findChild<QLabel *>(QStringLiteral("paletteFooterHint"));
     QVERIFY(hint);
     QVERIFY(hint->text().contains(QStringLiteral("Delete the selected entry")));
 
@@ -466,6 +467,35 @@ void TestPaletteUi::arrowKeysNavigateResultsFromSearchInput()
     QVERIFY(desc.contains(QStringLiteral("konsole")));
     QTest::keyClick(m_input, Qt::Key_Down);
     QCOMPARE(m_list->currentIndex().row(), 1);
+}
+
+void TestPaletteUi::emptyResultIsAStateNotABlankBox()
+{
+    ClipboardRecord record;
+    record.type = ContentType::Text;
+    record.hash = QByteArrayLiteral("hash-empty-state");
+    record.textData = QStringLiteral("konsole deployment runbook");
+    record.preview = record.textData;
+    record.timestamp = QDateTime::currentMSecsSinceEpoch();
+    record.sizeBytes = record.textData.size();
+    m_storage->insertOrUpdate(record);
+
+    m_palette->openPalette();
+    type(QStringLiteral("zzz-no-match-zzz"));
+    QCOMPARE(m_list->model()->rowCount(), 0);
+    // The result area explains itself instead of rendering blank chrome.
+    QVERIFY(!m_list->isVisible());
+    QLabel *empty = m_palette->findChild<QLabel *>(QStringLiteral("paletteEmptyHint"));
+    QVERIFY(empty);
+    QVERIFY(empty->isVisible());
+    QVERIFY2(empty->text().contains(QStringLiteral("No matches"), Qt::CaseInsensitive),
+             qPrintable(empty->text()));
+    QVERIFY(!empty->text().isEmpty());
+    // A matching query brings the list back and clears the state.
+    type(QStringLiteral("deployment"));
+    QCOMPARE(m_list->model()->rowCount(), 1);
+    QVERIFY(m_list->isVisible());
+    QVERIFY(!empty->isVisible());
 }
 
 QTEST_MAIN(TestPaletteUi)

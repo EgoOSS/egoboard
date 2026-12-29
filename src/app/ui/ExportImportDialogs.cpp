@@ -93,11 +93,33 @@ DateRangeDialog::DateRangeDialog(QWidget *parent)
     form->addRow(tr("To:"), m_to);
     layout->addLayout(form);
 
+    // A reversed range is a state, not a silent failure: say so inline and
+    // keep Ok disabled until the dates are in order.
+    m_rangeWarning = new QLabel(this);
+    m_rangeWarning->setStyleSheet(UiHelpers::warningStyle());
+    m_rangeWarning->setWordWrap(true);
+    m_rangeWarning->hide();
+    layout->addWidget(m_rangeWarning);
+
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    m_okButton = buttons->button(QDialogButtonBox::Ok);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     UiHelpers::styleDialogButtons(buttons);
     layout->addWidget(buttons);
+
+    const auto validateRange = [this] {
+        const bool valid = m_from->date() <= m_to->date();
+        if (m_okButton)
+            m_okButton->setEnabled(valid);
+        if (m_rangeWarning) {
+            m_rangeWarning->setText(tr("The start date is after the end date."));
+            m_rangeWarning->setVisible(!valid);
+        }
+    };
+    connect(m_from, &QDateEdit::dateChanged, this, [validateRange] { validateRange(); });
+    connect(m_to, &QDateEdit::dateChanged, this, [validateRange] { validateRange(); });
+    validateRange();
 }
 
 DateRange DateRangeDialog::range() const
@@ -321,6 +343,8 @@ CopyQImportDialog::CopyQImportDialog(const QString &filePath,
     layout->addWidget(new QLabel(tr("File: %1").arg(QFileInfo(filePath).fileName()), this));
 
     auto *list = new QListWidget(this);
+    list->setAccessibleName(tr("CopyQ tabs"));
+    UiHelpers::styleItemList(list);
     list->setAccessibleName(tr("CopyQ tabs preview"));
     list->setSelectionMode(QAbstractItemView::NoSelection);
     list->setAlternatingRowColors(true);
@@ -351,11 +375,10 @@ CopyQImportDialog::CopyQImportDialog(const QString &filePath,
     modeLayout->addWidget(m_overwriteRadio);
     modeLayout->addWidget(m_skipRadio);
     layout->addWidget(modeBox);
-    auto *copyqNote = new QLabel(tr("Imports stay on this device. Sensitive-looking entries are "
-                                    "flagged; encrypted CopyQ exports must be re-exported "
-                                    "without a password first."),
-                                 this);
-    copyqNote->setWordWrap(true);
+    auto *copyqNote = UiHelpers::makeHint(
+        tr("Imports stay on this device. Sensitive-looking entries are flagged; encrypted "
+           "CopyQ exports must be re-exported without a password first."),
+        this);
     layout->addWidget(copyqNote);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
@@ -386,7 +409,9 @@ RestoreBackupDialog::RestoreBackupDialog(const QStringList &backupPaths, QWidget
     m_list = new QListWidget(this);
     m_list->setAccessibleName(tr("Available backups"));
     m_list->setSelectionMode(QAbstractItemView::SingleSelection);
-    m_list->setAlternatingRowColors(true);
+    // The shared quiet list style: the framed alternating-row look was the
+    // only raw QListWidget left in the app.
+    UiHelpers::styleItemList(m_list);
     for (const QString &path : backupPaths) {
         const QFileInfo info(path);
         const QString when = info.lastModified().toString(
@@ -427,10 +452,13 @@ RestoreBackupDialog::RestoreBackupDialog(const QStringList &backupPaths, QWidget
     connect(m_overwriteRadio, &QRadioButton::toggled, this,
             [updateSettingsAvailability] { updateSettingsAvailability(); });
     updateSettingsAvailability();
-    auto *restoreNote = new QLabel(tr("Replacing cannot be undone. The current history and settings "
-                                    "are not backed up automatically before a restore."),
-                                 this);
-    restoreNote->setWordWrap(true);
+    // A destructive-action note gets the shared warning treatment, not the
+    // quiet fine-print look of the informational hints.
+    auto *restoreNote = UiHelpers::makeHint(
+        tr("Replacing cannot be undone. The current history and settings are not backed "
+           "up automatically before a restore."),
+        this);
+    restoreNote->setStyleSheet(UiHelpers::warningStyle());
     layout->addWidget(restoreNote);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
@@ -554,13 +582,12 @@ ImageExportDialog::ImageExportDialog(BookmarkManager *bookmarks, const QList<qin
     });
     layout->addLayout(formatRow);
 
-    auto *hint = new QLabel(tr("Writes one image file per stored image plus <code>manifest.json</code> "
-                               "(source app, capture time, tags, OCR text). Entries without a "
-                               "stored image are skipped and reported. Existing files are never "
-                               "overwritten; canceling writes no manifest."), this);
-    hint->setTextFormat(Qt::RichText);
-    hint->setWordWrap(true);
-    layout->addWidget(hint);
+    layout->addWidget(UiHelpers::makeHint(
+        tr("Writes one image file per stored image plus <code>manifest.json</code> "
+           "(source app, capture time, tags, OCR text). Entries without a stored image are "
+           "skipped and reported. Existing files are never overwritten; canceling writes no "
+           "manifest."),
+        this));
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);

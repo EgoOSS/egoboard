@@ -10,6 +10,7 @@
 #include <QFont>
 #include <QFontMetrics>
 #include <QFormLayout>
+#include <QHBoxLayout>
 #include <QIcon>
 #include <QKeyEvent>
 #include <QLabel>
@@ -35,14 +36,18 @@ QString tr(const char *text)
 // last applied, so resizes stay idempotent and a text set by the page wins.
 constexpr char kReflowSource[] = "egoboardReflowSource";
 constexpr char kReflowApplied[] = "egoboardReflowApplied";
+constexpr char kReflowStacked[] = "egoboardReflowStacked";
 
-// Room around a page's content that is not available to its text: SpacePage
-// margins each side (applyPageMargins) plus the group-box frame. Kept
+// Room around a page's content that is not available to its text: the small
+// page inset each side (makeScrollable) plus the group-box frame. Kept
 // conservative so a wrapped row never still overflows.
-constexpr int kPageContentInset = 2 * DesignTokens::SpacePage + 2 * DesignTokens::SpaceM;
+constexpr int kPageContentInset =
+    2 * DesignTokens::SpaceS + 2 * DesignTokens::SpaceM + 2 * DesignTokens::SpaceS;
 
 int buttonTextInset(QAbstractButton *button)
 {
+    if (qobject_cast<QPushButton *>(button))
+        return 2 * DesignTokens::SpaceS; // button bezel + focus padding
     if (!qobject_cast<QCheckBox *>(button) && !qobject_cast<QRadioButton *>(button))
         return 0;
     const int indicator = button->style()
@@ -196,9 +201,9 @@ void reflowPage(QWidget *page, int availableWidth)
 
     const int budget = availableWidth - kPageContentInset;
     for (QAbstractButton *button : page->findChildren<QAbstractButton *>()) {
-        // Ordinary buttons ellide/keep their own size; only option labels wrap.
-        if (qobject_cast<QPushButton *>(button) || qobject_cast<QToolButton *>(button)
-            || button->text().trimmed().isEmpty())
+        // Short buttons keep their own size; long button labels (such as the
+        // shortcut reset note) wrap instead of forcing a horizontal scrollbar.
+        if (qobject_cast<QToolButton *>(button) || button->text().trimmed().isEmpty())
             continue;
         const QString applied = button->property(kReflowApplied).toString();
         QString source = button->property(kReflowSource).toString();
@@ -221,6 +226,19 @@ void reflowPage(QWidget *page, int availableWidth)
     for (QLabel *label : labels) {
         if (label && !label->wordWrap() && !label->text().isEmpty())
             label->setWordWrap(true);
+    }
+
+    // Horizontal control rows (redaction-kind toggles, backup folder/actions)
+    // cannot word-wrap their way below the budget, so stack them vertically at
+    // narrow widths and restore the row when space returns. Measure in the
+    // horizontal orientation every time so a font or width change is truthful.
+    for (QHBoxLayout *row : page->findChildren<QHBoxLayout *>()) {
+        row->setDirection(QBoxLayout::LeftToRight);
+        row->invalidate();
+        row->activate();
+        const bool stack = budget > 0 && row->minimumSize().width() > budget;
+        row->setDirection(stack ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+        row->setProperty(kReflowStacked, stack);
     }
 
     // A page that was laid out before the wrap (or with a larger font) keeps

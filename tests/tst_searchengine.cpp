@@ -58,6 +58,7 @@ private slots:
     void buildFtsQueryTruncation();
     void buildFtsQueryOrthographicVariants();
     void likeEscapeRules();
+    void likeFallbackHonorsOrthographicVariants();
     void ftsAvailabilityAndExecution();
     void ftsMatchesOcrText();
     void ftsTriggersOnUpdateAndDelete();
@@ -205,6 +206,52 @@ void TestSearchEngine::likeEscapeRules()
     QCOMPARE(SearchEngine::likeEscape(QStringLiteral("user_name")), QStringLiteral("user\\_name"));
     QCOMPARE(SearchEngine::likeEscape(QStringLiteral("path\\to\\file")), QStringLiteral("path\\\\to\\\\file"));
     QCOMPARE(SearchEngine::likeEscape(QStringLiteral("%_\\")), QStringLiteral("\\%\\_\\\\"));
+}
+
+void TestSearchEngine::likeFallbackHonorsOrthographicVariants()
+{
+    const auto insert = [this](const char *hash, const QString &text) {
+        ClipboardRecord record;
+        record.hash = QByteArray(hash);
+        record.type = ContentType::Text;
+        record.textData = text;
+        record.preview = text;
+        record.timestamp = 1000;
+        QVERIFY(m_storage->insertOrUpdate(record) > 0);
+    };
+    // LIKE does not fold diacritics the way unicode61 does, so the Turkish
+    // fixture uses dotless ı without ş: the variant gap is ı/i, not ş/s.
+    insert("like-dotless", QStringLiteral("ısık"));
+    insert("like-sharp", QStringLiteral("Straße"));
+    // Full-width lowercase: SQLite LIKE folds ASCII case only, so the
+    // width twin of "abc" is "ａｂｃ", not "ＡＢＣ".
+    insert("like-wide", QStringLiteral("ａｂｃ"));
+    insert("like-plain", QStringLiteral("hello world"));
+
+    // Drop FTS before the first text query so fetchPageSql takes the LIKE path.
+    QSqlQuery drop(m_storage->database());
+    QVERIFY(drop.exec(QStringLiteral("DROP TABLE IF EXISTS entries_fts")));
+    QVERIFY(!SearchEngine::isFtsAvailable(m_storage->database()));
+
+    const auto previewsFor = [this](const QString &query) {
+        const FilterSpec filter = SearchEngine::parseQuery(query).filter;
+        QStringList previews;
+        for (const ClipboardRecord &record : m_storage->fetchPage(filter, {}, 50))
+            previews << record.preview;
+        return previews;
+    };
+
+    QVERIFY(previewsFor(QStringLiteral("isik")).contains(QStringLiteral("ısık")));
+    QVERIFY(previewsFor(QStringLiteral("strasse")).contains(QStringLiteral("Straße")));
+    QVERIFY(previewsFor(QStringLiteral("abc")).contains(QStringLiteral("ａｂｃ")));
+    QVERIFY(previewsFor(QStringLiteral("hello")).contains(QStringLiteral("hello world")));
+
+    const QStringList withoutSharp = previewsFor(QStringLiteral("hello OR Straße -strasse"));
+    QVERIFY(withoutSharp.contains(QStringLiteral("hello world")));
+    QVERIFY(!withoutSharp.contains(QStringLiteral("Straße")));
+
+    QVERIFY(SearchEngine::orthographicVariants(QStringLiteral("iiiiiiii")).size() <= 8);
+    QVERIFY(SearchEngine::orthographicVariants(QStringLiteral("ssssssss")).size() <= 8);
 }
 
 void TestSearchEngine::ftsAvailabilityAndExecution()

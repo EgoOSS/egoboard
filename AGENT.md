@@ -73,14 +73,14 @@ src/
 │   └── ui/                       # Qt Widgets presentation layer
 │       ├── MainWindow.{h,cpp}          # Main two-pane browser window
 │       ├── DesignTokens.h              # Spacing/radii/icons, row + timeline metrics, colors
-│       ├── UiHelpers.{h,cpp}           # Hint labels, humanSize, search-field style, motion
+│       ├── UiHelpers.{h,cpp}           # Hint labels, keycaps, humanSize, search-field style, motion
 │       ├── EntryDelegate.{h,cpp}       # High-performance custom item delegate
 │       ├── PreviewPane.{h,cpp}         # Multi-format preview stack
 │       ├── QuickPasteMenu.{h,cpp}      # Frameless overlay with numeric shortcuts
 │       ├── GroupsDock.{h,cpp}          # Collapsible tree dock with drag & drop
 │       ├── CommandPalette.{h,cpp}      # Ctrl+K fuzzy palette + >commands (incl. >dashboard)
 │       ├── PaletteCommands.{h,cpp}     # Pure '>' command table (parse/suggest/complete)
-│       ├── FirstRunTour.{h,cpp}        # 4-step once-only onboarding overlay
+│       ├── FirstRunTour.{h,cpp}        # 5-step once-only onboarding overlay
 │       ├── ShortcutCheatsheet.{h,cpp}  # '?' keyboard reference table
 │       ├── DashboardStats.{h,cpp}      # Read-only local aggregates (day/app/type/size/streak)
 │       ├── DashboardDialog.{h,cpp}     # QPainter dashboard (dialog + embeddable panel)
@@ -179,7 +179,7 @@ The codebase must support both X11 and Wayland Plasma sessions cleanly:
 | **Active Window Tracking** | `KWindowSystem` + `_NET_WM_PID` → process name | `wlr-foreign-toplevel-management` protocol → `app_id` |
 | **Paste Simulation** | `libXtst` key event injection (fallback: `xdotool`) | Passive `KNotification` asking user to press `Ctrl+V`, or portal-synthesized `Ctrl+V` when opted in (`PortalPaste`) |
 | **Global Shortcuts** | `KF6::GlobalAccel` (`Meta+V`, `Meta+Shift+V`) | `KF6::GlobalAccel` (`Meta+V`, `Meta+Shift+V`) |
-| **Popup Positioning** | `QCursor::pos()` multi-monitor aware | `QCursor::pos()` multi-monitor aware |
+| **Popup Positioning** | `QCursor::pos()` multi-monitor aware | `KWinCursorTracker` (`workspace.cursorPos` over D-Bus); `QCursor::pos()` fallback off KWin or on timeout |
 
 ---
 

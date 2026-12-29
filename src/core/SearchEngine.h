@@ -63,6 +63,11 @@ public:
     // Lightweight LIKE escape helper (mirrors StorageManager::likeEscape).
     static QString likeEscape(const QString &text);
 
+    // Bounded ı/i, ß/ss and full-width spellings of one term. FTS5 MATCH and
+    // the LIKE fallback both OR these so a missing FTS5 table does not drop
+    // the query-side variants. Capped at eight alternatives.
+    static QStringList orthographicVariants(const QString &term);
+
     // FTS5 expression for one word or quoted phrase ("hello"* / "one two"*);
     // empty when the term has no searchable characters. Used to apply each
     // exclusion term independently.

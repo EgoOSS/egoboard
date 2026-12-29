@@ -5,8 +5,9 @@
 #include <QLabel>
 #include <QPushButton>
 
-// U15 first-run tour: four data-only steps (hotkeys, palette, privacy,
-// settings search), step navigation, and the show-once decision.
+// U15 first-run tour: five data-only steps (hotkeys, palette, privacy,
+// settings search, storage portability), step navigation, and the show-once
+// decision.
 class TestTour : public QObject
 {
     Q_OBJECT

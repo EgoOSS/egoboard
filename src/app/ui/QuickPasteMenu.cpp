@@ -221,9 +221,7 @@ QuickPasteMenu::QuickPasteMenu(StorageManager *storage, int itemCount, QWidget *
     m_footerHint = UiHelpers::makeHint(
         tr("Click to paste · type to filter · 1–9 paste · ↑↓ move · Esc close"), card,
         /*richText=*/false);
-    m_footerHint->setStyleSheet(QStringLiteral("QLabel { border-top: 1px solid palette(mid); "
-                                               "padding-top: %1px; }")
-                                    .arg(DesignTokens::SpaceXs));
+    UiHelpers::styleFooterHint(m_footerHint, DesignTokens::SpaceXs);
     layout->addWidget(m_footerHint);
 
     m_autoHide = new QTimer(this);
@@ -543,6 +541,17 @@ bool QuickPasteMenu::eventFilter(QObject *watched, QEvent *event)
         case Qt::Key_Down:
             moveSelection(1);
             return true;
+        // PageUp/PageDown jump to the first/last row — the palette pages
+        // through long result sets, but quick paste never holds more than
+        // nine rows, so the ends are the useful target.
+        case Qt::Key_PageUp:
+            if (m_list)
+                m_list->setCurrentRow(0);
+            return true;
+        case Qt::Key_PageDown:
+            if (m_list)
+                m_list->setCurrentRow(m_list->count() - 1);
+            return true;
         case Qt::Key_Return:
         case Qt::Key_Enter:
             activateRow(m_list ? m_list->currentRow() : 0);
@@ -580,9 +589,23 @@ void QuickPasteMenu::keyPressEvent(QKeyEvent *event)
         moveSelection(1);
         return;
     }
+    if (key == Qt::Key_PageUp) {
+        m_list->setCurrentRow(0);
+        return;
+    }
+    if (key == Qt::Key_PageDown) {
+        m_list->setCurrentRow(m_list->count() - 1);
+        return;
+    }
     if (key >= Qt::Key_1 && key <= Qt::Key_9) {
+        // The same gating as the search-field filter: Ctrl+1..9 always pastes
+        // the row; bare digits only while the filter is empty (otherwise they
+        // belong to the typed query).
+        const bool direct = event->modifiers() == Qt::ControlModifier
+            || (event->modifiers() == Qt::NoModifier
+                && (m_search && m_search->text().isEmpty()));
         const int row = key - Qt::Key_1;
-        if (row < m_list->count()) {
+        if (direct && row < m_list->count()) {
             activateRow(row);
             return;
         }
