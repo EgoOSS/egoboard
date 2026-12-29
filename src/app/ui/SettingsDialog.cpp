@@ -454,13 +454,18 @@ QWidget *SettingsDialog::buildGeneralPage()
     layout->addWidget(startupBox);
 
     auto *trayBox = new QGroupBox(tr("Tray & notifications"), page);
-    auto *trayLayout = new QFormLayout(trayBox);
-    trayLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    // Labeled combos sit in the form; independent checkboxes stack full-width
+    // under it — the same idiom as the other groups — instead of being
+    // indented into the field column as if they were sub-options of a row.
+    auto *trayLayout = new QVBoxLayout(trayBox);
+    auto *trayForm = new QFormLayout();
+    trayForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     m_trayMode = new QComboBox(trayBox);
     m_trayMode->addItem(tr("Auto (show when history not empty)"), QStringLiteral("auto"));
     m_trayMode->addItem(tr("Always show"), QStringLiteral("always"));
     m_trayMode->addItem(tr("Hidden (no tray icon)"), QStringLiteral("hidden"));
-    trayLayout->addRow(tr("Tray icon:"), m_trayMode);
+    m_trayMode->setToolTip(tr("Auto shows the tray icon as soon as history exists; hidden keeps the app running without an icon."));
+    trayForm->addRow(tr("Tray icon:"), m_trayMode);
 
     // What the clicks do. Both combos share the same options; the wheel below
     // walks the recent entries like Klipper does.
@@ -473,26 +478,28 @@ QWidget *SettingsDialog::buildGeneralPage()
     m_trayPrimaryClick = new QComboBox(trayBox);
     addClickOptions(m_trayPrimaryClick);
     m_trayPrimaryClick->setToolTip(tr("Middle click is the secondary button; left click is the usual activation."));
-    trayLayout->addRow(tr("Left click:"), m_trayPrimaryClick);
+    trayForm->addRow(tr("Left click:"), m_trayPrimaryClick);
     m_traySecondaryClick = new QComboBox(trayBox);
     addClickOptions(m_traySecondaryClick);
-    trayLayout->addRow(tr("Middle click:"), m_traySecondaryClick);
+    m_traySecondaryClick->setToolTip(tr("Both mouse buttons are configurable; the middle button is the secondary click."));
+    trayForm->addRow(tr("Middle click:"), m_traySecondaryClick);
+    trayLayout->addLayout(trayForm);
     m_trayWheelCycles = new QCheckBox(tr("Scroll wheel walks the recent entries"), trayBox);
     m_trayWheelCycles->setToolTip(tr("Wheel up copies the next older entry to the clipboard, wheel down comes back. A new copy starts over."));
-    trayLayout->addRow(QString(), m_trayWheelCycles);
+    trayLayout->addWidget(m_trayWheelCycles);
 
     m_notifications = new QCheckBox(tr("Show notification when sensitive content is skipped"), trayBox);
-    trayLayout->addRow(QString(), m_notifications);
+    trayLayout->addWidget(m_notifications);
 
     m_captureSound = new QCheckBox(tr("Play a sound on new copy"), trayBox);
     m_captureSound->setToolTip(tr("Play a short system sound when a new clipboard entry is captured (not when the same content is already at the top)."));
-    trayLayout->addRow(QString(), m_captureSound);
+    trayLayout->addWidget(m_captureSound);
 
     m_captureNotification = new QCheckBox(tr("Show a notification on new copy"), trayBox);
     m_captureNotification->setToolTip(tr("Shows the source app and a preview of the new clipboard entry. Requires the global notifications setting to be on."));
-    trayLayout->addRow(QString(), m_captureNotification);
+    trayLayout->addWidget(m_captureNotification);
 
-    trayLayout->addRow(QString(), makeHint(tr("Tray uses <code>KStatusNotifierItem</code> (Plasma). Hidden still keeps the app running — show via hotkey."), trayBox));
+    trayLayout->addWidget(makeHint(tr("Tray uses <code>KStatusNotifierItem</code> (Plasma). Hidden still keeps the app running — show via hotkey."), trayBox));
     layout->addWidget(trayBox);
 
     auto *pastingBox = new QGroupBox(tr("Pasting"), page);
@@ -606,9 +613,6 @@ QWidget *SettingsDialog::buildAppearancePage()
             m_ctx.settings()->setDimTextColor(color.name());
     });
 
-    appearanceLayout->addWidget(makeHint(
-        tr("Preview — the rows, hint and placeholder text as the app draws them:"), appearanceBox));
-    appearanceLayout->addWidget(new AppearancePreview(appearanceBox));
     m_densityCombo = new QComboBox(appearanceBox);
     m_densityCombo->addItem(tr("Compact"), QStringLiteral("compact"));
     m_densityCombo->addItem(tr("Comfortable"), QStringLiteral("comfortable"));
@@ -618,10 +622,19 @@ QWidget *SettingsDialog::buildAppearancePage()
     m_timestampCombo = new QComboBox(appearanceBox);
     m_timestampCombo->addItem(tr("Relative (2 h ago)"), QStringLiteral("relative"));
     m_timestampCombo->addItem(tr("Absolute (2026-09-09 14:30)"), QStringLiteral("absolute"));
+    m_timestampCombo->setToolTip(tr("How the time of each capture is shown in the history list."));
     appearanceForm->addRow(tr("Timestamps:"), m_timestampCombo);
-    m_clock24h = new QCheckBox(tr("Use 24-hour clock in timestamps"), appearanceBox);
-    appearanceLayout->addWidget(m_clock24h);
+    // A sub-option of the Timestamps row above it, indented into the field
+    // column so it reads as belonging to that row, not as a stray checkbox.
+    m_clock24h = new QCheckBox(tr("Use 24-hour clock"), appearanceBox);
+    appearanceForm->addRow(QString(), m_clock24h);
     appearanceLayout->addLayout(appearanceForm);
+
+    // The knobs first, the live rendering after them: the preview mirrors
+    // the rows the form above just set.
+    appearanceLayout->addWidget(makeHint(
+        tr("Preview — the rows, hint and placeholder text as the app draws them:"), appearanceBox));
+    appearanceLayout->addWidget(new AppearancePreview(appearanceBox));
     m_toolbarIconOnly = new QCheckBox(tr("Show toolbar buttons as icons only (compact)"), appearanceBox);
     m_toolbarIconOnly->setToolTip(tr("Toolbar buttons appear as logos only — hover for the label. Text+icon otherwise. Takes effect immediately, also while the window is open."));
     appearanceLayout->addWidget(m_toolbarIconOnly);
@@ -635,6 +648,12 @@ QWidget *SettingsDialog::buildAppearancePage()
     appearanceLayout->addWidget(m_showEntryIndex);
     m_showUseCountBadge = new QCheckBox(tr("Show use-count badge in rows (0 pastes)"), appearanceBox);
     appearanceLayout->addWidget(m_showUseCountBadge);
+    // Quick-paste rows are a presentation concern like the row extras above,
+    // so the toggle lives with them (the count itself stays in Capture limits).
+    m_quickPasteTwoLine = new QCheckBox(
+        tr("Two-line rows in quick paste (preview + type · app · age)"), appearanceBox);
+    m_quickPasteTwoLine->setToolTip(tr("Shows a second meta line per row. Off = single-line rows."));
+    appearanceLayout->addWidget(m_quickPasteTwoLine);
     m_privacyBlur = new QCheckBox(tr("Blur sensitive previews until hovered"), appearanceBox);
     m_privacyBlur->setToolTip(tr("Sensitive entries stay blurred in the preview until hovered or focused."));
     appearanceLayout->addWidget(m_privacyBlur);
@@ -715,10 +734,6 @@ QWidget *SettingsDialog::buildCapturePage()
     countRow->addWidget(m_quickPasteCount);
     countRow->addStretch(1);
     limitsForm->addRow(tr("Entries in quick paste menu:"), countRow);
-    m_quickPasteTwoLine = new QCheckBox(
-        tr("Two-line rows in quick paste (preview + type · app · age)"), limitsBox);
-    m_quickPasteTwoLine->setToolTip(tr("Shows a second meta line per row. Off = single-line rows."));
-    limitsForm->addRow(QString(), m_quickPasteTwoLine);
     auto *countHint = makeHint(QString(), limitsBox);
     limitsForm->addRow(QString(), countHint);
     connect(m_quickPasteCount, QOverload<int>::of(&QSpinBox::valueChanged), this, [countHint,this](int v){
