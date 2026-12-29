@@ -235,8 +235,12 @@ SettingsDialog::SettingsDialog(ApplicationContext &context, QWidget *parent)
     auto *title = UiHelpers::makeTitleLabel(tr("Settings"), header);
     title->setFont(DesignTokens::displayFont(title->font()));
     headerLayout->addWidget(title);
+    // Honest about the mixed save model: most knobs commit on Apply/OK, but
+    // appearance text options, global shortcuts and automation toggles apply
+    // the moment you change them (and stay applied after Cancel).
     headerLayout->addWidget(UiHelpers::makeHint(
-        tr("Changes are saved when you click Apply or OK. Appearance previews update live."),
+        tr("Changes are saved when you click Apply or OK. Text size and colors, "
+           "global shortcuts and automation toggles apply immediately."),
         header, /*richText=*/false));
     layout->addWidget(header);
     auto *rule = new QFrame(this);
@@ -257,6 +261,12 @@ SettingsDialog::SettingsDialog(ApplicationContext &context, QWidget *parent)
     UiHelpers::styleSearchField(m_search);
     searchRow->addWidget(m_search, 1);
     m_searchCount = UiHelpers::makeHint(QString(), this, /*richText=*/false);
+    // Reserve the widest fixed message so the count never makes the search
+    // field breathe while typing. The count text is right-aligned in it.
+    m_searchCount->setMinimumWidth(
+        m_searchCount->fontMetrics().horizontalAdvance(tr("No matching settings"))
+        + DesignTokens::SpaceS);
+    m_searchCount->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     searchRow->addWidget(m_searchCount);
     layout->addLayout(searchRow);
     connect(m_search, &QLineEdit::textChanged, this, &SettingsDialog::applySettingsSearch);
