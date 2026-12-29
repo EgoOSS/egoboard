@@ -171,9 +171,7 @@ void PreviewPane::buildHeaderBar()
     m_headerBar->setObjectName(QStringLiteral("previewHeaderBar"));
     // A quiet bar with one hairline rule: the actions sit above the payload,
     // and the rule is the only separator between them and the content.
-    m_headerBar->setStyleSheet(QStringLiteral(
-        "QWidget#previewHeaderBar { background: palette(base); "
-        "border-bottom: 1px solid palette(mid); }"));
+    UiHelpers::styleHairlineBar(m_headerBar);
     auto *bar = new QHBoxLayout(m_headerBar);
     bar->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceS,
                            DesignTokens::SpaceL, DesignTokens::SpaceS);
@@ -182,7 +180,7 @@ void PreviewPane::buildHeaderBar()
     auto styleAction = [&](QToolButton *button) {
         UiHelpers::styleCommandButton(button, false);
         button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        button->setMinimumHeight(32);
+        button->setMinimumHeight(DesignTokens::TouchTargetCompact);
         button->setAutoRaise(true);
     };
 
@@ -286,9 +284,7 @@ void PreviewPane::buildTransformBar()
 {
     m_transformBar = new QWidget(this);
     m_transformBar->setObjectName(QStringLiteral("previewTransformBar"));
-    m_transformBar->setStyleSheet(QStringLiteral(
-        "QWidget#previewTransformBar { background: palette(base); "
-        "border-bottom: 1px solid palette(mid); }"));
+    UiHelpers::styleHairlineBar(m_transformBar);
     auto *bar = new QHBoxLayout(m_transformBar);
     bar->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceS,
                            DesignTokens::SpaceL, DesignTokens::SpaceS);
@@ -297,7 +293,7 @@ void PreviewPane::buildTransformBar()
     auto styleAction = [&](QToolButton *button) {
         UiHelpers::styleCommandButton(button, false);
         button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        button->setMinimumHeight(32);
+        button->setMinimumHeight(DesignTokens::TouchTargetCompact);
         button->setAutoRaise(true);
     };
 
@@ -531,9 +527,7 @@ QWidget *PreviewPane::pageImage()
     // by one hairline so the canvas stays the focus.
     m_imageBar = new QWidget(page);
     m_imageBar->setObjectName(QStringLiteral("previewImageBar"));
-    m_imageBar->setStyleSheet(QStringLiteral(
-        "QWidget#previewImageBar { background: palette(base); "
-        "border-bottom: 1px solid palette(mid); }"));
+    UiHelpers::styleHairlineBar(m_imageBar);
     auto *bar = new QHBoxLayout(m_imageBar);
     bar->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceS,
                            DesignTokens::SpaceL, DesignTokens::SpaceS);
@@ -767,9 +761,10 @@ QWidget *PreviewPane::pageFiles()
     m_filesList->setStyleSheet(QStringLiteral(
         "QListWidget { border: none; outline: none; background: transparent; "
         "padding: %1px %2px; }"
-        "QListWidget::item { padding: 8px 0; min-height: %3px; }")
+        "QListWidget::item { padding: %3px 0; min-height: %4px; }")
         .arg(DesignTokens::SpaceL)
         .arg(DesignTokens::SpaceL * 2)
+        .arg(DesignTokens::SpaceS)
         .arg(DesignTokens::TouchTargetCompact));
     return m_filesList;
 }
@@ -988,9 +983,11 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
                     for (const QString &c : cols) {
                         // Rich text has no palette() roles, so the outline color
                         // is resolved here instead of silently doing nothing.
-                        swatchesList << QStringLiteral("<span style=\"background:%1; border:1px solid %2; padding:0 8px; margin-right:4px; border-radius:%3px;\">%1</span>")
+                        swatchesList << QStringLiteral("<span style=\"background:%1; border:1px solid %2; padding:0 %4px; margin-right:%5px; border-radius:%3px;\">%1</span>")
                                             .arg(c, borderColor)
-                                            .arg(DesignTokens::RadiusM);
+                                            .arg(DesignTokens::RadiusM)
+                                            .arg(DesignTokens::SpaceS)
+                                            .arg(DesignTokens::SpaceXs);
                     }
                     extraMeta += QStringLiteral("<br/>🎨 ") + swatchesList.join(QStringLiteral(" "));
                 }

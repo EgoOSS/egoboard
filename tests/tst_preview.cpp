@@ -12,6 +12,7 @@
 #include "PreviewPane.h"
 #include "SettingsManager.h"
 #include "ThemeManager.h"
+#include "UiHelpers.h"
 
 #include <QBuffer>
 #include <QApplication>
@@ -87,6 +88,7 @@ private slots:
     void toggleAppliesLiveWithoutChangingStoredData();
     void sensitiveBlurStaysIndependent();
     void previewButtonsReachTouchFloor();
+    void previewBarsShareTheHairlineStyle();
     void blurOverlayRevealsOnKeyboardFocusAndControlsExposeNames();
 
 private:
@@ -328,6 +330,26 @@ void TestPreview::sensitiveBlurStaysIndependent()
     // Turning text-only mode off must not drop the sensitive blur.
     settings.setPreviewPlainTextOnly(false);
     QTRY_VERIFY(blurred());
+}
+
+void TestPreview::previewBarsShareTheHairlineStyle()
+{
+    PreviewPane pane;
+    pane.resize(560, 420);
+    pane.show();
+    QTest::qWait(20);
+
+    const QStringList barNames = {QStringLiteral("previewHeaderBar"),
+                                  QStringLiteral("previewTransformBar"),
+                                  QStringLiteral("previewImageBar")};
+    for (const QString &name : barNames) {
+        QWidget *bar = pane.findChild<QWidget *>(name);
+        QVERIFY2(bar, qPrintable(name));
+        QWidget expected;
+        expected.setObjectName(name);
+        UiHelpers::styleHairlineBar(&expected);
+        QCOMPARE(bar->styleSheet(), expected.styleSheet());
+    }
 }
 
 void TestPreview::previewButtonsReachTouchFloor()

@@ -46,6 +46,12 @@ inline constexpr int QuickPasteSearchHeight = 36;
 // the navigation stays comfortable without a second styling language.
 inline constexpr int SidebarRowHeight = 36;
 
+// Vertical pad on list, tree and sidebar items. 6 px keeps a 32 px row
+// without jumping to the next 4 px step, which would grow every nav row.
+inline constexpr int ItemPaddingV = 6;
+// Horizontal pad on framed command-bar pills.
+inline constexpr int PillPaddingH = 10;
+
 // Type scale as point offsets from the application font, so the "Text size"
 // accessibility setting moves every level with the UI instead of pinning px.
 inline constexpr int TypeDisplayOffset = 4;

@@ -263,9 +263,12 @@ acceptance; record exact environment blockers rather than inferring success.
 - [ ] **P9-21 — Accessibility:** complete keyboard-only and Orca passes across
   the inventory; check focus order/restoration, names/roles, selected/disabled
   state, contrast, pseudo-long text, touch targets, and `Reduce motion`.
-- [ ] **P9-22 — Visual consistency:** review all inventory states with installed
-  light, dark, and high-contrast schemes; confirm contrast floors and graceful
-  fallback when an optional theme resource is missing.
+- [ ] **P9-22 — Visual consistency:** review all inventory states in
+  [`docs/visual-consistency-inventory.md`](visual-consistency-inventory.md)
+  with installed light, dark, and high-contrast schemes; confirm contrast
+  floors and graceful fallback when an optional theme resource is missing.
+  Automated coverage is in `tst_uidesign`, `tst_preview` and `tst_ui`; those
+  offscreen tests do not close the Wayland manual row.
 - [ ] **P9-23 — Responsive layouts:** inspect 600/800/1366 px windows and
   125%/150% scaling on Wayland; verify no clipped/unreachable controls, narrow
   drawers, preview, touch scrolling, and count visibility. Complete matching

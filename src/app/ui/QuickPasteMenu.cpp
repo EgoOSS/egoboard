@@ -221,9 +221,7 @@ QuickPasteMenu::QuickPasteMenu(StorageManager *storage, int itemCount, QWidget *
     m_footerHint = UiHelpers::makeHint(
         tr("Click to paste · type to filter · 1–9 paste · ↑↓ move · Esc close"), card,
         /*richText=*/false);
-    m_footerHint->setStyleSheet(QStringLiteral("QLabel { border-top: 1px solid palette(mid); "
-                                               "padding-top: %1px; }")
-                                    .arg(DesignTokens::SpaceXs));
+    UiHelpers::styleFooterHint(m_footerHint, DesignTokens::SpaceXs);
     layout->addWidget(m_footerHint);
 
     m_autoHide = new QTimer(this);

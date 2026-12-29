@@ -95,6 +95,7 @@ private slots:
     void themeFilesAreNeverModified();
     void discoversInstalledIconThemes();
     void appliesIconThemeFromDisk();
+    void missingIconThemeFallsBackToPlasmaDefault();
     void iconThemeSwitchUpdatesExistingIcons();
     void computesContrastRatios();
     void raisesUnreadableTextToTheContrastFloor();
@@ -399,6 +400,25 @@ void TestUiLogic::appliesIconThemeFromDisk()
     }
     QVERIFY(QIcon::hasThemeIcon(QStringLiteral("edit-copy")));
     QVERIFY(!QIcon::fromTheme(QStringLiteral("edit-copy")).isNull());
+
+    QIcon::setThemeName(previousTheme);
+    QIcon::setFallbackThemeName(previousFallback);
+}
+
+void TestUiLogic::missingIconThemeFallsBackToPlasmaDefault()
+{
+    const QString previousTheme = QIcon::themeName();
+    const QString previousFallback = QIcon::fallbackThemeName();
+
+    QVERIFY(!IconThemeIndex::isValid(QStringLiteral("no-such-icon-theme")));
+    IconThemeManager::apply(QStringLiteral("no-such-icon-theme"));
+    const QString fallback = IconThemeIndex::fallbackId();
+    if (!fallback.isEmpty()) {
+        QCOMPARE(QIcon::themeName(), fallback);
+        QCOMPARE(QIcon::fallbackThemeName(), fallback);
+        QVERIFY(QIcon::hasThemeIcon(QStringLiteral("edit-copy")));
+        QVERIFY(!QIcon::fromTheme(QStringLiteral("edit-copy")).isNull());
+    }
 
     QIcon::setThemeName(previousTheme);
     QIcon::setFallbackThemeName(previousFallback);

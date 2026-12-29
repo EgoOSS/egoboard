@@ -588,12 +588,7 @@ void DashboardPanel::rebuild()
     {
         // Top apps get the same card language as the charts: a Base surface,
         // one hairline and a quiet list inside a generous padding.
-        auto *card = new QFrame(m_content);
-        card->setObjectName(QStringLiteral("dashboardTopApps"));
-        card->setStyleSheet(QStringLiteral(
-            "QFrame#dashboardTopApps { background: palette(base); "
-            "border: 1px solid palette(mid); border-radius: %1px; }")
-            .arg(DesignTokens::RadiusXl));
+        QFrame *card = UiHelpers::makeSurface(m_content, DesignTokens::RadiusXl);
         auto *cardLayout = new QVBoxLayout(card);
         cardLayout->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceL,
                                       DesignTokens::SpaceL, DesignTokens::SpaceL);

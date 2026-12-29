@@ -1173,10 +1173,11 @@ QWidget *SettingsDialog::buildSearchPreviewPage()
         m_previewSample->setText(
             tr("Sample: <code>{\"a\": 1}</code> → highlighted keys, "
                "<a href=\"https://example.com\">https://example.com</a> → 🔗, "
-               "<span style=\"background:%1; color:%2; padding:0 6px; border-radius:%3px;\">%1</span> "
+               "<span style=\"background:%1; color:%2; padding:0 %4px; border-radius:%3px;\">%1</span> "
                "→ 🎨. Toggle above to disable.")
                 .arg(accent.name(), onAccent.name())
-                .arg(DesignTokens::RadiusM));
+                .arg(DesignTokens::RadiusM)
+                .arg(DesignTokens::ItemPaddingV));
     }
     previewLayout->addWidget(m_previewSample);
     previewLayout->addWidget(makeHint(tr("All detectors are local regex. Disabling restores raw text preview and speeds up rendering for huge entries."), previewBox));

@@ -199,6 +199,9 @@ private slots:
     void filterChipExposesAccessibleButtonAndPressAction();
     void settingsSidebarSkipsHeaderRowOnKeyboardNavigation();
     void appearancePreviewAndDialogsExposeAccessibleMetadata();
+    void sharedHairlineBarsFooterHintsAndTreesUsePaletteRoles();
+    void lightDarkAndHighContrastPalettesKeepContrastFloors();
+    void groupsTreeAndDashboardCardUseSharedSurfaces();
 };
 
 void TestUiDesign::delegateTextRolesKeepTheirContrastFloor()
@@ -2708,6 +2711,121 @@ void TestUiDesign::appearancePreviewAndDialogsExposeAccessibleMetadata()
     for (QPushButton *btn : imageDlg.findChildren<QPushButton *>())
         QVERIFY2(btn->minimumHeight() >= DesignTokens::TouchTargetCompact,
                  qPrintable(btn->text()));
+}
+
+void TestUiDesign::sharedHairlineBarsFooterHintsAndTreesUsePaletteRoles()
+{
+    QWidget bar;
+    bar.setObjectName(QStringLiteral("previewHeaderBar"));
+    UiHelpers::styleHairlineBar(&bar);
+    QVERIFY(bar.styleSheet().contains(QStringLiteral("palette(base)")));
+    QVERIFY(bar.styleSheet().contains(QStringLiteral("palette(mid)")));
+    QVERIFY(bar.styleSheet().contains(QStringLiteral("#previewHeaderBar")));
+    QVERIFY(!bar.styleSheet().contains(QRegularExpression(QStringLiteral("#[0-9a-fA-F]{6}"))));
+
+    QLabel footer;
+    UiHelpers::styleFooterHint(&footer, DesignTokens::SpaceS);
+    QVERIFY(footer.styleSheet().contains(QStringLiteral("palette(mid)")));
+    QVERIFY(footer.styleSheet().contains(
+        QStringLiteral("padding-top: %1px").arg(DesignTokens::SpaceS)));
+
+    QTreeView tree;
+    UiHelpers::styleQuietTree(&tree);
+    QVERIFY(tree.styleSheet().contains(QStringLiteral("palette(highlight)")));
+    QVERIFY(tree.styleSheet().contains(QStringLiteral("palette(highlighted-text)")));
+    QVERIFY(tree.styleSheet().contains(
+        QStringLiteral("padding: %1px %2px")
+            .arg(DesignTokens::ItemPaddingV)
+            .arg(DesignTokens::SpaceS)));
+    QVERIFY(tree.styleSheet().contains(
+        QStringLiteral("min-height: %1px").arg(DesignTokens::TouchTargetCompact)));
+}
+
+void TestUiDesign::lightDarkAndHighContrastPalettesKeepContrastFloors()
+{
+    const auto assertFloors = [](const QPalette &palette, const QString &label) {
+        const QPalette readable = TextAppearance::applyOverrides(palette, {});
+        QVERIFY2(TextAppearance::contrastRatio(readable.color(QPalette::Text),
+                                               readable.color(QPalette::Base))
+                     >= TextAppearance::kTextContrastRatio,
+                 qPrintable(label));
+        QVERIFY2(TextAppearance::contrastRatio(readable.color(QPalette::WindowText),
+                                               readable.color(QPalette::Window))
+                     >= TextAppearance::kTextContrastRatio,
+                 qPrintable(label));
+        QVERIFY2(TextAppearance::contrastRatio(
+                     DesignTokens::previewTextColor(readable, false, true),
+                     readable.color(QPalette::Base))
+                     >= TextAppearance::kTextContrastRatio,
+                 qPrintable(label));
+        QVERIFY2(TextAppearance::contrastRatio(DesignTokens::rowAccent(readable),
+                                               readable.color(QPalette::Highlight))
+                     >= TextAppearance::kTextContrastRatio,
+                 qPrintable(label));
+        QVERIFY2(TextAppearance::contrastRatio(
+                     DesignTokens::groupCountTextColor(readable, false),
+                     readable.color(QPalette::Base))
+                     >= TextAppearance::kTextContrastRatio,
+                 qPrintable(label));
+    };
+
+    bool sawLight = false;
+    bool sawDark = false;
+    const QVector<Scheme> schemes = installedSchemes();
+    QVERIFY2(!schemes.isEmpty(), "no KDE color schemes installed to discover");
+    for (const Scheme &scheme : schemes) {
+        const int lightness = scheme.palette.color(QPalette::Base).lightness();
+        if (lightness >= 128)
+            sawLight = true;
+        else
+            sawDark = true;
+        assertFloors(scheme.palette, scheme.id);
+    }
+    QVERIFY2(sawLight, "no light installed scheme (Base lightness >= 128)");
+    QVERIFY2(sawDark, "no dark installed scheme (Base lightness < 128)");
+
+    // No high-contrast *.colors file is required on the host: a synthetic
+    // black/white/yellow palette stands in for the missing optional resource.
+    QPalette highContrast;
+    highContrast.setColor(QPalette::Window, Qt::black);
+    highContrast.setColor(QPalette::WindowText, Qt::white);
+    highContrast.setColor(QPalette::Base, Qt::black);
+    highContrast.setColor(QPalette::AlternateBase, QColor(20, 20, 20));
+    highContrast.setColor(QPalette::Text, Qt::white);
+    highContrast.setColor(QPalette::Button, Qt::black);
+    highContrast.setColor(QPalette::ButtonText, Qt::white);
+    highContrast.setColor(QPalette::Highlight, Qt::yellow);
+    highContrast.setColor(QPalette::HighlightedText, Qt::black);
+    highContrast.setColor(QPalette::Mid, QColor(80, 80, 80));
+    highContrast.setColor(QPalette::PlaceholderText, QColor(180, 180, 180));
+    assertFloors(highContrast, QStringLiteral("synthetic-high-contrast"));
+}
+
+void TestUiDesign::groupsTreeAndDashboardCardUseSharedSurfaces()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    StorageManager storage(dir.filePath(QStringLiteral("visual-groups.db")));
+    BookmarkManager bookmarks(storage.database());
+    GroupsDock dock(&bookmarks);
+    auto *tree = dock.findChild<QTreeView *>();
+    QVERIFY(tree);
+    QTreeView expected;
+    UiHelpers::styleQuietTree(&expected);
+    QCOMPARE(tree->styleSheet(), expected.styleSheet());
+
+    QVERIFY(storage.insertOrUpdate(makeSettingsProbeRecord(
+                QByteArrayLiteral("visual-dash"), QStringLiteral("dashboard fixture"),
+                QStringLiteral("firefox"), QDateTime::currentMSecsSinceEpoch()))
+            != 0);
+    DashboardPanel panel(&storage);
+    auto *topApps = panel.topAppsList();
+    QVERIFY(topApps);
+    auto *card = qobject_cast<QFrame *>(topApps->parentWidget());
+    QVERIFY(card);
+    QCOMPARE(card->objectName(), QStringLiteral("surfaceFrame"));
+    QVERIFY(card->styleSheet().contains(QStringLiteral("palette(base)")));
+    QVERIFY(card->styleSheet().contains(QStringLiteral("palette(mid)")));
 }
 
 QTEST_MAIN(TestUiDesign)

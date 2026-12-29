@@ -35,6 +35,7 @@
 #include <QStyle>
 #include <QTableWidget>
 #include <QToolButton>
+#include <QTreeView>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -390,12 +391,49 @@ void UiHelpers::stylePillButton(QToolButton *button, bool square)
     }
     button->setStyleSheet(QStringLiteral(
         "QToolButton { background: palette(base); border: 1px solid palette(mid); "
-        "border-radius: %1px; padding: 0 10px; }"
+        "border-radius: %1px; padding: 0 %2px; }"
         "QToolButton:hover { background: palette(base); "
         "border: 1px solid palette(highlight); }"
         "QToolButton:pressed, QToolButton:checked { background: palette(highlight); "
         "color: palette(highlighted-text); border: 1px solid palette(highlight); }")
-                                   .arg(DesignTokens::RadiusL));
+                                   .arg(DesignTokens::RadiusL)
+                                   .arg(DesignTokens::PillPaddingH));
+}
+
+void UiHelpers::styleHairlineBar(QWidget *bar)
+{
+    if (!bar)
+        return;
+    if (bar->objectName().isEmpty())
+        bar->setObjectName(QStringLiteral("hairlineBar"));
+    bar->setStyleSheet(QStringLiteral("QWidget#%1 { background: palette(base); "
+                                     "border-bottom: 1px solid palette(mid); }")
+                           .arg(bar->objectName()));
+}
+
+void UiHelpers::styleFooterHint(QLabel *label, int paddingTop)
+{
+    if (!label)
+        return;
+    label->setStyleSheet(QStringLiteral("QLabel { border-top: 1px solid palette(mid); "
+                                        "padding-top: %1px; }")
+                             .arg(paddingTop));
+}
+
+void UiHelpers::styleQuietTree(QTreeView *tree)
+{
+    if (!tree)
+        return;
+    tree->setStyleSheet(QStringLiteral(
+                            "QTreeView { border: none; background: transparent; }"
+                            "QTreeView::item { padding: %1px %2px; border-radius: %3px; "
+                            "min-height: %4px; }"
+                            "QTreeView::item:selected { background: palette(highlight); "
+                            "color: palette(highlighted-text); }")
+                            .arg(DesignTokens::ItemPaddingV)
+                            .arg(DesignTokens::SpaceS)
+                            .arg(DesignTokens::RadiusM)
+                            .arg(DesignTokens::TouchTargetCompact));
 }
 
 void UiHelpers::styleCommandPillButton(QToolButton *button, bool iconOnly)
@@ -479,10 +517,12 @@ void UiHelpers::styleSidebar(QListWidget *sidebar)
     // transient row list.
     sidebar->setStyleSheet(QStringLiteral(
         "QListWidget { border: none; background: transparent; }"
-        "QListWidget::item { padding: 6px 12px; border-radius: %1px; "
-        "min-height: %2px; }"
+        "QListWidget::item { padding: %1px %2px; border-radius: %3px; "
+        "min-height: %4px; }"
         "QListWidget::item:selected { background: palette(highlight); "
         "color: palette(highlighted-text); }")
+        .arg(DesignTokens::ItemPaddingV)
+        .arg(DesignTokens::SpaceM)
         .arg(DesignTokens::RadiusM)
         .arg(DesignTokens::SidebarRowHeight));
 }

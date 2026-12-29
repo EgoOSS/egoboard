@@ -337,9 +337,7 @@ CommandPalette::CommandPalette(IClipboardStorage *storage, QWidget *parent)
     layout->addWidget(m_list, 1);
 
     m_hint = UiHelpers::makeHint(QString(), m_card);
-    m_hint->setStyleSheet(QStringLiteral("QLabel { border-top: 1px solid palette(mid); "
-                                         "padding-top: %1px; }")
-                             .arg(DesignTokens::SpaceS));
+    UiHelpers::styleFooterHint(m_hint, DesignTokens::SpaceS);
     layout->addWidget(m_hint);
 
     connect(m_input, &QLineEdit::textChanged, this, &CommandPalette::onTextChanged);

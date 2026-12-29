@@ -6,6 +6,8 @@
 >
 > Full history of this file: `git log -- ROADMAP.md`.
 
+**Revision 2026-12-29 (P9-22 visual consistency inventory):** `docs/visual-consistency-inventory.md` maps component states; leftover preview/footer/tree/dashboard chrome now goes through `UiHelpers`; stylesheet padding literals resolve through `DesignTokens`. Nested KWin history + quick-paste review on light, dark and a temporary high-contrast scheme is recorded in the inventory. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 38.27 sec`, `egoboard smoke test: OK`. Next: P9-23 after the parallel manual track.
+
 **Revision 2026-12-29 (P9-25a filtered reload):** the history list paints its first page before the timeline recount; day bins use FTS MATCH like the list and clear stale counts immediately. `tst_uidesign::timelineSearchCountsFollowTheListQuery` pins AND-term membership. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 44.91 sec`, `egoboard smoke test: OK`. Next: P9-22 after the parallel manual track.
 
 **Revision 2026-12-29 (R0-6 stacked settings reflow recorded):** P9-29 now names `6f6d030` beside the existing ledger line and P9-23 note. No behaviour change. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 59.78 sec`, `egoboard smoke test: OK`. R0 is closed. Next implementable Now item after the parallel manual track: P9-25a.
@@ -36,7 +38,7 @@
 
 **Revision 2026-12-13 (condensed rewrite):** previous ~78 KB revision log condensed; per-revision detail lives in `git log -- ROADMAP.md`. This 2026-12-28 rewrite repeats that condensation after the December notes accumulated again.
 
-**Status:** `v0.3.0` · Last updated: 2026-12-29 — R0 and P9-25a delivered. Product surface is shipped. The open queue is manual acceptance, the unfinished P9 sequence, then the P10 horizon.
+**Status:** `v0.3.0` · Last updated: 2026-12-29 — R0, P9-25a and P9-22 inventory delivered. Product surface is shipped. The open queue is manual acceptance, the unfinished P9 sequence, then the P10 horizon.
 
 ---
 
@@ -52,7 +54,7 @@
 | Search | FTS5 `unicode61`. Locale matrix **13/15**. Two ja-JP CJK-run cells stay `QEXPECT_FAIL`. Host SQLite **3.55.0**: ICU tokenizer absent; **trigram is present** (re-probe; the 2026-12-13 review measured 3.54.1). |
 | Gates last recorded | 2026-12-24: bench 14/14, ASan/UBSan 46/46, SQLCipher-off smoke OK. This rewrite did not re-run the suite. |
 | Installed daily build | `~/Applications/Egoboard` is the 2026-12-17 `0.3.0` AppImage. `dist/` still holds a dangling `0.3.0` symlink, the matching `.sha256`, and leftover `0.2*` artifacts. |
-| ← next | **P9-22** visual consistency inventory. Manual acceptance stays a parallel track. |
+| ← next | **P9-23** responsive layouts. Manual acceptance stays a parallel track. |
 
 ### What is actually left
 
@@ -60,7 +62,7 @@ The product already captures, searches, organizes, pastes, encrypts, backs up, i
 
 1. **Truth** — R0 delivered.
 2. **Manual evidence** — Wayland/X11/Orca/touch/physical-scale rows that offscreen tests cannot close.
-3. **P9 sequence** — research, visual consistency, onboarding, perceived performance, feedback loop. P9-25a (filtered reload) is delivered.
+3. **P9 sequence** — research, onboarding, perceived performance, feedback loop. P9-25a (filtered reload) and P9-22 (inventory + drift consolidation) are delivered; P9-22 still has a Wayland eye-review leftover.
 4. **P10 horizon** — proposals only, each needing a scoped review before it enters Now.
 
 ---
@@ -96,6 +98,7 @@ These rows need a person, a compositor, or a signing key. Offscreen ctest is not
 | **P9-19** usability research ◐ | Protocol and templates exist (`docs/usability-research.md`). No participant sessions have been run. | Volunteers; synthetic fixtures only |
 | **P9-20** task flows ◐ | Automated `tst_taskflows` / `tst_quickpaste` delivered 2026-12-18. Remaining: revise against P9-19 findings; Wayland checks for all six flows. | P9-19 + Wayland session |
 | **P9-21** accessibility ◐ | Inventory + automated coverage delivered 2026-12-23. Remaining: Orca pass; keyboard-only / high-contrast / 125–150% on Plasma Wayland. | Orca + Wayland |
+| **P9-22** visual consistency ◐ | Inventory + shared chrome delivered 2026-12-29. Nested history/quick-paste review recorded. Remaining: palette, settings, groups, preview, cheatsheet and tour on a physical Wayland display. | Wayland session |
 | **P9-27** privacy truth ◐ | Code delivered (keepPinned, live PrivacyBlur, incomplete regex, UTF-8 MaxItemBytes). Remaining: Wayland manual acceptance. | Wayland session |
 | **P9-28** keyboard/contrast ◐ | Code delivered 2026-12-13. Remaining: Orca + 125%/150% on Plasma Wayland. | Orca + Wayland |
 | **P9-29** Appearance page ◐ | Code delivered 2026-12-13; stacked reflow follow-up in `6f6d030`. Remaining: Plasma Wayland visual pass at 125%/150%. | Wayland session |
@@ -143,9 +146,10 @@ P9-27 through P9-31 already have code in tree; their leftover is manual (see R1)
 **Status:** inventory delivered 2026-12-23. Remaining: Orca + keyboard-only/high-contrast/fractional-scale on Plasma Wayland.
 **Acceptance:** automated custom-control metadata, keyboard navigation, focus recovery; screen-reader + keyboard-only acceptance on Plasma Wayland.
 
-### P9-22 — Visual consistency and theme integrity
+### P9-22 — Visual consistency and theme integrity ◐
 **Objective:** Coherent hierarchy, states and affordances without fighting Plasma themes.
 **Deliverables:** component/state inventory; consolidate drift through `DesignTokens`, `UiHelpers`, `QPalette`, `TextAppearance`; shared apply path; no hardcoded palette or bundled assets.
+**Status:** inventory delivered 2026-12-29 in `docs/visual-consistency-inventory.md`. Preview bars, popup footers, the groups tree and the dashboard top-apps card now share `UiHelpers`; leftover stylesheet padding resolves through `DesignTokens`. Nested KWin history + quick-paste review on light, dark and a temporary high-contrast scheme is recorded. Remaining: palette/settings/groups/preview/cheatsheet/tour on a physical Wayland display.
 **Dependencies:** P9-21.
 **2026-12-28 note:** the 2026-12-14–17 UI passes already landed tokens, tiles, accents, dialog polish and command-bar pills. This item is the remaining inventory + light/dark/high-contrast review, not a new visual language.
 **Acceptance:** sweeps + contrast tests pass; missing optional resources degrade to system default; manual visual review recorded.
@@ -294,12 +298,13 @@ No behaviour change; bench-gated; GUI thread stays free of blocking work. Extend
 
 History core (SQLite+WAL dedup, keyset paging, FTS5 + field/regex/OR/NOT filters, saved searches, tags, sort modes), capture (text/HTML/image/files, X11/Wayland trackers, data-control, layer-shell, pause/lock awareness), organize/paste (pins, nested groups, timeline, shortcuts, paste-as, portal/notification fallback), enrichment (OCR, code/link/color previews, 17 transforms + JS sandbox, snippets with placeholders and shortcuts, KRunner/D-Bus, palette, tray, screencast blur), privacy/durability (sensitive detect/mark/redact/exclude, SQLCipher+KWallet, expiry/quota, trash undo, JSON/Markdown/CSV/HTML/image exports, JSON/Klipper/CopyQ imports, ZIP backups + restore, integrity check, redacted crash reports), responsive themed shell, security hardening pass, shared-support static archive, consistency sweeps, 1M-entry benchmark proof, UI modernization (search-first shell, tiles/accents, dialog polish, command-bar pills), query-side lexical variants, broad-FTS paging, accessibility inventory.
 
-Phase evidence: P0, P1 docs/packaging/data-safety ✅ 2026-09-23; P2-A dashboard ✅ 2026-09-25; P2-B `.zip` ◐ (implementation complete; manual validation pending); P2-C CopyQ import ✅ 2026-10-16; P2 docs ✅ 2026-10-22; P3-4…8 ✅ 2026-11-23; P4-9 ✅ 2026-11-23; P4-10 ✅ (gates 2026-12-01); P4-11 ✅ 2026-11-29; P4-12 removed from active work 2026-12-20 (preflight recorded); P6-15 ✅ 2026-12-23; P7-16 ◐; P7-17 ✅ 2026-12-12; P9-19 ◐; P9-20 ◐; P9-21 ◐; P9-27 ◐; P9-28 ◐; P9-29 ◐; P9-30 ◐; P9-31 ◐; P10-34 ◐ (13/15).
+Phase evidence: P0, P1 docs/packaging/data-safety ✅ 2026-09-23; P2-A dashboard ✅ 2026-09-25; P2-B `.zip` ◐ (implementation complete; manual validation pending); P2-C CopyQ import ✅ 2026-10-16; P2 docs ✅ 2026-10-22; P3-4…8 ✅ 2026-11-23; P4-9 ✅ 2026-11-23; P4-10 ✅ (gates 2026-12-01); P4-11 ✅ 2026-11-29; P4-12 removed from active work 2026-12-20 (preflight recorded); P6-15 ✅ 2026-12-23; P7-16 ◐; P7-17 ✅ 2026-12-12; P9-19 ◐; P9-20 ◐; P9-21 ◐; P9-22 ◐; P9-27 ◐; P9-28 ◐; P9-29 ◐; P9-30 ◐; P9-31 ◐; P10-34 ◐ (13/15).
 
 ---
 
 ## 6. Delivery ledger (condensed; full detail in `git log`)
 
+- 2026-12-29 — P9-22: visual-consistency inventory, shared hairline/footer/tree/surface chrome, tokenized stylesheet padding. Nested KWin light/dark/high-contrast history + quick-paste review recorded. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 38.27 sec`, `egoboard smoke test: OK`. Remaining: full-surface physical Wayland eye review.
 - 2026-12-29 — P9-25a: filtered reload paints the list first page before the timeline recount; day bins use FTS MATCH. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 44.91 sec`, `egoboard smoke test: OK`.
 - 2026-12-29 — R0-6: P9-29 now names `6f6d030` stacked settings reflow; ledger and P9-23 already did. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 59.78 sec`, `egoboard smoke test: OK`.
 - 2026-12-29 — R0-5: `AGENT.md` popup-positioning row now names `KWinCursorTracker` on Wayland. `./scripts/test.sh`: `100% tests passed out of 46`, `Total Test time (real) = 59.96 sec`, `egoboard smoke test: OK`.
@@ -391,4 +396,4 @@ Ideas grouped by area. None enter Now without a scoped item. Shipped behaviour i
 
 ---
 
-Last updated: 2026-12-29 (P9-25a delivered: filtered reload no longer waits on the histogram LIKE scan. Next: P9-22 visual consistency. Manual acceptance stays parallel. P10 remains unscoped. Prior revision notes condensed into §6; full text in `git log -- ROADMAP.md`.)
+Last updated: 2026-12-29 (P9-22 inventory delivered: shared visual chrome and a nested light/dark/high-contrast history review. Next: P9-23 responsive layouts. Manual acceptance stays parallel. P10 remains unscoped. Prior revision notes condensed into §6; full text in `git log -- ROADMAP.md`.)
