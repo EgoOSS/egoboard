@@ -539,17 +539,22 @@ QWidget *PreviewPane::pageImage()
     zoomOut->setAccessibleName(tr("Zoom out"));
     zoomOut->setToolTip(tr("Zoom out"));
     connect(zoomOut, &QToolButton::clicked, this, [this] {
-        m_zoom = m_zoom <= 0.0 ? 0.75 : qMax(0.25, m_zoom - 0.25);
-        m_zoomSlider->setValue(qRound(m_zoom * 100));
-        updateImageView();
+        // Leaving fit starts from 100%, so the first step lands on 75%.
+        const double base = m_zoom <= 0.0 ? 1.0 : m_zoom;
+        setZoom(qMax(0.25, base - 0.25));
     });
     bar->addWidget(zoomOut);
     m_zoomSlider = new QSlider(Qt::Horizontal, m_imageBar);
     m_zoomSlider->setRange(25, 400);
-    m_zoomSlider->setValue(0); // 0 = fit (special-cased)
     m_zoomSlider->setAccessibleName(tr("Image zoom"));
+    // The slider holds an explicit zoom only. While fit is active it is
+    // parked at 100% and disabled — the old design stored 0 (= fit) in a
+    // 25–400 range, which clamps to 25 and silently rendered 25%.
+    m_zoomSlider->setValue(100);
+    m_zoomSlider->setEnabled(false);
     connect(m_zoomSlider, &QSlider::valueChanged, this, [this](int value) {
-        m_zoom = value <= 0 ? 0.0 : value / 100.0;
+        // A drag is always an explicit zoom; setZoom keeps the widgets in step.
+        m_zoom = value / 100.0;
         updateImageView();
     });
     bar->addWidget(m_zoomSlider, 1);
@@ -560,9 +565,8 @@ QWidget *PreviewPane::pageImage()
     zoomIn->setAccessibleName(tr("Zoom in"));
     zoomIn->setToolTip(tr("Zoom in"));
     connect(zoomIn, &QToolButton::clicked, this, [this] {
-        m_zoom = m_zoom <= 0.0 ? 1.25 : qMin(4.0, m_zoom + 0.25);
-        m_zoomSlider->setValue(qRound(m_zoom * 100));
-        updateImageView();
+        const double base = m_zoom <= 0.0 ? 1.0 : m_zoom;
+        setZoom(qMin(4.0, base + 0.25));
     });
     bar->addWidget(zoomIn);
     m_zoomFitBtn = new QToolButton(m_imageBar);
@@ -574,12 +578,16 @@ QWidget *PreviewPane::pageImage()
     m_zoomFitBtn->setToolTip(tr("Fit to width / 100%"));
     connect(m_zoomFitBtn, &QToolButton::toggled, this, [this](bool fit) {
         m_zoomFitBtn->setText(fit ? tr("Fit") : tr("100%"));
+        if (m_zoomSlider) {
+            const QSignalBlocker blocker(m_zoomSlider);
+            m_zoomSlider->setValue(100); // manual zoom starts from 100% on both ends
+            m_zoomSlider->setEnabled(!fit);
+        }
         m_zoom = fit ? 0.0 : 1.0;
-        m_zoomSlider->setValue(fit ? 0 : 100);
         updateImageView();
     });
     bar->addWidget(m_zoomFitBtn);
-    m_zoomLabel = UiHelpers::makeHint(QStringLiteral("100%"), m_imageBar, /*richText=*/false);
+    m_zoomLabel = UiHelpers::makeHint(tr("Fit"), m_imageBar, /*richText=*/false);
     bar->addWidget(m_zoomLabel);
     layout->addWidget(m_imageBar);
 
@@ -608,6 +616,22 @@ QWidget *PreviewPane::pageImage()
     m_blurLabel->hide();
     m_blurLabel->installEventFilter(this);
     return page;
+}
+
+void PreviewPane::setZoom(double zoom)
+{
+    m_zoom = zoom;
+    if (m_zoomFitBtn && m_zoomFitBtn->isChecked()) {
+        const QSignalBlocker blocker(m_zoomFitBtn);
+        m_zoomFitBtn->setChecked(false);
+        m_zoomFitBtn->setText(tr("100%"));
+    }
+    if (m_zoomSlider) {
+        const QSignalBlocker blocker(m_zoomSlider);
+        m_zoomSlider->setEnabled(true);
+        m_zoomSlider->setValue(qRound(zoom * 100));
+    }
+    updateImageView();
 }
 
 void PreviewPane::updateImageView()
@@ -1024,9 +1048,14 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
             return;
         }
         m_image = image;
-        if (m_zoomSlider)
-            m_zoomSlider->setValue(0);
+        // Every image opens in fit mode: park the slider (100%, disabled)
+        // instead of writing the fit sentinel into its 25-400 range.
         m_zoom = 0.0;
+        if (m_zoomSlider) {
+            const QSignalBlocker blocker(m_zoomSlider);
+            m_zoomSlider->setValue(100);
+            m_zoomSlider->setEnabled(false);
+        }
         if (m_zoomFitBtn) {
             QSignalBlocker blocker(m_zoomFitBtn);
             m_zoomFitBtn->setChecked(true);

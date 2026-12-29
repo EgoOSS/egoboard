@@ -90,6 +90,7 @@ private slots:
     void previewButtonsReachTouchFloor();
     void previewBarsShareTheHairlineStyle();
     void blurOverlayRevealsOnKeyboardFocusAndControlsExposeNames();
+    void zoomControlsNeverLieAboutFitState();
 
 private:
     QTemporaryDir m_tempDir;
@@ -434,5 +435,70 @@ void TestPreview::blurOverlayRevealsOnKeyboardFocusAndControlsExposeNames()
     QVERIFY(!blur->isVisible());
 }
 
+
+
+void TestPreview::zoomControlsNeverLieAboutFitState()
+{
+    // The slider held the "0 = fit" sentinel outside its own 25-400 range, so
+    // re-enabling Fit clamped to 25 and rendered the image at 25% while the
+    // label still said "Fit". The widget states must agree with the image.
+    SettingsManager settings;
+    PreviewPane pane;
+    pane.setSettingsManager(&settings);
+    pane.resize(420, 320);
+    pane.show();
+
+    QSlider *slider = nullptr;
+    QToolButton *fitButton = nullptr;
+    QToolButton *zoomOutButton = nullptr;
+    QLabel *zoomLabel = nullptr;
+    for (QSlider *candidate : pane.findChildren<QSlider *>()) {
+        if (candidate->accessibleName() == QStringLiteral("Image zoom"))
+            slider = candidate;
+    }
+    for (QToolButton *button : pane.findChildren<QToolButton *>()) {
+        if (button->accessibleName() == QStringLiteral("Fit image to width"))
+            fitButton = button;
+        if (button->accessibleName() == QStringLiteral("Zoom out"))
+            zoomOutButton = button;
+    }
+    for (QLabel *label : pane.findChildren<QLabel *>()) {
+        if (label->parentWidget()
+            && label->parentWidget()->objectName() == QStringLiteral("previewImageBar"))
+            zoomLabel = label;
+    }
+    QVERIFY(slider && fitButton && zoomOutButton && zoomLabel);
+
+    ClipboardRecord record = makeRecord(ContentType::Image, QString());
+    record.blobData = makePng(8, 4);
+    record.hasBlob = true;
+    record.sizeBytes = record.blobData.size();
+    record.hash = record.computeHash();
+    pane.showRecord(record);
+
+    // Fit is the honest default: slider parked and disabled, label says Fit.
+    QVERIFY(fitButton->isChecked());
+    QVERIFY(!slider->isEnabled());
+    QCOMPARE(slider->value(), 100);
+    QCOMPARE(zoomLabel->text(), QStringLiteral("Fit"));
+
+    // A zoom step leaves fit for an explicit zoom; every control agrees.
+    QTest::mouseClick(zoomOutButton, Qt::LeftButton);
+    QVERIFY(!fitButton->isChecked());
+    QVERIFY(slider->isEnabled());
+    QCOMPARE(slider->value(), 75);
+    QCOMPARE(zoomLabel->text(), QStringLiteral("75%"));
+
+    // ...and Fit restores real fit, never a clamped 25%.
+    QTest::mouseClick(fitButton, Qt::LeftButton);
+    QVERIFY(fitButton->isChecked());
+    QVERIFY(!slider->isEnabled());
+    QCOMPARE(slider->value(), 100);
+    QCOMPARE(zoomLabel->text(), QStringLiteral("Fit"));
+    const QImage fitted = pane.findChild<QLabel *>(QStringLiteral("previewImageLabel"))
+                              ->pixmap(Qt::ReturnByValue)
+                              .toImage();
+    QVERIFY(!fitted.isNull());
+}
 QTEST_MAIN(TestPreview)
 #include "tst_preview.moc"
