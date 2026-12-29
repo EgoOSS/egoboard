@@ -97,9 +97,13 @@ using UiHelpers::makeStatusPanel;
 // stack), so no page needs a horizontal scrollbar at any supported width.
 QWidget *makeScrollable(QWidget *page)
 {
-    // Shared page chrome: the same margin and section rhythm on every page.
+    // Shared page chrome: the dialog already carries the page margin, so the
+    // page itself only insets far enough to clear the scrollbar gutter. One
+    // margin rhythm: chrome (title, search, sidebar) at the dialog edge,
+    // page content one small inset in.
     if (auto *pageLayout = page->layout()) {
-        UiHelpers::applyPageMargins(pageLayout);
+        pageLayout->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceS,
+                                       DesignTokens::SpaceS, DesignTokens::SpaceS);
         UiHelpers::setPageSpacing(pageLayout);
     }
     // One tappable height for the controls in the rows (combos, spins, edits,
@@ -1056,7 +1060,8 @@ QWidget *SettingsDialog::buildUsagePage()
     // No knobs, so no load()/save()/reset wiring; the constructor visits row 0
     // and the currentRowChanged hook above refreshes on every later visit.
     // The panel scrolls internally, so unlike the knob pages it is returned
-    // directly instead of through makeScrollable().
+    // directly instead of through makeScrollable() — its own inset matches
+    // the knob pages' chrome.
     m_usagePanel = new DashboardPanel(m_ctx.storage(), this);
     return m_usagePanel;
 }
@@ -2189,11 +2194,10 @@ QWidget *SettingsDialog::buildAutomationPage()
     layout->addLayout(automationResetRow);
 
     layout->addStretch(1);
-    auto *scroll = new QScrollArea(this);
-    scroll->setWidgetResizable(true);
-    scroll->setWidget(page);
-    scroll->setFrameShape(QFrame::NoFrame);
-    return scroll;
+    // Same shared chrome as every other knob page (margins, section rhythm,
+    // touch floors, responsive reflow) — this page used to hand-roll its own
+    // scroll area and was the only page that could grow a horizontal bar.
+    return makeScrollable(page);
 }
 
 QWidget *SettingsDialog::buildHotkeysPage()

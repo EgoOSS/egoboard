@@ -427,8 +427,11 @@ DashboardPanel::DashboardPanel(IClipboardStorage *storage, QWidget *parent)
         tr("Local-only aggregates over the clipboard history — no entry text is shown."));
 
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(DesignTokens::SpacePage, DesignTokens::SpacePage,
-                               DesignTokens::SpacePage, DesignTokens::SpacePage);
+    // One margin rhythm: the host (dashboard dialog, Settings ▸ Usage) already
+    // carries the page margin, so the panel only insets its content by the
+    // same small amount as the knob pages inside their scroll areas.
+    layout->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceS,
+                               DesignTokens::SpaceS, DesignTokens::SpaceS);
     layout->setSpacing(DesignTokens::SectionSpacing);
 
     // Header: one clear "Usage" heading with the aggregate line under it and

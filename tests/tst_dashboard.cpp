@@ -371,7 +371,10 @@ void TestDashboard::dialogShellPolishMatchesMainWindow()
     auto *panel = dialog.findChild<DashboardPanel *>();
     QVERIFY(panel);
     QVERIFY(panel->layout());
-    QCOMPARE(panel->layout()->contentsMargins().left(), DesignTokens::ShellMargin);
+    // One margin rhythm: the dialog carries the shell margin and the panel
+    // only insets its content by the small page inset (single 20+8 rhythm,
+    // same as the settings pages inside their scroll areas).
+    QCOMPARE(panel->layout()->contentsMargins().left(), DesignTokens::SpaceS);
     auto *panelBox = qobject_cast<QBoxLayout *>(panel->layout());
     QVERIFY(panelBox);
     QCOMPARE(panelBox->spacing(), DesignTokens::SectionSpacing);

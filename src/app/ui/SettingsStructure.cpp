@@ -38,11 +38,11 @@ constexpr char kReflowSource[] = "egoboardReflowSource";
 constexpr char kReflowApplied[] = "egoboardReflowApplied";
 constexpr char kReflowStacked[] = "egoboardReflowStacked";
 
-// Room around a page's content that is not available to its text: SpacePage
-// margins each side (applyPageMargins) plus the group-box frame. Kept
+// Room around a page's content that is not available to its text: the small
+// page inset each side (makeScrollable) plus the group-box frame. Kept
 // conservative so a wrapped row never still overflows.
 constexpr int kPageContentInset =
-    2 * DesignTokens::SpacePage + 2 * DesignTokens::SpaceM + 2 * DesignTokens::SpaceS;
+    2 * DesignTokens::SpaceS + 2 * DesignTokens::SpaceM + 2 * DesignTokens::SpaceS;
 
 int buttonTextInset(QAbstractButton *button)
 {
