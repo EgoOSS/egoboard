@@ -40,6 +40,7 @@ private slots:
     void activeThemeReachesQuickPastePanel();
     void numberKeysPasteWithDefaultSearchFocus();
     void searchFiltersUpDownEscapeAndFocusOut();
+    void pageKeysJumpToEndsAndDigitsStayGatedOutsideTheField();
     void emptyHistoryDistinguishedFromNoMatch();
     void popupAndRowsExposeAccessibleMetadata();
     void footerHintWrapsInsideTheCard();
@@ -441,6 +442,46 @@ void TestQuickPaste::footerHintWrapsInsideTheCard()
              qPrintable(QStringLiteral("footer right %1 card right %2")
                             .arg(footer->geometry().right())
                             .arg(card->contentsRect().right())));
+}
+
+
+void TestQuickPaste::pageKeysJumpToEndsAndDigitsStayGatedOutsideTheField()
+{
+    QuickPasteMenu popup(m_storage, 5);
+    QSignalSpy spy(&popup, &QuickPasteMenu::pasteRequested);
+    popup.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&popup));
+    QListWidget *list = popup.findChild<QListWidget *>();
+    QLineEdit *search = popup.findChild<QLineEdit *>();
+    QVERIFY(list && search);
+    QCOMPARE(list->count(), 3);
+
+    // PageUp/PageDown jump to the row ends while focus stays in the field.
+    QTest::keyClick(search, Qt::Key_PageDown);
+    QCOMPARE(list->currentRow(), 2);
+    QTest::keyClick(search, Qt::Key_PageUp);
+    QCOMPARE(list->currentRow(), 0);
+
+    // With the focus on the popup itself (not the field or list), a bare
+    // digit still pastes the matching row...
+    popup.setFocus();
+    QVERIFY(!search->hasFocus());
+    QTest::keyClick(&popup, Qt::Key_2, Qt::NoModifier);
+    QCOMPARE(spy.count(), 1);
+    QVERIFY(!popup.isVisible());
+
+    // ...but once a filter is typed, a bare digit is query text, not a
+    // shortcut: only Ctrl+digit pastes from outside the field.
+    popup.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&popup));
+    QTest::keyClicks(search, QStringLiteral("entry "));
+    popup.setFocus();
+    QTest::keyClick(&popup, Qt::Key_1, Qt::NoModifier);
+    QCOMPARE(spy.count(), 1);
+    QVERIFY(popup.isVisible());
+    QTest::keyClick(&popup, Qt::Key_1, Qt::ControlModifier);
+    QCOMPARE(spy.count(), 2);
+    QVERIFY(!popup.isVisible());
 }
 
 QTEST_MAIN(TestQuickPaste)
