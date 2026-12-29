@@ -523,19 +523,9 @@ QWidget *SettingsDialog::buildGeneralPage()
     pastingLayout->addWidget(makeHint(tr("How it works: on the first paste of each session Plasma shows a permission prompt from the compositor — nothing is pasted without that approval, and clipboard contents never leave the machine. Turn this off anytime to go back to the manual Ctrl+V notification; the fallback always stays. Needs a portal-providing compositor (Plasma Wayland); without one the notification path is used automatically."), pastingBox));
     layout->addWidget(pastingBox);
 
-    auto *generalResetRow = new QHBoxLayout();
-    auto *generalResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
-                                            tr("Reset this page to defaults"), page);
-    generalResetBtn->setToolTip(tr("Restores startup, tray and pasting options to their defaults. Appearance and history data are kept."));
-    generalResetBtn->setAccessibleName(tr("Reset General page to defaults"));
-    generalResetBtn->setAccessibleDescription(
-        tr("Restores startup, tray and pasting options to their defaults. Appearance and history data are kept."));
-    connect(generalResetBtn, &QPushButton::clicked, this, [this] {
-        resetPageToDefaults(SettingsManager::SettingsPage::General);
-    });
-    generalResetRow->addWidget(generalResetBtn);
-    generalResetRow->addStretch(1);
-    layout->addLayout(generalResetRow);
+    layout->addLayout(makeResetRow(
+        page, SettingsManager::SettingsPage::General, tr("Reset General page to defaults"),
+        tr("Restores startup, tray and pasting options to their defaults. Appearance and history data are kept.")));
 
     layout->addStretch(1);
     return makeScrollable(page);
@@ -660,19 +650,9 @@ QWidget *SettingsDialog::buildAppearancePage()
     appearanceLayout->addWidget(makeHint(tr("Color themes are the KDE color schemes (<code>color-schemes</code> dirs) and icon themes installed on this system; System follows whichever Plasma has active. Themes preview live and apply on OK/Apply; text size and colors take effect as you change them. Text colors marked \"contrast-checked\" keep the scheme's color but raise it until it is readable."), appearanceBox));
     layout->addWidget(appearanceBox);
 
-    auto *appearanceResetRow = new QHBoxLayout();
-    auto *appearanceResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
-                                            tr("Reset this page to defaults"), page);
-    appearanceResetBtn->setToolTip(tr("Restores theme, text size, text colors, density, timestamps and row options to their defaults. History data is kept."));
-    appearanceResetBtn->setAccessibleName(tr("Reset Appearance page to defaults"));
-    appearanceResetBtn->setAccessibleDescription(
-        tr("Restores theme, text size, text colors, density, timestamps and row options to their defaults."));
-    connect(appearanceResetBtn, &QPushButton::clicked, this, [this] {
-        resetPageToDefaults(SettingsManager::SettingsPage::Appearance);
-    });
-    appearanceResetRow->addWidget(appearanceResetBtn);
-    appearanceResetRow->addStretch(1);
-    layout->addLayout(appearanceResetRow);
+    layout->addLayout(makeResetRow(
+        page, SettingsManager::SettingsPage::Appearance, tr("Reset Appearance page to defaults"),
+        tr("Restores theme, text size, text colors, density, timestamps and row options to their defaults. History data is kept.")));
 
     layout->addStretch(1);
     return makeScrollable(page);
@@ -803,19 +783,9 @@ QWidget *SettingsDialog::buildCapturePage()
 
     layout->addWidget(appsBox);
 
-    auto *captureResetRow = new QHBoxLayout();
-    auto *captureResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
-                                            tr("Reset this page to defaults"), page);
-    captureResetBtn->setToolTip(tr("Restores capture types, limits and ignored apps to their defaults. Existing history is kept."));
-    captureResetBtn->setAccessibleName(tr("Reset Capture page to defaults"));
-    captureResetBtn->setAccessibleDescription(
-        tr("Restores capture types, limits and ignored apps to their defaults."));
-    connect(captureResetBtn, &QPushButton::clicked, this, [this] {
-        resetPageToDefaults(SettingsManager::SettingsPage::Capture);
-    });
-    captureResetRow->addWidget(captureResetBtn);
-    captureResetRow->addStretch(1);
-    layout->addLayout(captureResetRow);
+    layout->addLayout(makeResetRow(
+        page, SettingsManager::SettingsPage::Capture, tr("Reset Capture page to defaults"),
+        tr("Restores capture types, limits and ignored apps to their defaults. Existing history is kept.")));
 
     layout->addStretch(1);
     return makeScrollable(page);
@@ -958,19 +928,9 @@ QWidget *SettingsDialog::buildPrivacyPage()
             &SettingsDialog::rotateEncryptionKey);
     historyLayout->addWidget(encryptBox);
 
-    auto *privacyResetRow = new QHBoxLayout();
-    auto *privacyResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
-                                            tr("Reset this page to defaults"), historyPage);
-    privacyResetBtn->setToolTip(tr("Restores sensitive-data handling to its defaults. The encryption checkbox is left untouched."));
-    privacyResetBtn->setAccessibleName(tr("Reset Privacy page to defaults"));
-    privacyResetBtn->setAccessibleDescription(
-        tr("Restores sensitive-data handling to its defaults without changing encryption."));
-    connect(privacyResetBtn, &QPushButton::clicked, this, [this] {
-        resetPageToDefaults(SettingsManager::SettingsPage::Privacy);
-    });
-    privacyResetRow->addWidget(privacyResetBtn);
-    privacyResetRow->addStretch(1);
-    historyLayout->addLayout(privacyResetRow);
+    historyLayout->addLayout(makeResetRow(
+        historyPage, SettingsManager::SettingsPage::Privacy, tr("Reset Privacy page to defaults"),
+        tr("Restores sensitive-data handling to its defaults. The encryption checkbox is left untouched.")));
 
     historyLayout->addStretch(1);
     return makeScrollable(historyPage);
@@ -1060,19 +1020,9 @@ QWidget *SettingsDialog::buildHistoryPage()
     });
     historyLayout->addWidget(expireBox);
 
-    auto *historyResetRow = new QHBoxLayout();
-    auto *historyResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
-                                            tr("Reset this page to defaults"), historyPage);
-    historyResetBtn->setToolTip(tr("Restores retention limits and clears auto-expire rules. History entries are kept."));
-    historyResetBtn->setAccessibleName(tr("Reset History page to defaults"));
-    historyResetBtn->setAccessibleDescription(
-        tr("Restores retention limits and clears auto-expire rules."));
-    connect(historyResetBtn, &QPushButton::clicked, this, [this] {
-        resetPageToDefaults(SettingsManager::SettingsPage::History);
-    });
-    historyResetRow->addWidget(historyResetBtn);
-    historyResetRow->addStretch(1);
-    historyLayout->addLayout(historyResetRow);
+    historyLayout->addLayout(makeResetRow(
+        historyPage, SettingsManager::SettingsPage::History, tr("Reset History page to defaults"),
+        tr("Restores retention limits and clears auto-expire rules. History entries are kept.")));
 
     historyLayout->addStretch(1);
     return makeScrollable(historyPage);
@@ -1255,19 +1205,10 @@ QWidget *SettingsDialog::buildSearchPreviewPage()
     });
     layout->addWidget(ocrBox);
 
-    auto *previewResetRow = new QHBoxLayout();
-    auto *previewResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
-                                            tr("Reset this page to defaults"), page);
-    previewResetBtn->setToolTip(tr("Restores preview enrichments, timeline and OCR options to their defaults."));
-    previewResetBtn->setAccessibleName(tr("Reset Search and Preview page to defaults"));
-    previewResetBtn->setAccessibleDescription(
-        tr("Restores preview enrichments, timeline and OCR options to their defaults."));
-    connect(previewResetBtn, &QPushButton::clicked, this, [this] {
-        resetPageToDefaults(SettingsManager::SettingsPage::SearchPreview);
-    });
-    previewResetRow->addWidget(previewResetBtn);
-    previewResetRow->addStretch(1);
-    layout->addLayout(previewResetRow);
+    layout->addLayout(makeResetRow(
+        page, SettingsManager::SettingsPage::SearchPreview,
+        tr("Reset Search and Preview page to defaults"),
+        tr("Restores preview enrichments, timeline and OCR options to their defaults.")));
 
     layout->addStretch(1);
     return makeScrollable(page);
@@ -1845,19 +1786,9 @@ QWidget *SettingsDialog::buildStoragePage()
     });
     layout->addWidget(maintenanceBox);
 
-    auto *storageResetRow = new QHBoxLayout();
-    auto *storageResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
-                                            tr("Reset this page to defaults"), page);
-    storageResetBtn->setToolTip(tr("Restores automatic-backup options to their defaults. History entries and backup files are kept."));
-    storageResetBtn->setAccessibleName(tr("Reset Storage page to defaults"));
-    storageResetBtn->setAccessibleDescription(
-        tr("Restores automatic-backup options to their defaults."));
-    connect(storageResetBtn, &QPushButton::clicked, this, [this] {
-        resetPageToDefaults(SettingsManager::SettingsPage::Storage);
-    });
-    storageResetRow->addWidget(storageResetBtn);
-    storageResetRow->addStretch(1);
-    layout->addLayout(storageResetRow);
+    layout->addLayout(makeResetRow(
+        page, SettingsManager::SettingsPage::Storage, tr("Reset Storage page to defaults"),
+        tr("Restores automatic-backup options to their defaults. History entries and backup files are kept.")));
 
     layout->addStretch(1);
     return makeScrollable(page);
@@ -2204,19 +2135,9 @@ QWidget *SettingsDialog::buildAutomationPage()
 
     layout->addWidget(scriptBox);
 
-    auto *automationResetRow = new QHBoxLayout();
-    auto *automationResetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
-                                               tr("Reset this page to defaults"), page);
-    automationResetBtn->setToolTip(tr("Shows all transforms and re-enables all script actions. Snippets and script files are kept."));
-    automationResetBtn->setAccessibleName(tr("Reset Automation page to defaults"));
-    automationResetBtn->setAccessibleDescription(
-        tr("Shows all transforms and re-enables all script actions."));
-    connect(automationResetBtn, &QPushButton::clicked, this, [this] {
-        resetPageToDefaults(SettingsManager::SettingsPage::Automation);
-    });
-    automationResetRow->addWidget(automationResetBtn);
-    automationResetRow->addStretch(1);
-    layout->addLayout(automationResetRow);
+    layout->addLayout(makeResetRow(
+        page, SettingsManager::SettingsPage::Automation, tr("Reset Automation page to defaults"),
+        tr("Shows all transforms and re-enables all script actions. Snippets and script files are kept.")));
 
     layout->addStretch(1);
     // Same shared chrome as every other knob page (margins, section rhythm,
@@ -3203,6 +3124,21 @@ void SettingsDialog::save()
         m_ctx.settings()->setPreviewPlainTextOnly(m_previewPlainTextOnly->isChecked());
     // transform/script hidden/disabled are saved immediately on toggle, but also save here
     refreshDiagnostics();
+}
+
+QLayout *SettingsDialog::makeResetRow(QWidget *parent, SettingsManager::SettingsPage page,
+                                      const QString &accessibleName, const QString &tooltip)
+{
+    auto *row = new QHBoxLayout();
+    auto *button = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")),
+                                   tr("Reset this page to defaults"), parent);
+    button->setToolTip(tooltip);
+    button->setAccessibleName(accessibleName);
+    button->setAccessibleDescription(tooltip);
+    connect(button, &QPushButton::clicked, this, [this, page] { resetPageToDefaults(page); });
+    row->addWidget(button);
+    row->addStretch(1);
+    return row;
 }
 
 void SettingsDialog::resetPageToDefaults(SettingsManager::SettingsPage page)

@@ -18,6 +18,7 @@ class QCheckBox;
 class QComboBox;
 class QKeyEvent;
 class QLabel;
+class QLayout;
 class QLineEdit;
 class QListWidget;
 class QPlainTextEdit;
@@ -94,6 +95,10 @@ private:
     // reloads the widgets (Cancel cannot undo a reset; history data and the
     // encryption flag are never touched).
     void resetPageToDefaults(SettingsManager::SettingsPage page);
+    // Shared per-page reset row (icon, tooltip, accessible names, one connect)
+    // built once so every page offers the identical affordance.
+    QLayout *makeResetRow(QWidget *parent, SettingsManager::SettingsPage page,
+                          const QString &accessibleName, const QString &tooltip);
     // Crash-report toolkit (U20): same schema as the CLI modes.
     void createCrashReport();
     void openCrashReport();
