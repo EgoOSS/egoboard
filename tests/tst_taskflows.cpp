@@ -155,6 +155,7 @@ private slots:
     void focusAreasAndModalFocusRestoration();
     void cheatsheetAndSearchShortcutsWorkFromFocusedViews();
     void tabOrderFollowsTheVisualLayout();
+    void narrowShellIsReachableByResize();
 
 private:
     std::unique_ptr<EnvRestore> m_envRestore;
@@ -703,6 +704,62 @@ void TestTaskFlows::tabOrderFollowsTheVisualLayout()
     QVERIFY(preview->isAncestorOf(window.focusWidget()) || window.focusWidget() == preview);
 }
 
+
+
+void TestTaskFlows::narrowShellIsReachableByResize()
+{
+    // The labeled command bar was the widest row in the window and held the
+    // window's minimum at ~840 px, so the 720 px Narrow shell (floating preview
+    // drawer, groups overlay, icon-only bar) could never be reached by
+    // resizing — dead responsive code. Labels must give way to icons before
+    // the bar can force a minimum above the breakpoint.
+    IsolatedContext env;
+    QVERIFY(env.init(/*startCtx=*/true));
+    QVERIFY(env.addText(QStringLiteral("narrow-shell fixture"), 1700000001000LL) > 0);
+
+    MainWindow window(*env.ctx);
+    window.resize(1200, 800);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTest::qWait(50);
+
+    // Wide window: labeled primary buttons (More always keeps its label).
+    QToolButton *more = nullptr;
+    QList<QToolButton *> primary;
+    if (QWidget *bar = window.findChild<QWidget *>(QStringLiteral("commandBar"))) {
+        for (QToolButton *button : bar->findChildren<QToolButton *>()) {
+            if (button->accessibleName() == MainWindow::tr("More actions"))
+                more = button;
+            else
+                primary << button;
+        }
+    }
+    QVERIFY(more && !primary.isEmpty());
+    for (QToolButton *button : primary)
+        QCOMPARE(button->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+
+    // One resize straight into the narrow range — no second attempt needed:
+    // the primary buttons' minimum is their icon-only width, so the labeled
+    // bar cannot clamp the shrink (saved narrow geometry restores the same
+    // way).
+    window.resize(640, 600);
+    QTest::qWait(50);
+    QCOMPARE(window.width(), 640);
+    QVERIFY(window.width() < DesignTokens::BreakpointNarrow);
+    for (QToolButton *button : primary)
+        QCOMPARE(button->toolButtonStyle(), Qt::ToolButtonIconOnly);
+    QCOMPARE(more->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+    // Narrow shell engaged: the preview lives in a floating drawer, not the
+    // wide side-by-side splitter.
+    if (QDockWidget *previewDock = window.findChild<QDockWidget *>(QStringLiteral("previewDock")))
+        QVERIFY(previewDock->isFloating());
+
+    // Growing back restores the labeled bar.
+    window.resize(1200, 800);
+    QTest::qWait(50);
+    for (QToolButton *button : primary)
+        QCOMPARE(button->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+}
 
 QTEST_MAIN(TestTaskFlows)
 #include "tst_taskflows.moc"

@@ -632,6 +632,34 @@ void MainWindow::buildUi()
     layout->insertWidget(1, m_commandBar);
     m_commandBar->setFixedHeight(DesignTokens::CommandBarHeight);
 
+    // Measure the labeled bar once, at its all-labels width: the label→icon
+    // collapse in updateFilterBarMode compares against this number, so the
+    // threshold adapts to the real font size and translated labels rather
+    // than a magic pixel constant. Measured while unshown by activating the
+    // bar's layout directly; sizeHint (not minimumSizeHint) because the
+    // button minimums below deliberately no longer carry the label width.
+    {
+        for (QToolButton *button : m_commandButtons)
+            button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        if (auto *barLayout = m_commandBar->layout()) {
+            barLayout->activate();
+            m_commandBarLabeledMinWidth = m_commandBar->sizeHint().width();
+        }
+        const bool preferIcons = m_ctx.settings()->toolbarIconOnly();
+        for (QToolButton *button : m_commandButtons)
+            button->setToolButtonStyle(preferIcons ? Qt::ToolButtonIconOnly
+                                                  : Qt::ToolButtonTextBesideIcon);
+        // The labeled bar must not hold the window's minimum at its full
+        // width: floor each primary button at its icon-only width so a saved
+        // narrow window restores in one shot (a single resize otherwise gets
+        // clamped once before the collapse engages). Labels never render
+        // squeezed: updateFilterBarMode drops them to icons exactly when the
+        // bar stops fitting.
+        const int iconFloor = DesignTokens::IconM + 2 * DesignTokens::PillPaddingH;
+        for (QToolButton *button : m_commandButtons)
+            button->setMinimumWidth(iconFloor);
+    }
+
     // --- groups dock --------------------------------------------------------
     m_groupsDock = new GroupsDock(m_ctx.bookmarks(), this, m_ctx.storage());
     addDockWidget(Qt::LeftDockWidgetArea, m_groupsDock);
@@ -2402,10 +2430,18 @@ void MainWindow::updateFilterBarMode()
         m_filtersButton->setText(count > 0 ? tr("Filters (%1)").arg(count) : tr("Filters"));
     }
     // Keep the command bar inside a narrow window: labels give way to icons
-    // before the bar can overflow the right edge.
+    // before the bar can force the window's minimum above the narrow
+    // breakpoint (the all-labels bar is the widest row in the window — with
+    // it clamped the 720 px Narrow shell was unreachable by resizing, which
+    // is why the threshold is measured, not a constant). "More" keeps its
+    // label at every width: it is the only entry point to the secondary
+    // actions. The 2 × SpaceS slack keeps a bar that merely exactly fits
+    // from flipping between the two styles at one width.
     if (!m_commandButtons.isEmpty()) {
-        const bool iconOnly = m_shellMode == DesignTokens::ShellMode::Narrow
-                             || m_ctx.settings()->toolbarIconOnly();
+        const int available = qMax(0, width() - 2 * DesignTokens::ShellMargin);
+        const bool labelsFit = m_commandBarLabeledMinWidth > 0
+            && m_commandBarLabeledMinWidth + 2 * DesignTokens::SpaceS <= available;
+        const bool iconOnly = m_ctx.settings()->toolbarIconOnly() || !labelsFit;
         for (QToolButton *button : m_commandButtons)
             button->setToolButtonStyle(iconOnly ? Qt::ToolButtonIconOnly
                                                : Qt::ToolButtonTextBesideIcon);

@@ -183,6 +183,10 @@ private:
     // toolbar / context actions
     QWidget *m_commandBar = nullptr; // slim primary-action bar over the search row
     QVector<QToolButton *> m_commandButtons; // buttons mirroring the bar actions
+    // The labeled command bar's minimum width, measured once in buildUi so the
+    // label→icon collapse threshold follows the actual font and translations
+    // instead of a magic pixel constant (see updateFilterBarMode).
+    int m_commandBarLabeledMinWidth = 0;
     QAction *m_pinAction = nullptr;
     QAction *m_copyAction = nullptr;
     QAction *m_pasteAction = nullptr;
