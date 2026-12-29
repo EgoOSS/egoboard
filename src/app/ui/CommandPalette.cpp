@@ -99,14 +99,19 @@ public:
         const QColor titleColor = DesignTokens::previewTextColor(option.palette, selected, true);
         const QColor metaColor = DesignTokens::metaTextColor(option.palette, selected, true);
 
+        // The text block centers vertically like the icon tile, so title,
+        // meta and glyph read as one row (the same rule as the quick-paste
+        // delegate) instead of hugging the top while the tile floats.
+        const int textBlockHeight = 2 * metrics.height() + DesignTokens::SpaceXs;
+        const int textBlockTop = top + (height - textBlockHeight) / 2;
+
         QFont titleFont = option.font;
         titleFont.setWeight(QFont::DemiBold);
         painter->setFont(titleFont);
         painter->setPen(titleColor);
         const QString title = metrics.elidedText(index.data(Qt::DisplayRole).toString(),
                                                  Qt::ElideRight, qMax(0, textWidth));
-        painter->drawText(QRect(textLeft, top + DesignTokens::RowPaddingCompact, textWidth,
-                                metrics.height()),
+        painter->drawText(QRect(textLeft, textBlockTop, textWidth, metrics.height()),
                           Qt::AlignVCenter | Qt::AlignLeft, title);
 
         painter->setFont(option.font);
@@ -131,7 +136,7 @@ public:
             meta += QStringLiteral(" · ");
         meta += age;
         painter->drawText(
-            QRect(textLeft, top + DesignTokens::RowPaddingCompact + metrics.height() + 2,
+            QRect(textLeft, textBlockTop + metrics.height() + DesignTokens::SpaceXs,
                   textWidth, metrics.height()),
             Qt::AlignVCenter | Qt::AlignLeft,
             metrics.elidedText(meta, Qt::ElideRight, qMax(0, textWidth)));
@@ -336,7 +341,18 @@ CommandPalette::CommandPalette(IClipboardStorage *storage, QWidget *parent)
     m_list->setItemDelegate(m_delegate);
     layout->addWidget(m_list, 1);
 
+    // An empty result is a state, not a blank box (R3): a centered hint over
+    // the list area, the same treatment as the quick-paste popup.
+    m_emptyHint = UiHelpers::makeHint(QString(), m_card, /*richText=*/false);
+    m_emptyHint->setObjectName(QStringLiteral("paletteEmptyHint"));
+    m_emptyHint->setAlignment(Qt::AlignCenter);
+    m_emptyHint->setAccessibleName(tr("No results"));
+    m_emptyHint->setFont(DesignTokens::bodyFont(m_emptyHint->font()));
+    m_emptyHint->hide();
+    layout->addWidget(m_emptyHint, 1);
+
     m_hint = UiHelpers::makeHint(QString(), m_card);
+    m_hint->setObjectName(QStringLiteral("paletteFooterHint"));
     UiHelpers::styleFooterHint(m_hint, DesignTokens::SpaceS);
     layout->addWidget(m_hint);
 
@@ -626,8 +642,43 @@ void CommandPalette::refreshResults(const QString &query)
     updateHint();
 }
 
+void CommandPalette::updateEmptyState()
+{
+    if (!m_list || !m_emptyHint || !m_model)
+        return;
+    // Argument-less commands legitimately show no list (they act on the
+    // selected entry); everything else with zero rows is a no-result state.
+    const bool empty = m_mode != Mode::Command && m_model->rowCount() == 0;
+    m_list->setVisible(!empty);
+    m_emptyHint->setVisible(empty);
+    if (!empty)
+        return;
+    switch (m_mode) {
+    case Mode::Commands:
+        m_emptyHint->setText(tr("No command matches — type > to list them all"));
+        break;
+    case Mode::Transforms:
+        m_emptyHint->setText(tr("No transforms match — try fewer letters"));
+        break;
+    case Mode::Snippets:
+        m_emptyHint->setText(tr("No snippets match — create them via toolbar Snippets"));
+        break;
+    case Mode::Argument:
+        m_emptyHint->setText(tr("No completions — keep typing; Enter uses what you typed"));
+        break;
+    case Mode::History:
+        m_emptyHint->setText(m_currentQuery.trimmed().isEmpty()
+                                 ? tr("No entries yet — copy something first")
+                                 : tr("No matches — try fewer words"));
+        break;
+    case Mode::Command:
+        break;
+    }
+}
+
 void CommandPalette::updateHint()
 {
+    updateEmptyState();
     if (m_mode == Mode::Command) {
         if (!m_pending) {
             m_hint->setText(tr("Esc close"));

@@ -93,7 +93,10 @@ private:
     QLineEdit *m_input = nullptr;
     QListView *m_list = nullptr;
     QLabel *m_hint = nullptr;
+    QLabel *m_emptyHint = nullptr; // centered no-result state over the list area
     QFrame *m_card = nullptr; // rounded, shadowed panel inside the frameless window
+    // An empty result is a state, not a blank box (mirrors quick paste).
+    void updateEmptyState();
 
     // Lightweight model for palette rows (keeps ClipboardRecord vector).
     class PaletteModel;
