@@ -305,11 +305,12 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
     toolbar->setMovable(false);
     toolbar->setIconSize(QSize(DesignTokens::IconS, DesignTokens::IconS));
     toolbar->setMinimumHeight(DesignTokens::TouchTargetCompact);
-    // A quiet row of flat actions, not a second title bar.
+    // A quiet row of flat actions, not a second title bar. Hover/pressed/
+    // focus stay with the platform style (Breeze paints the subtle wash);
+    // only the chrome (no border, compact padding, shared radius) is set.
     toolbar->setStyleSheet(QStringLiteral(
                                "QToolBar { border: none; background: transparent; padding: 0; }"
-                               "QToolButton { padding: %1px %2px; border-radius: %3px; }"
-                               "QToolButton:hover { background: palette(highlight); }")
+                               "QToolButton { padding: %1px %2px; border-radius: %3px; }")
                                .arg(DesignTokens::SpaceXs)
                                .arg(DesignTokens::SpaceS)
                                .arg(DesignTokens::RadiusM));
