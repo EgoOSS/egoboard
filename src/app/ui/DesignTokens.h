@@ -31,7 +31,6 @@ inline constexpr int SpaceSection = 24;
 // reads as the primary action rather than one more button.
 inline constexpr int CommandBarHeight = 36;
 inline constexpr int SearchFieldHeight = 40;
-inline constexpr int HeaderPaddingH = 18;
 
 // The quick-paste panel keeps its hit targets readable while trimming the
 // card's outer whitespace and using compact, font-aware result rows.

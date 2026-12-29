@@ -485,9 +485,10 @@ void MainWindow::buildUi()
     m_commandBar = new QWidget(central);
     m_commandBar->setObjectName(QStringLiteral("commandBar"));
     auto *barLayout = new QHBoxLayout(m_commandBar);
-    barLayout->setContentsMargins(DesignTokens::HeaderPaddingH, 0,
-                                 DesignTokens::HeaderPaddingH, 0);
-    barLayout->setSpacing(DesignTokens::SpaceXs);
+    // Flush with the search field above: both header rows start at the same
+    // x, so the search box and the pill buttons read as one aligned column.
+    barLayout->setContentsMargins(0, 0, 0, 0);
+    barLayout->setSpacing(DesignTokens::SpaceS);
 
     auto addCommand = [&](QAction *action) {
         auto *button = new QToolButton(m_commandBar);
