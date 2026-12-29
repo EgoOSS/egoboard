@@ -450,7 +450,8 @@ QWidget *SettingsDialog::buildGeneralPage()
             [autostartRow](bool on) { autostartRow->setEnabled(on); });
     startupLayout->addWidget(m_rememberGeometry);
     startupLayout->addWidget(m_restoreFilter);
-    startupLayout->addWidget(makeHint(tr("The window is never truly quit — closing hides to tray. Use tray → Quit to exit. Autostart writes <code>~/.config/autostart/org.egoboard.Egoboard.desktop</code> with an absolute <code>Exec=</code>, rewritten on every start — Plasma 6 turns these files into systemd units and silently skips entries whose command cannot be resolved. Choose the .AppImage above to always start that copy at login."), startupBox));
+    startupLayout->addWidget(makeHint(tr("Closing the window keeps Egoboard running — quit from the tray. "
+                                           "The autostart entry is rewritten on every start."), startupBox));
     layout->addWidget(startupBox);
 
     auto *trayBox = new QGroupBox(tr("Tray & notifications"), page);
@@ -520,7 +521,9 @@ QWidget *SettingsDialog::buildGeneralPage()
     pastingLayout->addWidget(m_portalPaste);
     m_portalStatus = makeStatusPanel(QString(), pastingBox);
     pastingLayout->addWidget(m_portalStatus);
-    pastingLayout->addWidget(makeHint(tr("How it works: on the first paste of each session Plasma shows a permission prompt from the compositor — nothing is pasted without that approval, and clipboard contents never leave the machine. Turn this off anytime to go back to the manual Ctrl+V notification; the fallback always stays. Needs a portal-providing compositor (Plasma Wayland); without one the notification path is used automatically."), pastingBox));
+    pastingLayout->addWidget(makeHint(tr("Plasma asks for permission on the first paste of each session; "
+                                           "nothing leaves this machine. Without a portal the manual "
+                                           "notification is used, and turning this off returns to it."), pastingBox));
     layout->addWidget(pastingBox);
 
     layout->addLayout(makeResetRow(
@@ -542,6 +545,9 @@ QWidget *SettingsDialog::buildAppearancePage()
     auto *appearanceForm = new QFormLayout();
     appearanceForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     m_themeCombo = new QComboBox(appearanceBox);
+    m_themeCombo->setToolTip(tr("Colors for lists, controls and accents, read from the KDE color "
+                                "schemes installed on this system. Previews live."));
+    m_themeCombo->setAccessibleName(tr("Color theme"));
     m_themeCombo->addItem(tr("System (follow desktop)"), QStringLiteral("system"));
     const QVector<ColorSchemeIndex::Entry> schemes = ColorSchemeIndex::scan();
     for (const ColorSchemeIndex::Entry &scheme : schemes)
@@ -979,6 +985,8 @@ QWidget *SettingsDialog::buildHistoryPage()
     expireLayout->addWidget(m_expireList);
     auto *expireForm = new QGridLayout();
     m_expireType = new QComboBox(expireBox);
+    m_expireType->setToolTip(tr("Rule applies to this content type only."));
+    m_expireType->setAccessibleName(tr("Rule content type"));
     m_expireType->addItem(tr("Any type"), -1);
     m_expireType->addItem(tr("Text"), int(ContentType::Text));
     m_expireType->addItem(tr("Rich text"), int(ContentType::RichText));
@@ -993,7 +1001,9 @@ QWidget *SettingsDialog::buildHistoryPage()
     m_expireKeepPinned = new QCheckBox(tr("Keep pinned"), expireBox);
     m_expireKeepPinned->setChecked(true);
     auto *addExpireBtn = new QPushButton(tr("Add rule"), expireBox);
+    addExpireBtn->setToolTip(tr("Adds the rule above to the list; rules take effect on the next sweep."));
     auto *removeExpireBtn = new QPushButton(tr("Remove"), expireBox);
+    removeExpireBtn->setToolTip(tr("Removes the rule selected in the list."));
     expireForm->addWidget(m_expireType, 0, 0);
     expireForm->addWidget(m_expireApp, 0, 1);
     expireForm->addWidget(m_expireAgeH, 0, 2);
@@ -2031,8 +2041,11 @@ QWidget *SettingsDialog::buildAutomationPage()
     snippetLayout->addWidget(makeHint(tr("Placeholders: <code>{{clipboard}}</code> / <code>{{text}}</code>, <code>{{date}}</code> YYYY-MM-DD, <code>{{time}}</code> HH:mm, <code>{{datetime}}</code>, <code>{{timestamp}}</code>. Expand via palette <code>&gt;snippet</code>, context menu, or a global shortcut set in Tools ▸ Snippets."), snippetBox));
     auto *snippetRow = new QHBoxLayout();
     auto *addSnippetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("list-add")), tr("Add"), snippetBox);
+    addSnippetBtn->setToolTip(tr("Creates a snippet with the template from the form."));
     auto *editSnippetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("document-edit")), tr("Edit"), snippetBox);
+    editSnippetBtn->setToolTip(tr("Loads the selected snippet into the form."));
     auto *delSnippetBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("list-remove")), tr("Remove"), snippetBox);
+    delSnippetBtn->setToolTip(tr("Deletes the selected snippet."));
     snippetRow->addWidget(addSnippetBtn);
     snippetRow->addWidget(editSnippetBtn);
     snippetRow->addWidget(delSnippetBtn);
@@ -2083,7 +2096,10 @@ QWidget *SettingsDialog::buildAutomationPage()
     m_scriptList = new QListWidget(scriptBox);
     m_scriptList->setMaximumHeight(120);
     scriptLayout->addWidget(m_scriptList);
-    scriptLayout->addWidget(makeHint(tr("JS files in <code>~/.local/share/egoboard/actions/*.js</code> — each must define <code>function transform(text){ return ...; }</code> and optional <code>var meta = { label: \"Name\", match: \"regex\" }</code>. No file/network globals, 256 kB input cap, 1 MB output cap, 64 kB file cap, timeout 2 s. The folder is owner-only; a script that changes after approval stops running until <code>.approved-hashes</code> is removed."), scriptBox));
+    scriptLayout->addWidget(makeHint(tr("Each <code>*.js</code> defines <code>function transform(text){ … }</code> "
+                                           "and optional <code>var meta = { label, match }</code>. Sandboxed: no "
+                                           "file or network globals, 2 s timeout, bounded in/out. A changed script "
+                                           "stops running until re-approved."), scriptBox));
     auto *scriptRow = new QHBoxLayout();
     auto *openFolderBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("folder")), tr("Open actions folder"), scriptBox);
     auto *reloadBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("view-refresh")), tr("Reload"), scriptBox);
@@ -2131,7 +2147,11 @@ QWidget *SettingsDialog::buildAutomationPage()
         scheduleDiagnosticsRefresh();
     });
 
-    scriptLayout->addWidget(makeHint(tr("D-Bus: <code>org.egoboard.Egoboard</code> at <code>/org/egoboard/Egoboard</code>, split into a read interface (<code>Search</code>/<code>SearchDetailed</code>/<code>Preview</code>; same-UID, rate limited) and <code>org.egoboard.Egoboard.Control</code> (<code>Paste</code>/<code>Copy</code>/<code>Pin</code>/<code>Delete</code>; same-UID and only trusted clients — KRunner, KWin, egoboard). Try: <code>qdbus org.egoboard.Egoboard /org/egoboard/Egoboard org.egoboard.Egoboard.Search hello 5</code>. Local session bus only, no network."), scriptBox));
+    scriptLayout->addWidget(makeHint(tr("Scriptable on the local session bus: a read interface "
+                                           "(<code>Search</code>, <code>Preview</code>) and a restricted control "
+                                           "interface (<code>Paste</code>, <code>Copy</code>, <code>Pin</code>, "
+                                           "<code>Delete</code>). Try <code>qdbus org.egoboard.Egoboard "
+                                           "/org/egoboard/Egoboard org.egoboard.Egoboard.Search hello 5</code>."), scriptBox));
 
     layout->addWidget(scriptBox);
 

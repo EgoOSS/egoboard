@@ -343,6 +343,8 @@ CopyQImportDialog::CopyQImportDialog(const QString &filePath,
     layout->addWidget(new QLabel(tr("File: %1").arg(QFileInfo(filePath).fileName()), this));
 
     auto *list = new QListWidget(this);
+    list->setAccessibleName(tr("CopyQ tabs"));
+    UiHelpers::styleItemList(list);
     list->setAccessibleName(tr("CopyQ tabs preview"));
     list->setSelectionMode(QAbstractItemView::NoSelection);
     list->setAlternatingRowColors(true);
@@ -407,7 +409,9 @@ RestoreBackupDialog::RestoreBackupDialog(const QStringList &backupPaths, QWidget
     m_list = new QListWidget(this);
     m_list->setAccessibleName(tr("Available backups"));
     m_list->setSelectionMode(QAbstractItemView::SingleSelection);
-    m_list->setAlternatingRowColors(true);
+    // The shared quiet list style: the framed alternating-row look was the
+    // only raw QListWidget left in the app.
+    UiHelpers::styleItemList(m_list);
     for (const QString &path : backupPaths) {
         const QFileInfo info(path);
         const QString when = info.lastModified().toString(

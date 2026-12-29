@@ -783,15 +783,9 @@ QWidget *PreviewPane::pageFiles()
     m_filesList->setAccessibleName(tr("Copied files"));
     m_filesList->setSelectionMode(QAbstractItemView::NoSelection);
     m_filesList->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    // File lists read as a quiet ledger: no frame, generous leading edge.
-    m_filesList->setStyleSheet(QStringLiteral(
-        "QListWidget { border: none; outline: none; background: transparent; "
-        "padding: %1px %2px; }"
-        "QListWidget::item { padding: %3px 0; min-height: %4px; }")
-        .arg(DesignTokens::SpaceL)
-        .arg(DesignTokens::SpaceL * 2)
-        .arg(DesignTokens::SpaceS)
-        .arg(DesignTokens::TouchTargetCompact));
+    // The shared quiet list style — this used to be the one hand-rolled
+    // sheet, a third list look next to quick paste and the palette.
+    UiHelpers::styleItemList(m_filesList);
     return m_filesList;
 }
 
@@ -819,8 +813,7 @@ void PreviewPane::applySearchHighlights()
         return;
 
     const QString lower = text.toLower();
-    QColor fill = m_textEdit->palette().color(QPalette::Highlight);
-    fill.setAlpha(80);
+    const QColor fill = DesignTokens::searchHighlightFill(m_textEdit->palette(), /*selected=*/false);
     QList<QTextEdit::ExtraSelection> selections;
     for (const QString &term : m_searchTerms) {
         const QString needle = term.toLower();
