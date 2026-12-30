@@ -1,6 +1,7 @@
 #include "SensitiveDataDetector.h"
 
 #include <QChar>
+#include <QElapsedTimer>
 #include <QList>
 #include <QRegularExpression>
 #include <QRegularExpressionMatch>
@@ -128,12 +129,17 @@ bool SensitiveDataDetector::isSensitive(const QString &text, bool *scanIncomplet
     const QString subject = text;
     const auto &rules = compiledRules();
     for (int r = 0; r < int(sizeof(kRules) / sizeof(kRules[0])); ++r) {
-        QRegularExpressionMatch match = rules.at(r).match(subject);
-        if (!match.hasMatch())
-            continue;
-        if (kRules[r].luhn && !luhnValid(match.captured(0)))
-            continue;
-        return true;
+        // globalMatch (not match) for Luhn rules: an order/reference number
+        // ahead of a real card number matches the digit pattern too, and
+        // stopping at that first Luhn-invalid candidate would miss the card
+        // even though scan()/kinds()/redact() all find it.
+        QRegularExpressionMatchIterator it = rules.at(r).globalMatch(subject);
+        while (it.hasNext()) {
+            const QRegularExpressionMatch match = it.next();
+            if (kRules[r].luhn && !luhnValid(match.captured(0)))
+                continue;
+            return true;
+        }
     }
     return false;
 }
@@ -216,4 +222,85 @@ SensitiveDataDetector::RedactionResult SensitiveDataDetector::redact(
                 result.redactedKinds.append(kind);
     }
     return result;
+}
+
+bool SensitiveDataDetector::isCustomSensitive(
+    const QString &text,
+    const QList<QPair<QString, QRegularExpression>> &patterns,
+    int maxSubjectChars, qint64 budgetMs)
+{
+    if (patterns.isEmpty())
+        return false;
+    // Custom patterns only inspect maxSubjectChars: a longer payload has an
+    // unscanned tail and must fail closed rather than be reported clean.
+    if (maxSubjectChars < 0 || text.size() > maxSubjectChars)
+        return true;
+    QElapsedTimer budget;
+    budget.start();
+    for (const auto &entry : patterns) {
+        if (budget.elapsed() > budgetMs)
+            return true; // inconclusive within budget: never report clean
+        if (entry.second.match(text).hasMatch())
+            return true;
+    }
+    return false;
+}
+
+QStringList SensitiveDataDetector::customSensitiveKinds(
+    const QString &text,
+    const QList<QPair<QString, QRegularExpression>> &patterns,
+    int maxSubjectChars, qint64 budgetMs)
+{
+    QStringList out;
+    if (patterns.isEmpty())
+        return out;
+    const QString subject = (maxSubjectChars < 0 || text.size() <= maxSubjectChars)
+        ? text
+        : text.left(maxSubjectChars);
+    QElapsedTimer budget;
+    budget.start();
+    for (const auto &entry : patterns) {
+        if (budget.elapsed() > budgetMs)
+            break;
+        if (entry.second.match(subject).hasMatch())
+            out.append(QStringLiteral("custom:%1").arg(entry.first.left(16)));
+    }
+    return out;
+}
+
+bool SensitiveDataDetector::redactCustom(
+    QString *text,
+    const QList<QPair<QString, QRegularExpression>> &patterns,
+    QStringList *kindsOut, qint64 budgetMs)
+{
+    if (!text || patterns.isEmpty())
+        return true;
+    QElapsedTimer budget;
+    budget.start();
+    const QString replacement = QStringLiteral("••••");
+    for (int p = 0; p < patterns.size(); ++p) {
+        if (budget.elapsed() > budgetMs)
+            return false;
+        QVector<QPair<qsizetype, qsizetype>> spans; // [start, end)
+        QRegularExpressionMatchIterator it = patterns.at(p).second.globalMatch(*text);
+        while (it.hasNext()) {
+            if (budget.elapsed() > budgetMs)
+                return false; // partial output must be discarded by the caller
+            const QRegularExpressionMatch m = it.next();
+            if (m.capturedLength(0) > 0)
+                spans.append({m.capturedStart(0), m.capturedEnd(0)});
+        }
+        if (spans.isEmpty())
+            continue;
+        // Replace from the end so earlier offsets stay valid; build kinds from
+        // the spans we actually applied instead of re-matching the subject.
+        for (qsizetype i = spans.size() - 1; i >= 0; --i)
+            text->replace(spans.at(i).first, spans.at(i).second - spans.at(i).first, replacement);
+        if (kindsOut) {
+            const QString kind = QStringLiteral("custom:%1").arg(patterns.at(p).first.left(16));
+            if (!kindsOut->contains(kind))
+                kindsOut->append(kind);
+        }
+    }
+    return true;
 }

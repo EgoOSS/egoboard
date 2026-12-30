@@ -1523,12 +1523,13 @@ QWidget *SettingsDialog::buildStoragePage()
     auto *exportSettingsBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("document-save")),
                                               tr("Export settings…"), backupBox);
     connect(exportSettingsBtn, &QPushButton::clicked, this, [this] {
-        const QString path = QFileDialog::getSaveFileName(
+        QString path = QFileDialog::getSaveFileName(
             this, tr("Export settings"), SettingsManager::defaultBackupFolder()
                 + QStringLiteral("/egoboard-settings.json"),
             tr("Egoboard settings (*.json)"));
         if (path.isEmpty())
             return;
+        path = ExportImportDialogs::canonicalSavePath(path, QStringLiteral("egoboard-settings.json"));
         // QSaveFile commits atomically and its temp file is owner-only; the
         // explicit chmod also tightens a pre-existing world-readable target
         // once the rename lands.
@@ -3452,13 +3453,27 @@ void SettingsDialog::applyEncryptionSetting()
 
     EncryptionManager enc;
     QString key;
-    if (enc.readKey(&key) != EncryptionManager::Status::Ok || key.isEmpty()) {
-        // Enabling encryption without a stored key: create one on the spot so
-        // the database is never left encrypted with a key nobody can find.
-        key = EncryptionManager::generateKey();
-        if (enc.writeKey(key) != EncryptionManager::Status::Ok) {
+    const EncryptionManager::Status readStatus = enc.readKey(&key);
+    if (readStatus != EncryptionManager::Status::Ok) {
+        if (EncryptionManager::shouldProvisionKey(
+                readStatus, m_ctx.storage()->requiresEncryptionKey())) {
+            // Plaintext DB and genuinely no stored key: create one so the
+            // database is never left encrypted with a key nobody can find.
+            key = EncryptionManager::generateKey();
+            if (enc.writeKey(key) != EncryptionManager::Status::Ok) {
+                EncryptionManager::wipeKey(key);
+                QMessageBox::warning(this, tr("Encryption"),
+                                     tr("Could not store a key in KWallet: %1").arg(enc.walletStatusText()));
+                m_encryptionEnabled->setChecked(false);
+                return;
+            }
+        } else {
+            // Never overwrite a wallet entry on a transient read/open failure
+            // (a stored key may still exist), and never invent a new key for a
+            // database that is already encrypted on disk with another key.
             QMessageBox::warning(this, tr("Encryption"),
-                                 tr("Could not store a key in KWallet: %1").arg(enc.walletStatusText()));
+                                 tr("Could not read the encryption key from KWallet; "
+                                    "encryption was left unchanged."));
             m_encryptionEnabled->setChecked(false);
             return;
         }
@@ -3468,6 +3483,7 @@ void SettingsDialog::applyEncryptionSetting()
     const bool ok = m_ctx.storage()->requiresEncryptionKey()
         ? m_ctx.storage()->setEncryptionKey(key) && m_ctx.storage()->verifyEncryptionKey()
         : m_ctx.storage()->changeEncryptionKey(key);
+    EncryptionManager::wipeKey(key);
     if (!ok) {
         QMessageBox::warning(this, tr("Encryption"),
                              tr("The database could not be encrypted. A SQLCipher-enabled build is "

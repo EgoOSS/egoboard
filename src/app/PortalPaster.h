@@ -56,12 +56,18 @@ public:
     // attempt/session is already in place.
     static bool shouldReestablish(bool wanted, bool attemptInFlight, bool hasSession,
                                   bool servicePresent);
+    // Pure: session_handle in RemoteDesktop CreateSession's Response is a
+    // D-Bus object path ('o' → QDBusObjectPath, whose QVariant::toString() is
+    // empty!), with QString fallback for plain-string fixtures.
+    static QString extractSessionHandle(const QVariantMap &results);
 
     // Begin the per-session consent flow (async; the compositor may prompt).
     // Reports through sessionChanged(): true once the session is live.
     void ensureSession();
     void closeSession();
-    bool hasSession() const { return !m_sessionPath.isEmpty(); }
+    // True only after Start was granted; m_sessionPath alone is assigned
+    // before SelectDevices/Start, where pastes must still fall back.
+    bool hasSession() const { return m_started && !m_sessionPath.isEmpty(); }
 
     // Sends Ctrl+V through the live session; false without one (the caller
     // falls back to the notification path — never hangs, never double-pastes).
@@ -73,12 +79,17 @@ signals:
     // The hint is ready for a notification — these failures are never silent.
     void attemptFailed(const QString &hint);
 
+private slots:
+    // Must be a registered Qt slot: QDBusConnection::connect(SLOT(...)) looks
+    // up moc metadata and silently fails when a plain method is not listed.
+    void onPortalResponse(uint response, const QVariantMap &results);
+
 private:
     void failAttempt(Failure failure);
     // Silent teardown of a half-finished attempt or dead session (no failure
     // report, no signals) — the caller decides what to emit.
     void endAttempt();
-    void onPortalResponse(uint response, const QVariantMap &results);
+    void disconnectRequest();
     void onPortalServiceChanged(bool present);
     void callRemoteDesktop(const QString &method, const QVariantList &args);
 
@@ -92,4 +103,8 @@ private:
     // Caller intent: set by ensureSession(), cleared by closeSession(). While
     // wanted, a portal service (re)appearance re-runs the consent flow.
     bool m_wanted = false;
+    // Set only when RemoteDesktop.Start answered granted (response == 0).
+    bool m_started = false;
+    // Invalidates pending method-call watcher lambdas of earlier attempts.
+    quint64 m_attemptGeneration = 0;
 };

@@ -105,22 +105,27 @@ public:
     bool rebuildSearchIndex();
 
     // Announces an out-of-band change (e.g. a backup restored on a worker
-    // thread) so models and views reload from page one.
-    void notifyStorageReset() { emit storageReset(); }
+    // thread) so models and views reload from page one. Also drops cached
+    // prepared statements and the FTS probe cache first, because the schema or
+    // tables underneath them may have been replaced on another connection.
+    void notifyStorageReset();
 
     // Batched writes (imports, bulk edits): one outer transaction plus
     // suppression of the per-row signals, so an import is a single commit and
     // a single refresh instead of thousands of signals. Always pair with
-    // endBulk(). Nested calls are counted.
+    // endBulk(). Nested calls are counted. Any inner rollback (e.g. a failed
+    // insertOrUpdate/addTag) discards the whole unit and marks the bulk aborted:
+    // further writes inside it fail fast and endBulk(true) rolls back and
+    // returns false instead of committing standalone fragments.
     bool beginBulk();
     bool endBulk(bool commit = true);
     bool isBulkActive() const { return m_bulkDepth > 0; }
+    bool bulkAborted() const { return m_bulkAborted; }
 
-    // Drops the fixed-statement cache. Call after the underlying database
-    // file/schema is replaced (e.g. a backup restore) so statements are
-    // recompiled against the new schema; the next preparedStatement call
-    // re-prepares them.
-    void resetPreparedStatements() { m_prepared.clear(); }
+    // Drops the fixed-statement cache and the FTS probe cache. Call after the
+    // underlying database file/schema is replaced (e.g. a backup restore) so
+    // statements are recompiled against the new schema.
+    void resetPreparedStatements();
 
 private:
     static ClipboardRecord recordFromSummary(const QSqlQuery &query);
@@ -166,4 +171,8 @@ private:
     bool m_encrypted = false;
     int m_transactionDepth = 0;
     int m_bulkDepth = 0;
+    // Set when any scope inside an open bulk calls rollbackTransaction(). The
+    // SQLite transaction is already gone at that point; keeping m_bulkDepth > 0
+    // while failing new transactions prevents standalone partial commits.
+    bool m_bulkAborted = false;
 };

@@ -14,6 +14,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -91,6 +92,9 @@ private slots:
     // Security hardening: content fingerprint + trigger-time id validation
     void themeFingerprintTracksContentNotSize();
     void themeChangeValidationRefusesGarbageIds();
+    void autostartEscapesPercentAndRefusesControlPaths();
+    void configFileIsOwnerOnlyAfterLoadAndSave();
+    void settingsImportHeaderValidatorMatchesImportFromJson();
 
 private:
     QTemporaryDir m_tempDir;
@@ -1955,6 +1959,143 @@ void TestSettings::themeChangeValidationRefusesGarbageIds()
     QVERIFY(!SystemThemeWatcher::activeThemeIdsValid());
     writeGlobals("[General]\nColorScheme=\n[Icons]\nTheme=\n");
     QVERIFY(SystemThemeWatcher::activeThemeIdsValid()); // empty: follow the desktop
+}
+
+void TestSettings::autostartEscapesPercentAndRefusesControlPaths()
+{
+    QTemporaryDir home;
+    QVERIFY(home.isValid());
+    XdgConfigHomeRestore useHome(home.path());
+    const QByteArray prevAppImage = qgetenv("APPIMAGE");
+    const bool hadAppImage = qEnvironmentVariableIsSet("APPIMAGE");
+    const auto restoreAppImage = qScopeGuard([prevAppImage, hadAppImage]() {
+        if (hadAppImage)
+            qputenv("APPIMAGE", prevAppImage);
+        else
+            qunsetenv("APPIMAGE");
+    });
+    qunsetenv("APPIMAGE");
+
+    SettingsManager settings;
+    settings.setAutostartEnabled(false);
+    settings.setAutostartCommand(QString());
+
+    // A control character in $APPIMAGE (fallback path used by
+    // effectiveAutostartCommand(), unlike autostartCommand()) must never
+    // split Exec= or inject extra desktop keys such as a second Exec= line.
+    const QString evilAppImage =
+        home.filePath(QStringLiteral("evil\nExec=/tmp/payload\nX-Foo=bar.AppImage"));
+    qputenv("APPIMAGE", evilAppImage.toUtf8());
+    settings.setAutostartEnabled(true);
+    QVERIFY(!settings.autostartEnabled()); // failed closed
+    QVERIFY(!QFile::exists(SettingsManager::autostartDesktopFilePath()));
+
+    qunsetenv("APPIMAGE");
+
+    // Field codes (%u, %f, ...) expand even inside quoted Exec= strings:
+    // literal '%' in the executable path must become '%%'.
+    const QString execPath = home.filePath(QStringLiteral("app-%u-helper"));
+    {
+        QFile exe(execPath);
+        QVERIFY(exe.open(QIODevice::WriteOnly));
+        QVERIFY(exe.write("#!/bin/sh\n") > 0);
+        exe.close();
+        QVERIFY(QFile::setPermissions(execPath,
+                                      QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    }
+    settings.setAutostartCommand(execPath);
+    settings.setAutostartEnabled(true);
+    QVERIFY(settings.autostartEnabled());
+
+    QFile entry(SettingsManager::autostartDesktopFilePath());
+    QVERIFY(entry.open(QIODevice::ReadOnly));
+    const QByteArray content = entry.readAll();
+    entry.close();
+    QByteArray execLine;
+    for (const QByteArray &line : content.split('\n')) {
+        if (line.startsWith("Exec="))
+            execLine = line;
+    }
+    QVERIFY(!execLine.isEmpty());
+    const QString expectedExec =
+        QStringLiteral("Exec=\"") + execPath + QStringLiteral("\"");
+    QString expectedEscaped = expectedExec;
+    expectedEscaped.replace(QStringLiteral("%"), QStringLiteral("%%"));
+    QCOMPARE(QString::fromUtf8(execLine), expectedEscaped);
+    QCOMPARE(execLine.count('%'), 2); // only '%%', no bare '%u'
+
+    settings.setAutostartEnabled(false);
+    settings.setAutostartCommand(QString());
+    QVERIFY(!QFile::exists(SettingsManager::autostartDesktopFilePath()));
+}
+
+void TestSettings::configFileIsOwnerOnlyAfterLoadAndSave()
+{
+    QTemporaryDir home;
+    QVERIFY(home.isValid());
+    XdgConfigHomeRestore useHome(home.path());
+    const QString cfgPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+        + QStringLiteral("/egoboardrc");
+
+    const auto makeWorldReadable = [&cfgPath]() {
+        QVERIFY(QFile::setPermissions(cfgPath,
+                                      QFile::ReadOwner | QFile::WriteOwner
+                                          | QFile::ReadGroup | QFile::ReadOther));
+    };
+    const auto isOwnerOnly = [&cfgPath]() {
+        const QFile::Permissions perms = QFileInfo(cfgPath).permissions();
+        return !(perms & (QFile::ReadGroup | QFile::ReadOther
+                          | QFile::WriteGroup | QFile::WriteOther));
+    };
+
+    {
+        QFile seed(cfgPath);
+        QVERIFY(seed.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(seed.write("[General]\nConfigVersion=1\n") > 0);
+        seed.close();
+    }
+    makeWorldReadable();
+    QVERIFY(!isOwnerOnly()); // fixture starts at 0644
+    {
+        SettingsManager onLoad; // constructor alone must tighten an existing 0644
+        Q_UNUSED(onLoad);
+    }
+    QVERIFY2(isOwnerOnly(), "existing 0644 egoboardrc must be tightened to 0600 on load");
+
+    // KConfig preserves an existing 0644 mode across sync(); save() must
+    // re-apply 0600 after every sync as well.
+    makeWorldReadable();
+    SettingsManager onSave;
+    onSave.setDebounceMs(321);
+    QCOMPARE(onSave.debounceMs(), 321);
+    QVERIFY2(isOwnerOnly(), "save() must leave egoboardrc at 0600 after sync()");
+}
+
+void TestSettings::settingsImportHeaderValidatorMatchesImportFromJson()
+{
+    SettingsManager settings;
+    QJsonObject valid = settings.exportToJson();
+    QVERIFY(SettingsManager::validateSettingsImport(valid, nullptr));
+    QVERIFY(settings.importFromJson(valid, nullptr));
+
+    QJsonObject wrongFormat = valid;
+    wrongFormat.insert(QStringLiteral("format"), QStringLiteral("other-format"));
+    QString staticErr;
+    QVERIFY(!SettingsManager::validateSettingsImport(wrongFormat, &staticErr));
+    QVERIFY(!staticErr.isEmpty());
+    QString importErr;
+    QVERIFY(!settings.importFromJson(wrongFormat, &importErr));
+    QCOMPARE(importErr, staticErr);
+
+    QJsonObject futureVersion = valid;
+    futureVersion.insert(QStringLiteral("version"),
+                         SettingsManager::settingsFormatVersion() + 1);
+    staticErr.clear();
+    QVERIFY(!SettingsManager::validateSettingsImport(futureVersion, &staticErr));
+    QVERIFY(staticErr.contains(QStringLiteral("newer")));
+    importErr.clear();
+    QVERIFY(!settings.importFromJson(futureVersion, &importErr));
+    QCOMPARE(importErr, staticErr);
 }
 
 QTEST_GUILESS_MAIN(TestSettings)

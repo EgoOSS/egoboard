@@ -5,6 +5,7 @@
 #include "StorageManager.h"
 
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QRandomGenerator>
 #include <QSet>
 #include <QSignalSpy>
@@ -58,6 +59,10 @@ private slots:
     void legacyDatabaseGainsTrashTables();
     void dedupKeepsBlobWhenPayloadMissing();
     void freshInsertCarriesOcrText();
+    void sensitiveFlagNeverDowngradedByDedup();
+    void bulkInnerRollbackPreventsStandalonePartialCommits();
+    void regexSearchTimeBudgetBoundsPathologicalPattern();
+    void schemaHardeningPragmasAndIndexes();
     void cleanupTestCase();
 
 private:
@@ -1309,6 +1314,124 @@ void TestStorage::freshInsertCarriesOcrText()
     FilterSpec filter;
     filter.hasOcrOnly = true;
     QCOMPARE(m_storage->fetchPage(filter, {}, 10).size(), 1);
+}
+
+void TestStorage::sensitiveFlagNeverDowngradedByDedup()
+{
+    ClipboardRecord r = makeRecord(QByteArrayLiteral("sens-hash"),
+                                   QStringLiteral("flagged secret"), 1000);
+    r.sensitive = true;
+    const qint64 id = m_storage->insertOrUpdate(r);
+    QVERIFY(id > 0);
+
+    ClipboardRecord unflagged = makeRecord(QByteArrayLiteral("sens-hash"),
+                                           QStringLiteral("flagged secret"), 2000);
+    unflagged.sensitive = false;
+    bool updated = false;
+    QCOMPARE(m_storage->insertOrUpdate(unflagged, &updated), id);
+    QVERIFY(updated);
+
+    ClipboardRecord full;
+    QVERIFY(m_storage->fetchFull(id, &full));
+    QVERIFY2(full.sensitive, "a later unflagged copy must never clear sensitive=1 on dedup");
+}
+
+void TestStorage::bulkInnerRollbackPreventsStandalonePartialCommits()
+{
+    for (int i = 0; i < 3; ++i)
+        QVERIFY(m_storage->insertOrUpdate(makeRecord(
+            QByteArrayLiteral("base-") + QByteArray::number(i),
+            QStringLiteral("baseline %1").arg(i), 100 + i)) > 0);
+
+    QSqlQuery trigger(m_storage->database());
+    QVERIFY(trigger.exec(QStringLiteral(
+        "CREATE TRIGGER block_bad BEFORE INSERT ON entries"
+        " WHEN NEW.content_hash = 'bad-hash' BEGIN SELECT RAISE(ABORT, 'blocked'); END")));
+
+    // Inner insert failure rolls back the whole SQLite transaction. Later
+    // inserts inside the same bulk must fail fast (not open standalone
+    // auto-commit transactions), and endBulk(true) must report failure.
+    QVERIFY(m_storage->beginBulk());
+    QVERIFY(m_storage->insertOrUpdate(
+                makeRecord(QByteArrayLiteral("good-1"), QStringLiteral("good one"), 200)) > 0);
+    QCOMPARE(m_storage->insertOrUpdate(
+                 makeRecord(QByteArrayLiteral("bad-hash"), QStringLiteral("bad"), 201)),
+             qint64(0));
+    QVERIFY(m_storage->bulkAborted());
+    QCOMPARE(m_storage->insertOrUpdate(
+                 makeRecord(QByteArrayLiteral("good-2"), QStringLiteral("good two"), 202)),
+             qint64(0));
+    QVERIFY(!m_storage->endBulk(true));
+    QCOMPARE(m_storage->stats().entryCount, qint64(3));
+    for (const ClipboardRecord &row : m_storage->fetchAll(FilterSpec{})) {
+        QVERIFY(row.hash != QByteArrayLiteral("good-1"));
+        QVERIFY(row.hash != QByteArrayLiteral("good-2"));
+        QVERIFY(row.hash != QByteArrayLiteral("bad-hash"));
+    }
+
+    // Connection must not be left inside a leaked open transaction: new
+    // writes and a subsequent cancel both work cleanly afterwards.
+    QVERIFY(m_storage->insertOrUpdate(
+                makeRecord(QByteArrayLiteral("after"), QStringLiteral("after recovery"), 300)) > 0);
+    QCOMPARE(m_storage->stats().entryCount, qint64(4));
+
+    QVERIFY(m_storage->beginBulk());
+    QVERIFY(m_storage->insertOrUpdate(
+                makeRecord(QByteArrayLiteral("cancel-1"), QStringLiteral("cancel me"), 301)) > 0);
+    QCOMPARE(m_storage->insertOrUpdate(
+                 makeRecord(QByteArrayLiteral("bad-hash"), QStringLiteral("bad"), 302)),
+             qint64(0));
+    QVERIFY(m_storage->endBulk(false));
+    QCOMPARE(m_storage->stats().entryCount, qint64(4));
+
+    QVERIFY(trigger.exec(QStringLiteral("DROP TRIGGER block_bad")));
+}
+
+void TestStorage::regexSearchTimeBudgetBoundsPathologicalPattern()
+{
+    for (int i = 0; i < 300; ++i) {
+        QString text(3000, QLatin1Char('a'));
+        text += QLatin1Char('!');
+        text += QString::number(i);
+        QVERIFY(m_storage->insertOrUpdate(
+                    makeRecord(QByteArrayLiteral("re-") + QByteArray::number(i), text, 1000 + i)) > 0);
+    }
+    QVERIFY(m_storage->insertOrUpdate(makeRecord(
+                QByteArrayLiteral("needle-0"), QStringLiteral("needle-row-0"), 5000)) > 0);
+
+    FilterSpec evil;
+    evil.regexText = QStringLiteral("(a+)+$");
+    evil.searchScope = FilterSpec::SearchScope::FullText;
+    bool incomplete = false;
+    bool hasMore = false;
+    QElapsedTimer timer;
+    timer.start();
+    m_storage->fetchPage(evil, {}, 50, &hasMore, &incomplete);
+    const qint64 ms = timer.elapsed();
+    QVERIFY2(incomplete, "regex time-budget cutoff must set regexIncomplete=true");
+    QVERIFY2(ms < 4000, qPrintable(QStringLiteral("pathological regex page took %1 ms").arg(ms)));
+
+    FilterSpec normal;
+    normal.regexText = QStringLiteral("^needle-row-");
+    normal.searchScope = FilterSpec::SearchScope::FullText;
+    bool normalIncomplete = true;
+    const auto hits = m_storage->fetchPage(normal, {}, 50, &hasMore, &normalIncomplete);
+    QCOMPARE(hits.size(), 1);
+    QVERIFY(!normalIncomplete);
+}
+
+void TestStorage::schemaHardeningPragmasAndIndexes()
+{
+    QSqlQuery pragma(m_storage->database());
+    QVERIFY(pragma.exec(QStringLiteral("PRAGMA busy_timeout")));
+    QVERIFY(pragma.next());
+    QCOMPARE(pragma.value(0).toInt(), 5000);
+    pragma.finish();
+
+    QSqlQuery idx(m_storage->database());
+    QVERIFY(idx.exec(QStringLiteral(
+        "SELECT name FROM sqlite_master WHERE type='index' AND name='idx_groups_parent'")));
+    QVERIFY2(idx.next(), "idx_groups_parent must exist for sibling group lookups");
 }
 
 QTEST_GUILESS_MAIN(TestStorage)

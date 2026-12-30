@@ -136,6 +136,9 @@ endif()
 # --- Dependencies -------------------------------------------------------------
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Sql DBus Concurrent Network WaylandClient Qml)
+# System zlib (already loaded by Qt6::Core) for hard-capped inflate of untrusted
+# CopyQ streams: qUncompress ignores a lying small size header and can OOM.
+find_package(ZLIB REQUIRED)
 # Keep generated Wayland protocol sources private to their consuming target.
 # QTP0006 was added in Qt 6.9; older supported Qt versions use the default.
 if(Qt6_VERSION VERSION_GREATER_EQUAL "6.9")
@@ -208,7 +211,7 @@ endif()
 
 configure_file(cmake/Version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/Version.h")
 
-# --- Core library (Qt Core + Sql only, no GUI/KF6 => unit-testable) -----------
+# --- Core library (Qt Core + Sql + system zlib, no GUI/KF6 => unit-testable) ---
 
 add_library(egoboard_core STATIC
     src/core/IClipboardStorage.h # Q_OBJECT interface; AUTOMOC needs it listed
@@ -229,7 +232,8 @@ target_include_directories(egoboard_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core
     ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(egoboard_core
-    PUBLIC Qt6::Core Qt6::Sql)
+    PUBLIC Qt6::Core Qt6::Sql
+    PRIVATE ZLIB::ZLIB)
 
 # Shared app support compiled once into a static archive. Several test
 # binaries link the same modules (settings/theme indexes, clipboard watcher,

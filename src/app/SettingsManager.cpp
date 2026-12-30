@@ -15,6 +15,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QStandardPaths>
 
 #include <cmath>
@@ -131,14 +132,20 @@ QString sanitizedOcrLanguage(const QString &lang)
 }
 
 // Desktop-entry argument quoting: Exec= is parsed without a shell, so quotes,
-// backslashes and the like inside the path have to be escaped. The argument is
-// always quoted, which the parser (and the systemd autostart generator) accepts.
+// backslashes and the like inside the path have to be escaped. Desktop field
+// codes (%f, %u, ...) expand even inside double quotes, so literal '%' must be
+// written as '%%'. The argument is always quoted, which the parser (and the
+// systemd autostart generator) accepts.
 QString desktopExecQuoted(const QString &path)
 {
     QString escaped;
     escaped.reserve(path.size() + 2);
     escaped += QLatin1Char('"');
     for (const QChar character : path) {
+        if (character == QLatin1Char('%')) {
+            escaped += QStringLiteral("%%");
+            continue;
+        }
         if (character == QLatin1Char('"') || character == QLatin1Char('\\')
             || character == QLatin1Char('$') || character == QLatin1Char('`')) {
             escaped += QLatin1Char('\\');
@@ -153,8 +160,12 @@ QString desktopExecQuoted(const QString &path)
 // against the PATH of whoever reads the file, and the systemd xdg-autostart
 // generator runs with a minimal environment - it then skips the entry with
 // "executable specified in Exec= does not exist" and the app never starts.
+// Returns empty when the path carries control characters (e.g. a newline in
+// an APPIMAGE or binary filename) that could inject extra desktop keys.
 QByteArray autostartEntryContents(const QString &executable)
 {
+    if (executable.isEmpty() || hasControlChars(executable))
+        return {};
     QByteArray entry;
     entry += "[Desktop Entry]\n";
     entry += "Type=Application\n";
@@ -167,6 +178,37 @@ QByteArray autostartEntryContents(const QString &executable)
     entry += "X-GNOME-Autostart-enabled=true\n";
     return entry;
 }
+
+// Atomic replace with owner-only permissions set on the temp handle before
+// commit (never follow/truncate a symlinked target in place).
+bool writeAutostartFile(const QString &path, const QByteArray &contents)
+{
+    if (contents.isEmpty())
+        return false;
+    if (!QDir().mkpath(QFileInfo(path).absolutePath()))
+        return false;
+    QSaveFile file(path);
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+    if (file.write(contents) != contents.size())
+        return false;
+    return file.commit();
+}
+
+// KConfig preserves a pre-existing file's mode across sync(), so a legacy
+// 0644 egoboardrc stays world-readable despite storing recent search strings
+// and custom sensitive patterns. Tighten the real on-disk path (name() alone
+// is only the config name, not the absolute path).
+void lockDownConfigFile(const KConfig *config)
+{
+    if (!config || config->name().isEmpty())
+        return;
+    const QString path = QStandardPaths::writableLocation(config->locationType())
+        + QLatin1Char('/') + config->name();
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+}
 } // namespace
 
 SettingsManager::SettingsManager(QObject *parent)
@@ -174,6 +216,7 @@ SettingsManager::SettingsManager(QObject *parent)
     , m_config(new KConfig(QStringLiteral("egoboardrc"), KConfig::NoGlobals))
 {
     migrateConfig();
+    lockDownConfigFile(m_config); // also tighten a pre-existing 0644 file
 }
 
 int SettingsManager::currentConfigVersion()
@@ -217,11 +260,13 @@ void SettingsManager::migrateConfig()
 
     general.writeEntry("ConfigVersion", kCurrentConfigVersion);
     m_config->sync();
+    lockDownConfigFile(m_config);
 }
 
 SettingsManager::~SettingsManager()
 {
     m_config->sync();
+    lockDownConfigFile(m_config);
     delete m_config;
 }
 
@@ -456,15 +501,19 @@ QString SettingsManager::autostartExecutablePath()
 
 void SettingsManager::setAutostartEnabled(bool enabled)
 {
-    m_config->group(kGroupGeneral).writeEntry("Autostart", enabled);
-
     const QString path = autostartDesktopFilePath();
     if (enabled) {
-        QDir().mkpath(QFileInfo(path).absolutePath());
-        QFile file(path);
-        if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
-            file.write(autostartEntryContents(effectiveAutostartCommand()));
+        const QByteArray entry = autostartEntryContents(effectiveAutostartCommand());
+        if (!writeAutostartFile(path, entry)) {
+            // Unsafe (control chars in path) or unwritable target: fail
+            // closed so neither config nor .desktop claims an unsafe entry.
+            m_config->group(kGroupGeneral).writeEntry("Autostart", false);
+            save();
+            return;
+        }
+        m_config->group(kGroupGeneral).writeEntry("Autostart", true);
     } else {
+        m_config->group(kGroupGeneral).writeEntry("Autostart", false);
         QFile::remove(path);
     }
     save();
@@ -476,19 +525,19 @@ void SettingsManager::ensureAutostartEntry()
         return;
 
     const QString path = autostartDesktopFilePath();
-    QFile file(path);
     const QByteArray expected = autostartEntryContents(effectiveAutostartCommand());
+    if (expected.isEmpty())
+        return; // never write an entry with control characters in Exec=
 
+    QFile file(path);
     if (file.exists() && file.open(QIODevice::ReadOnly)) {
         const bool upToDate = file.readAll() == expected;
         file.close();
         if (upToDate)
-            return; // already points at the right executable
+            return; // already points at the right executable (no rewrite loop)
     }
 
-    QDir().mkpath(QFileInfo(path).absolutePath());
-    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
-        file.write(expected);
+    writeAutostartFile(path, expected);
 }
 
 QString SettingsManager::autostartCommand() const
@@ -1754,6 +1803,7 @@ bool SettingsManager::deleteProfile(const QString &name, QString *error)
 void SettingsManager::save()
 {
     m_config->sync();
+    lockDownConfigFile(m_config);
     if (!m_suppressChanged)
         emit changed();
 }
@@ -1925,7 +1975,7 @@ QJsonObject SettingsManager::exportToJson() const
     return root;
 }
 
-bool SettingsManager::importFromJson(const QJsonObject &root, QString *error)
+bool SettingsManager::validateSettingsImport(const QJsonObject &root, QString *error)
 {
     if (root.value(QStringLiteral("format")).toString() != settingsFormatTag()) {
         if (error)
@@ -1938,6 +1988,13 @@ bool SettingsManager::importFromJson(const QJsonObject &root, QString *error)
                          .arg(root.value(QStringLiteral("version")).toInt());
         return false;
     }
+    return true;
+}
+
+bool SettingsManager::importFromJson(const QJsonObject &root, QString *error)
+{
+    if (!validateSettingsImport(root, error))
+        return false;
     const auto has = [&root](const char *key) {
         return root.contains(QLatin1String(key));
     };

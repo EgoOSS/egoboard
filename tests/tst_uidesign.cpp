@@ -211,6 +211,7 @@ private slots:
     void sharedHairlineBarsFooterHintsAndTreesUsePaletteRoles();
     void lightDarkAndHighContrastPalettesKeepContrastFloors();
     void groupsTreeAndDashboardCardUseSharedSurfaces();
+    void canonicalSavePathAppendsOnlyWhenMissing();
 };
 
 void TestUiDesign::delegateTextRolesKeepTheirContrastFloor()
@@ -3045,6 +3046,22 @@ void TestUiDesign::dateRangeDialogSaysSoWhenReversed()
     QTest::qWait(20);
     QVERIFY(okButton->isEnabled());
     QVERIFY(dialog.range().isValid);
+}
+
+void TestUiDesign::canonicalSavePathAppendsOnlyWhenMissing()
+{
+    QCOMPARE(ExportImportDialogs::canonicalSavePath(
+                 QStringLiteral("/tmp/out"), QStringLiteral("egoboard-export.json")),
+             QStringLiteral("/tmp/out.json"));
+    QCOMPARE(ExportImportDialogs::canonicalSavePath(
+                 QStringLiteral("/tmp/out.csv"), QStringLiteral("egoboard-export.json")),
+             QStringLiteral("/tmp/out.csv"));
+    // Dots in parent directories are not a file extension.
+    QCOMPARE(ExportImportDialogs::canonicalSavePath(
+                 QStringLiteral("/tmp/dir.with.dot/plain"), QStringLiteral("egoboard-history.csv")),
+             QStringLiteral("/tmp/dir.with.dot/plain.csv"));
+    QCOMPARE(ExportImportDialogs::canonicalSavePath(QString(), QStringLiteral("a.json")),
+             QString());
 }
 
 QTEST_MAIN(TestUiDesign)

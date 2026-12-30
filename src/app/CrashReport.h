@@ -101,13 +101,6 @@ struct Env {
 // interactive callers must use collectAsync() instead.
 Data collect(const Env &env);
 
-// Runs one external tool with the same timeout/cap as the sync helper,
-// but without blocking the caller: callback(output, started) fires on
-// `receiver`'s thread (queued) when the tool exits, fails to start, or
-// times out (started=false, output empty).
-void runToolAsync(const QString &program, const QStringList &args, int timeoutMs,
-                  const std::function<void(QString, bool)> &callback, QObject *receiver);
-
 // Async collect (P4-11): the sync probes run on the global thread pool and
 // callback(report) fires queued on `receiver`'s thread. collect() above
 // stays for the CLI/headless paths; the GUI must not call it directly.

@@ -32,6 +32,7 @@ private slots:
     void cleanupTestCase();
     void dialogPolishHeightsAndShell();
     void dialogCreatePreviewAndInsertFlow();
+    void expandCapsBeforeAppendingClipboard();
 
 private:
     QTemporaryDir m_dir;
@@ -296,6 +297,22 @@ void TestSnippets::dialogCreatePreviewAndInsertFlow()
     QVERIFY(againList);
     QCOMPARE(againList->count(), 1);
     dialog.close();
+}
+
+void TestSnippets::expandCapsBeforeAppendingClipboard()
+{
+    // Huge clipboard + repeated aliases must produce at most the 1 MiB output
+    // cap without building multi-MiB intermediate strings first.
+    const QString huge(4 * 1024 * 1024, QLatin1Char('x'));
+    const QString out = SnippetManager::expand(
+        QStringLiteral("pre-{{clipboard}}-{{text}}-post"), huge);
+    QCOMPARE(out.size(), qsizetype(1024 * 1024));
+    QVERIFY(out.startsWith(QStringLiteral("pre-")));
+    QVERIFY(!out.contains(QStringLiteral("post")));
+
+    // Template not using clipboard at all returns small output immediately.
+    const QString dateOnly = SnippetManager::expand(QStringLiteral("{{date}}"), huge);
+    QVERIFY(dateOnly.size() < 64);
 }
 
 QTEST_MAIN(TestSnippets)

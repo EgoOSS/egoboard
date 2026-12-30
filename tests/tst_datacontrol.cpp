@@ -3,7 +3,12 @@
 #include "../src/app/WlrDataControlHelper.h"
 #include "../src/app/ActiveWindowTracker.h"
 
+#include <QElapsedTimer>
 #include <QGuiApplication>
+#include <QScopeGuard>
+
+#include <fcntl.h>
+#include <unistd.h>
 
 class TestDataControl : public QObject {
     Q_OBJECT
@@ -17,6 +22,7 @@ private slots:
     void repeatedLifecycleCallsRemainInactiveOffscreen();
     void seatRetriesAreBounded();
     void statusDescribesEveryState();
+    void concurrentPipeReaderDoesNotStarveOnStalledFlavor();
 };
 
 void TestDataControl::platformNameNotEmpty()
@@ -172,6 +178,50 @@ void TestDataControl::statusDescribesEveryState()
     S hostile = none;
     hostile.platform = QStringLiteral("<x>");
     QVERIFY(WlrDataControlHelper::describeStatus(hostile).contains(QStringLiteral("&lt;x&gt;")));
+}
+
+void TestDataControl::concurrentPipeReaderDoesNotStarveOnStalledFlavor()
+{
+    int p0[2] = {-1, -1};
+    int p1[2] = {-1, -1};
+    int p2[2] = {-1, -1};
+    QVERIFY(::pipe(p0) == 0);
+    QVERIFY(::pipe(p1) == 0);
+    QVERIFY(::pipe(p2) == 0);
+
+    // Job 0 is highest-priority and NEVER writes or closes its write end.
+    // The sequential reader used to burn the entire budget on it and skip
+    // every later flavor. Jobs 1 and 2 carry real data and EOF immediately.
+    const QByteArray laterText = QByteArrayLiteral("0123456789abcdefghij-TRAIL");
+    QVERIFY(::write(p1[1], laterText.constData(), laterText.size()) == laterText.size());
+    ::close(p1[1]);
+    const QByteArray laterHtml = QByteArrayLiteral("<b>x</b>");
+    QVERIFY(::write(p2[1], laterHtml.constData(), laterHtml.size()) == laterHtml.size());
+    ::close(p2[1]);
+
+    const QVector<QPair<QString, int>> jobs = {
+        {QStringLiteral("image/png"), p0[0]},
+        {QStringLiteral("text/plain"), p1[0]},
+        {QStringLiteral("text/html"), p2[0]},
+    };
+    QElapsedTimer timer;
+    timer.start();
+    const QHash<QString, QByteArray> blobs =
+        WlrDataControlHelper::readOfferPipes(jobs, 16, 400); // per-flavor cap = 16 bytes
+    const qint64 ms = timer.elapsed();
+    // Check descriptor closure immediately before anything could reuse fds.
+    const int fd0After = ::fcntl(p0[0], F_GETFD);
+    const int fd1After = ::fcntl(p1[0], F_GETFD);
+    const int fd2After = ::fcntl(p2[0], F_GETFD);
+    ::close(p0[1]); // close the staller's write end held by the test
+
+    QVERIFY2(ms < 2500, qPrintable(QStringLiteral("concurrent read took %1 ms").arg(ms)));
+    QCOMPARE(fd0After, -1); // every pipe fd closed, including the staller's
+    QCOMPARE(fd1After, -1);
+    QCOMPARE(fd2After, -1);
+    QVERIFY(!blobs.contains(QStringLiteral("image/png")));
+    QCOMPARE(blobs.value(QStringLiteral("text/plain")), QByteArray("0123456789abcdef"));
+    QCOMPARE(blobs.value(QStringLiteral("text/html")), laterHtml);
 }
 
 QTEST_MAIN(TestDataControl)

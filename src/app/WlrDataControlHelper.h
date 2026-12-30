@@ -1,14 +1,15 @@
 #pragma once
+#include <QHash>
 #include <QObject>
 #include <QTimer>
-#include <QHash>
 #include <QStringList>
+#include <QVector>
 
 #include <functional>
 
+#include "ActiveWindowTracker.h"
 #include "ClipboardRecord.h"
 
-class IActiveWindowTracker;
 class SettingsManager;
 class QMimeData;
 class CaptureGate;
@@ -35,6 +36,14 @@ public:
     // The wl_seat retry loop is bounded (500 ms apart) so a compositor that
     // never publishes a seat cannot keep the helper polling forever.
     static int seatRetryLimit();
+
+    // Concurrent non-blocking pipe drain over all offer flavor fds at once.
+    // Takes ownership of every fd in jobs (closes all of them before returning,
+    // even on timeout) and runs blocking poll() up to budgetMs — call OFF the
+    // GUI thread. A flavor that stalls without writing or closing never starves
+    // other flavors; cap bounds bytes kept per flavor.
+    static QHash<QString, QByteArray> readOfferPipes(
+        const QVector<QPair<QString, int>> &jobs, qint64 cap, qint64 budgetMs);
 
     bool isActive() const;
     int protocolVersion() const;
@@ -83,30 +92,32 @@ private:
     void onExtDeviceSelection(void *offerId, bool primary);
     void onOfferMime(void *offerId, const QString &mime);
     void onExtOfferMime(void *offerId, const QString &mime);
-    void handleSelection(void *offerId, bool primary);
-    void handleExtSelection(void *offerId, bool primary);
+    void handleSelection(void *offerId, bool primary, const ActiveWindowInfo &source);
+    void handleExtSelection(void *offerId, bool primary, const ActiveWindowInfo &source);
     // Shared first half of both selection handlers (kept in one place so the
     // wlr and ext paths cannot drift apart): paused/suppress guards, capture
     // type flags, the disabled-type pre-filter, mime ordering and the async
     // fetch. `receive` issues one receive() call against the protocol's
-    // offer object.
+    // offer object; `source` is the window attribution at selection time.
     void dispatchSelection(const QStringList &mimes,
-                           const std::function<void(const QString &, int)> &receive);
+                           const std::function<void(const QString &, int)> &receive,
+                           const ActiveWindowInfo &source);
     // Async mime fetch: pipes are created + receive() is issued on the GUI
-    // thread (Wayland objects are not thread-safe), then the blocking
-    // poll/read loop runs on a worker thread. The completion rebuilds the
-    // QMimeData on the GUI thread and feeds emitRecordFromMimeData().
+    // thread (Wayland objects are not thread-safe), then the concurrent poll
+    // loop runs on a worker thread. The completion rebuilds the QMimeData on
+    // the GUI thread and feeds emitRecordFromMimeData().
     // `receive` issues one receive() call for (mime, writeFd).
-    void fetchMimesAsync(const QStringList &candidates, const QStringList &advertised,
-                         qint64 cap, bool wantFiles, bool wantImage, bool wantText,
-                         bool wantRich,
-                         const std::function<void(const QString &, int)> &receive);
+    void fetchMimesAsync(const QStringList &candidates, qint64 cap,
+                         bool wantFiles, bool wantImage, bool wantText, bool wantRich,
+                         const std::function<void(const QString &, int)> &receive,
+                         const ActiveWindowInfo &source);
     void buildMimeFromBlobs(const QHash<QString, QByteArray> &blobs, bool wantFiles,
-                            bool wantImage, bool wantText, bool wantRich, int generation);
+                            bool wantImage, bool wantText, bool wantRich, int generation,
+                            const ActiveWindowInfo &source);
     // Shared second half of both selection handlers: builds the record from
     // an already-filled QMimeData, applies the sensitive-data policy and
     // emits captured(). Takes ownership of mimeData.
-    void emitRecordFromMimeData(QMimeData *mimeData);
+    void emitRecordFromMimeData(QMimeData *mimeData, const ActiveWindowInfo &source);
     void tryCreateDevice();
     void tryCreateExtDevice();
     void destroyDevice();
@@ -142,10 +153,12 @@ private:
     QTimer m_readDebounce;
     void *m_pendingOffer = nullptr;
     bool m_pendingPrimary = false;
+    ActiveWindowInfo m_pendingSource;
 
     QTimer m_extReadDebounce;
     void *m_extPendingOffer = nullptr;
     bool m_extPendingPrimary = false;
+    ActiveWindowInfo m_extPendingSource;
 
     CaptureGate *m_gate = nullptr; // shared self-write gate, not owned
     bool m_started = false;

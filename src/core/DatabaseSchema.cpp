@@ -444,6 +444,9 @@ bool ensure(QSqlDatabase &db)
     static const QList<QString> statements = {
         QStringLiteral("PRAGMA journal_mode=WAL"),
         QStringLiteral("PRAGMA synchronous=NORMAL"),
+        // Worker restore/backup connections share this file with GUI capture:
+        // wait briefly on a writer lock instead of failing captures instantly.
+        QStringLiteral("PRAGMA busy_timeout=5000"),
         QStringLiteral("PRAGMA foreign_keys=ON"),
         // Deleted secrets must not linger in the freelist for forensic reads.
         QStringLiteral("PRAGMA secure_delete=ON"),
@@ -503,6 +506,8 @@ bool ensure(QSqlDatabase &db)
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_entry_tags_tag ON entry_tags(tag_id)"),
         // Group lookups ("entries in this group") otherwise scan the PK table.
         QStringLiteral("CREATE INDEX IF NOT EXISTS idx_entry_groups_group ON entry_groups(group_id)"),
+        // Sibling-name lookups (createGroup/groupNameExists) filter by parent.
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_groups_parent ON groups(parent_id)"),
         QStringLiteral(
             "CREATE TABLE IF NOT EXISTS saved_searches ("
             " id INTEGER PRIMARY KEY AUTOINCREMENT,"

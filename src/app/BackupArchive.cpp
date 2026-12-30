@@ -32,6 +32,8 @@
 #include <sqlite3.h>
 #endif
 
+#include <unistd.h>
+
 #ifdef EGOBOARD_HAVE_ZIP_BACKUPS
 #include <zip.h>
 #include <sys/stat.h>
@@ -71,11 +73,14 @@ bool canceled(std::atomic<bool> *cancel)
 bool writeFile(const QString &path, const QByteArray &bytes, QString *error)
 {
     QSaveFile file(path);
+    file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly)) {
         if (error)
             *error = QObject::tr("Cannot write %1: %2").arg(path, file.errorString());
         return false;
     }
+    // Set 0600 on the open temp handle before commit, not after rename.
+    file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
     if (file.write(bytes) != bytes.size() || !file.commit()) {
         if (error)
             *error = QObject::tr("Cannot finish writing %1: %2").arg(path, file.errorString());
@@ -641,6 +646,23 @@ bool write(StorageManager *storage, ExportImportManager *io, const QString &fold
         return false;
     }
     QFile::setPermissions(folder, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    // Destination trust policy (keeps FAT/removable media with normal masks
+    // working, since those report owner=root or self and WriteOther unset):
+    // after tightening to 0700, refuse a destination that is still
+    // world-writable (e.g. /tmp or a dmask=0000 mount where chmod is a no-op)
+    // or owned by a foreign non-root UID (chmod could not be trusted to work).
+    const QFileInfo folderInfo(folder);
+    if (folderInfo.permissions() & QFile::WriteOther) {
+        if (error)
+            *error = QObject::tr("The backup folder %1 is world-writable; choose a private folder.")
+                         .arg(folder);
+        return false;
+    }
+    if (folderInfo.ownerId() != uint(::getuid()) && folderInfo.ownerId() != 0) {
+        if (error)
+            *error = QObject::tr("The backup folder %1 belongs to another user.").arg(folder);
+        return false;
+    }
     if (canceled(cancel)) {
         if (error)
             *error = QObject::tr("Backup canceled before it started — no file was written.");

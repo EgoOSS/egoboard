@@ -18,6 +18,7 @@ private slots:
     void rejectsEncryptWhenSqlCipherUnavailable();
     void plaintextDatabaseDoesNotRequireKey();
     void wipeClearsKeyMaterial();
+    void keyProvisioningOnlyOnMissingEntryAndPlaintextDb();
 };
 
 void TestEncryption::walletStatusNotEmpty()
@@ -146,6 +147,30 @@ void TestEncryption::wipeClearsKeyMaterial()
     QByteArray emptyBytes;
     EncryptionManager::wipeBytes(emptyBytes);
     QVERIFY(emptyBytes.isEmpty());
+}
+
+void TestEncryption::keyProvisioningOnlyOnMissingEntryAndPlaintextDb()
+{
+    using Status = EncryptionManager::Status;
+    const Status all[] = {
+        Status::Ok, Status::NotAvailable, Status::WalletDisabled,
+        Status::WalletOpenFailed, Status::WalletOperationFailed, Status::EntryMissing,
+    };
+    for (const Status status : all) {
+        for (const bool dbRequiresKey : {false, true}) {
+            const bool expected = (status == Status::EntryMissing && !dbRequiresKey);
+            QVERIFY2(EncryptionManager::shouldProvisionKey(status, dbRequiresKey) == expected,
+                     qPrintable(QStringLiteral("status=%1 requiresKey=%2")
+                                    .arg(int(status))
+                                    .arg(int(dbRequiresKey))));
+        }
+    }
+    // Explicit pins for the data-loss triggers: a failed wallet read on a
+    // plaintext DB (entry may exist behind read error) or missing entry on an
+    // already-encrypted DB must NEVER write a fresh key over dbKey.
+    QVERIFY(!EncryptionManager::shouldProvisionKey(Status::WalletOperationFailed, false));
+    QVERIFY(!EncryptionManager::shouldProvisionKey(Status::WalletOpenFailed, false));
+    QVERIFY(!EncryptionManager::shouldProvisionKey(Status::EntryMissing, true));
 }
 
 QTEST_GUILESS_MAIN(TestEncryption)

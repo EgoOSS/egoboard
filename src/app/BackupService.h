@@ -102,6 +102,11 @@ public:
     // with a canceled error.
     void cancel();
     bool isRunning() const { return m_running || !m_pending.isEmpty(); }
+    // True while a restore is executing on the worker connection (queued
+    // backups/restores behind it do not count). GUI capture skips DB writes
+    // while this is true so captures do not contend on the writer lock or get
+    // overwritten mid-restore.
+    bool isRestoring() const { return m_restoring; }
     // Effective folder (configured value, else the default under Documents).
     QString folder() const;
     static bool zipBackupsAvailable();
@@ -149,4 +154,6 @@ private:
     std::function<QString()> m_keyProvider;
     std::shared_ptr<std::atomic<int>> m_cancelGen = std::make_shared<std::atomic<int>>(0);
     bool m_running = false;
+    bool m_restoring = false;
+    bool m_backupsWereEnabled = false;
 };

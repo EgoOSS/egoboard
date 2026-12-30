@@ -48,6 +48,7 @@ private slots:
     void outputCapRefusesHugeResults();
     void oversizedManifestIsIgnored();
     void trustBoundaryRefusesUntrustedDirAndFiles();
+    void approvedManifestIsOwnerOnlyAndCompleteAfterAtomicWrite();
 
 private:
     void writeScript(const QString &name, const QByteArray &source);
@@ -753,6 +754,47 @@ void TestScripts::oversizedManifestIsIgnored()
     QVERIFY(QFileInfo(manifestPath).size() <= 256 * 1024);
     QVERIFY(QFile::remove(QDir(ScriptActionManager::actionsDir())
                               .filePath(QStringLiteral("bigman.js"))));
+}
+
+void TestScripts::approvedManifestIsOwnerOnlyAndCompleteAfterAtomicWrite()
+{
+    const QString dirPath = ScriptActionManager::actionsDir();
+    const QString manifestPath = ScriptActionManager::manifestPath();
+    writeScript(QStringLiteral("manperm-a.js"),
+                "function transform(text) { return text + \"1\"; }\n");
+    writeScript(QStringLiteral("manperm-b.js"),
+                "function transform(text) { return text + \"2\"; }\n");
+    {
+        ScriptActionManager manager;
+        QVERIFY(manager.hasAction(QStringLiteral("manperm-a")));
+        QVERIFY(manager.hasAction(QStringLiteral("manperm-b")));
+    }
+
+    const QFileInfo info(manifestPath);
+    QVERIFY(info.exists());
+    QVERIFY(info.size() > 0 && info.size() <= 256 * 1024);
+    const QFile::Permissions perms = info.permissions();
+    QVERIFY2(!(perms & (QFile::ReadGroup | QFile::ReadOther
+                        | QFile::WriteGroup | QFile::WriteOther)),
+             "approved-hashes manifest must be owner-only (0600)");
+
+    QFile manifest(manifestPath);
+    QVERIFY(manifest.open(QIODevice::ReadOnly));
+    const QByteArray raw = manifest.readAll();
+    manifest.close();
+    QVERIFY(raw.contains(" manperm-a\n"));
+    QVERIFY(raw.contains(" manperm-b\n"));
+    const QList<QByteArray> lines = raw.split('\n');
+    for (const QByteArray &line : lines) {
+        if (line.isEmpty())
+            continue;
+        const QList<QByteArray> parts = line.split(' ');
+        QVERIFY(parts.size() == 2 && parts.at(0).size() == 64);
+    }
+
+    QVERIFY(QFile::remove(QDir(dirPath).filePath(QStringLiteral("manperm-a.js"))));
+    QVERIFY(QFile::remove(QDir(dirPath).filePath(QStringLiteral("manperm-b.js"))));
+    QFile::remove(manifestPath);
 }
 
 QTEST_GUILESS_MAIN(TestScripts)

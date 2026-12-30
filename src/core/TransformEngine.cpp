@@ -4,8 +4,10 @@
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QRegularExpression>
+#include <QRegularExpressionMatchIterator>
 #include <QSet>
 #include <QUrl>
+#include <QVector>
 
 namespace {
 
@@ -17,6 +19,51 @@ constexpr int kMaxInputChars = 1024 * 1024;
 // loop quadratic. Beyond this many passes residual entity text is left as-is.
 constexpr int kMaxEntityPasses = 16;
 
+QString numericEntityReplacement(const QString &digits, int base)
+{
+    bool ok = false;
+    const quint64 code = digits.toULongLong(&ok, base);
+    // NUL, lone surrogates and non-scalar/out-of-range values become U+FFFD
+    // (replacement character) rather than an embedded NUL or lone surrogate;
+    // replacing with 1-2 chars also strictly shrinks the entity so every pass
+    // makes progress (including overflowing hex runs that previously aborted
+    // the whole loop and left later entities undecoded).
+    if (!ok || code == 0 || code > 0x10FFFFULL || (code >= 0xD800ULL && code <= 0xDFFFULL))
+        return QString(1, QChar(0xFFFD));
+    if (code > 0xFFFFULL) {
+        const quint32 v = quint32(code) - 0x10000U;
+        QString pair;
+        pair.reserve(2);
+        pair.append(QChar(ushort(0xD800U + (v >> 10))));
+        pair.append(QChar(ushort(0xDC00U + (v & 0x3FFU))));
+        return pair;
+    }
+    return QString(1, QChar(ushort(code)));
+}
+
+bool decodeEntityPass(QString *s, const QRegularExpression &re, int base)
+{
+    struct Span {
+        qsizetype start = 0;
+        qsizetype length = 0;
+        QString replacement;
+    };
+    QVector<Span> spans;
+    QRegularExpressionMatchIterator it = re.globalMatch(*s);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch m = it.next();
+        spans.append({m.capturedStart(0), m.capturedLength(0),
+                      numericEntityReplacement(m.captured(1), base)});
+    }
+    if (spans.isEmpty())
+        return false;
+    // Apply right-to-left so earlier offsets stay valid and no match inside
+    // an already-inserted replacement is re-matched within the same pass.
+    for (qsizetype i = spans.size() - 1; i >= 0; --i)
+        s->replace(spans.at(i).start, spans.at(i).length, spans.at(i).replacement);
+    return true;
+}
+
 QString htmlUnescape(const QString &in)
 {
     QString out = in;
@@ -27,23 +74,13 @@ QString htmlUnescape(const QString &in)
     out.replace(QStringLiteral("&apos;"), QStringLiteral("'"));
     out.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
     // numeric entities &#x...; and &#...; — iterated so nested encodings
-    // (&amp;#65;) resolve too, bounded by kMaxEntityPasses.
+    // (&#x26;#65;) resolve too, bounded by kMaxEntityPasses. Each pass decodes
+    // every distinct entity on the subject, not just one repeated token.
     static const QRegularExpression hexRe(QStringLiteral("&#x([0-9a-fA-F]+);"));
     static const QRegularExpression decRe(QStringLiteral("&#([0-9]+);"));
-    QRegularExpressionMatch m;
-    for (int pass = 0; pass < kMaxEntityPasses && (m = hexRe.match(out)).hasMatch(); ++pass) {
-        bool ok = false;
-        const int code = m.captured(1).toInt(&ok, 16);
-        if (!ok)
-            break;
-        out.replace(m.captured(0), QChar(code));
+    for (int pass = 0; pass < kMaxEntityPasses && decodeEntityPass(&out, hexRe, 16); ++pass) {
     }
-    for (int pass = 0; pass < kMaxEntityPasses && (m = decRe.match(out)).hasMatch(); ++pass) {
-        bool ok = false;
-        const int code = m.captured(1).toInt(&ok, 10);
-        if (!ok)
-            break;
-        out.replace(m.captured(0), QChar(code));
+    for (int pass = 0; pass < kMaxEntityPasses && decodeEntityPass(&out, decRe, 10); ++pass) {
     }
     return out;
 }

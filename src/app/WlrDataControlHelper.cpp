@@ -36,8 +36,13 @@
 namespace {
 
 constexpr qint64 kMaxOfferBytes = 5 * 1024 * 1024;
-constexpr qint64 kReadBudgetMs = 1200; // total mime-read budget per selection
+constexpr qint64 kReadBudgetMs = 1200; // concurrent poll budget for one selection's pipes
 constexpr qint64 kMaxImagePixels = 16 * 1024 * 1024;
+// Custom sensitive regex budgets (identical to ClipboardWatcher): one shared
+// wall-clock budget across all patterns, fail-closed subject head.
+constexpr int kCustomPatternScanChars = 20000;
+constexpr qint64 kCustomMatchBudgetMs = 100;
+constexpr qint64 kCustomRedactBudgetMs = 150;
 // A clipboard source can advertise an unbounded list of MIME types. Keep only
 // a bounded, sane set per offer so the capture path cannot be flooded.
 constexpr int kMaxOfferMimes = 256;
@@ -115,56 +120,90 @@ QStringList orderedMimeCandidates(bool wantFiles, bool wantImage, bool wantText,
     return out;
 }
 
-// Worker-thread pipe reader: pure POSIX poll/read, no Wayland calls, so a
-// slow-loris source blocks a pool thread instead of the GUI thread. The
-// shared budget uses a monotonic clock (immune to wall-clock jumps). Each
-// fd is closed here; the caller must not touch them after dispatch.
-QHash<QString, QByteArray> readMimeFdsOffThread(QVector<QPair<QString, int>> jobs,
-                                                qint64 cap, qint64 budgetMs)
+// Worker-thread concurrent pipe reader: pure POSIX poll/read over ALL offer
+// flavor fds in ONE poll set, no Wayland calls. Servicing flavors sequentially
+// let one high-priority flavor that never writes or closes its fd consume the
+// whole budget and starve every later flavor. With a shared poll set every
+// ready flavor is drained non-blockingly in each round, and each fd is closed
+// before returning (including at budget expiry). Monotonic clock for budget.
+QHash<QString, QByteArray> readOfferPipesImpl(
+    const QVector<QPair<QString, int>> &jobs, qint64 cap, qint64 budgetMs)
 {
     QHash<QString, QByteArray> out;
+    if (cap <= 0)
+        cap = kMaxOfferBytes;
+    QVector<struct pollfd> pfds(jobs.size());
+    QVector<QByteArray> buffers(jobs.size());
+    int openCount = 0;
+    for (int i = 0; i < jobs.size(); ++i) {
+        const int fd = jobs.at(i).second;
+        pfds[i].fd = fd;
+        pfds[i].events = POLLIN;
+        pfds[i].revents = 0;
+        if (fd < 0)
+            continue;
+        fcntl(fd, F_SETFL, O_NONBLOCK); // read() below never blocks
+        buffers[i].reserve(4096);
+        ++openCount;
+    }
+
+    const auto closeJob = [&](int i) {
+        if (pfds[i].fd < 0)
+            return;
+        ::close(pfds[i].fd);
+        pfds[i].fd = -1;
+        pfds[i].revents = 0;
+        if (!buffers[i].isEmpty() && !out.contains(jobs.at(i).first))
+            out.insert(jobs.at(i).first, buffers[i]);
+        --openCount;
+    };
+
     QElapsedTimer budget;
     budget.start();
-    for (const auto &job : jobs) {
-        const QString mime = job.first;
-        const int fd = job.second;
-        if (budget.elapsed() >= budgetMs) {
-            close(fd); // never leak a pipe fd when the shared budget runs out
-            continue;
+    while (openCount > 0 && budget.elapsed() < budgetMs) {
+        const int waitMs = int(qMin<qint64>(80, budgetMs - budget.elapsed()));
+        const int ret = ::poll(pfds.data(), nfds_t(pfds.size()), qMax(0, waitMs));
+        if (ret < 0) {
+            if (errno == EINTR)
+                continue;
+            break; // poll error: close remaining descriptors below
         }
-        QByteArray data;
-        data.reserve(4096);
-        while (data.size() < cap && budget.elapsed() < budgetMs) {
-            struct pollfd pfd;
-            pfd.fd = fd;
-            pfd.events = POLLIN;
-            pfd.revents = 0;
-            const int ret = poll(&pfd, 1, 80);
-            if (ret > 0) {
-                if (pfd.revents & POLLIN) {
-                    char buf[8192];
-                    const ssize_t n = read(fd, buf, sizeof(buf));
-                    if (n > 0) {
-                        const qint64 rem = cap - data.size();
-                        data.append(buf, n > rem ? rem : n);
-                        if (data.size() >= cap)
-                            break;
-                        continue;
-                    }
-                    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
-                        continue; // spurious wakeup on a non-blocking pipe
-                    break; // EOF (0) or hard read error: the writer is done
+        if (ret == 0)
+            continue;
+        for (int i = 0; i < pfds.size() && openCount > 0; ++i) {
+            // fd < 0 entries are ignored by poll(); revents != 0 also covers
+            // POLLHUP so trailing buffered bytes before EOF are drained too.
+            if (pfds[i].fd < 0 || pfds[i].revents == 0)
+                continue;
+            QByteArray &data = buffers[i];
+            for (;;) {
+                if (data.size() >= cap) {
+                    closeJob(i);
+                    break;
                 }
-                if (pfd.revents & (POLLHUP | POLLERR | POLLNVAL))
-                    break; // writer closed and nothing left to read
-            } else if (ret < 0 && errno != EINTR) {
-                break; // poll error
+                char chunk[8192];
+                const ssize_t n = ::read(pfds[i].fd, chunk, sizeof(chunk));
+                if (n > 0) {
+                    const qint64 rem = cap - data.size();
+                    data.append(chunk, n > rem ? rem : n);
+                    if (data.size() >= cap) {
+                        closeJob(i);
+                        break;
+                    }
+                    continue;
+                }
+                if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                    if (pfds[i].revents & (POLLHUP | POLLERR | POLLNVAL))
+                        closeJob(i); // writer closed and pipe drained to EAGAIN
+                    break;
+                }
+                closeJob(i); // EOF (n == 0) or hard read error
+                break;
             }
         }
-        close(fd);
-        if (!data.isEmpty())
-            out.insert(mime, data);
     }
+    for (int i = 0; i < pfds.size(); ++i)
+        closeJob(i); // close every fd still open when budget runs out
     return out;
 }
 
@@ -194,57 +233,71 @@ QByteArray hashPayloadLocal(ContentType t, const QByteArray &p) {
     return ClipboardRecord::hashPayload(t, p);
 }
 
+// Clip to UTF-8 byte budget by binary search (never O(n^2) one-char re-encode).
+QString clipUtf8Local(const QString &text, qint64 maxBytes, bool *truncatedOut)
+{
+    if (truncatedOut)
+        *truncatedOut = false;
+    if (maxBytes <= 0 || text.isEmpty())
+        return text;
+    const QByteArray full = text.toUtf8();
+    if (full.size() <= maxBytes)
+        return text;
+    int lo = qMin<int>(text.size(), int(maxBytes / 4));
+    int hi = text.size();
+    while (lo < hi) {
+        const int mid = lo + (hi - lo + 1) / 2;
+        if (qint64(text.left(mid).toUtf8().size()) <= maxBytes)
+            lo = mid;
+        else
+            hi = mid - 1;
+    }
+    if (truncatedOut)
+        *truncatedOut = true;
+    return text.left(lo);
+}
+
 // Sensitive detection incl. user-defined patterns — must match ClipboardWatcher
 // so the data-control paths enforce the same privacy rules on Wayland.
-// Regexes come from the SettingsManager cache (P4-11), shared with
-// ClipboardWatcher so neither capture path recompiles per record.
 bool isSensitiveWithCustom(const QString &text, SettingsManager *settings) {
     if (SensitiveDataDetector::isSensitive(text)) return true;
     if (!settings) return false;
-    const auto patterns = settings->compiledCustomSensitivePatterns();
-    // Mirror of ClipboardWatcher: no custom regex means no bounded custom
-    // scan, so the size gate must not flag ordinary long text on its own.
-    if (patterns.isEmpty()) return false;
-    // Custom patterns present: only the first 20k chars are matched per
-    // pattern, so a longer payload has an unscanned tail and fails closed.
-    constexpr int kCustomPatternScanChars = 20000;
-    if (text.size() > kCustomPatternScanChars) return true;
-    for (const auto &entry : patterns) {
-        if (entry.second.match(text).hasMatch()) return true;
-    }
-    return false;
+    return SensitiveDataDetector::isCustomSensitive(
+        text, settings->compiledCustomSensitivePatterns(), kCustomPatternScanChars,
+        kCustomMatchBudgetMs);
 }
 
 QStringList customKinds(const QString &text, SettingsManager *settings) {
     QStringList out = SensitiveDataDetector::kinds(text);
     if (!settings) return out;
-    const QString subject = text.size() > 20000 ? text.left(20000) : text;
-    for (const auto &entry : settings->compiledCustomSensitivePatterns()) {
-        if (entry.second.match(subject).hasMatch())
-            out << QStringLiteral("custom:%1").arg(entry.first.left(16));
-    }
+    const QStringList custom = SensitiveDataDetector::customSensitiveKinds(
+        text, settings->compiledCustomSensitivePatterns(), kCustomPatternScanChars,
+        kCustomMatchBudgetMs);
+    for (const QString &kind : custom)
+        if (!out.contains(kind)) out.append(kind);
     return out;
 }
 
-// Mirrors ClipboardWatcher::applyRedaction so the data-control capture
-// paths enforce Redact mode identically on Wayland.
-QStringList redactCustomPatterns(QString *text, SettingsManager *settings) {
+// Commits custom redaction to *text only when all patterns finish within the
+// shared budget; returns false on timeout leaving *text untouched.
+bool redactCustomPatterns(QString *text, SettingsManager *settings, QStringList *kindsOut) {
+    if (!settings || !text || text->isEmpty()) return true;
+    QString candidate = *text;
     QStringList kinds;
-    if (!settings || !text || text->isEmpty()) return kinds;
-    for (const auto &entry : settings->compiledCustomSensitivePatterns()) {
-        const QRegularExpression &re = entry.second;
-        QString replaced = *text;
-        replaced.replace(re, QStringLiteral("••••"));
-        if (replaced != *text) {
-            *text = replaced;
-            kinds << QStringLiteral("custom:%1").arg(entry.first.left(16));
-        }
-    }
-    return kinds;
+    const bool ok = SensitiveDataDetector::redactCustom(
+        &candidate, settings->compiledCustomSensitivePatterns(), &kinds, kCustomRedactBudgetMs);
+    if (!ok) return false;
+    *text = candidate;
+    if (kindsOut) kindsOut->append(kinds);
+    return true;
 }
 
+// Mirrors ClipboardWatcher::applyRedaction so the data-control capture
+// paths enforce Redact mode identically on Wayland. Sets *completed=false on
+// custom redaction timeout (caller must drop rather than store unredacted).
 QStringList applyRedactionLocal(ClipboardRecord *record, const QString &plainSource,
-                                SettingsManager *settings) {
+                                SettingsManager *settings, bool *completed) {
+    if (completed) *completed = true;
     if (!record || (record->type != ContentType::Text && record->type != ContentType::RichText))
         return {};
     const QStringList enabledKinds = settings ? settings->redactKinds() : QStringList();
@@ -253,7 +306,11 @@ QStringList applyRedactionLocal(ClipboardRecord *record, const QString &plainSou
     if (record->type == ContentType::Text) {
         SensitiveDataDetector::RedactionResult result =
             SensitiveDataDetector::redact(record->textData, enabledKinds);
-        const QStringList custom = redactCustomPatterns(&result.text, settings);
+        QStringList custom;
+        if (!redactCustomPatterns(&result.text, settings, &custom)) {
+            if (completed) *completed = false;
+            return {};
+        }
         if (result.redactedCount == 0 && custom.isEmpty()) return {};
         const bool truncated = record->preview.endsWith(QChar(0x2026));
         record->textData = result.text;
@@ -271,14 +328,22 @@ QStringList applyRedactionLocal(ClipboardRecord *record, const QString &plainSou
 
     SensitiveDataDetector::RedactionResult html =
         SensitiveDataDetector::redact(record->textData, enabledKinds);
-    const QStringList htmlCustom = redactCustomPatterns(&html.text, settings);
+    QStringList htmlCustom;
+    if (!redactCustomPatterns(&html.text, settings, &htmlCustom)) {
+        if (completed) *completed = false;
+        return {};
+    }
     if (html.redactedCount == 0 && htmlCustom.isEmpty()) {
         // The raw HTML did not match (for example an entity-encoded secret),
         // but the visible text did. Never persist the unredacted payload in
         // Redact mode: fall back to a redacted plain-text record.
         SensitiveDataDetector::RedactionResult plain =
             SensitiveDataDetector::redact(plainSource.left(1024 * 1024), enabledKinds);
-        const QStringList plainCustom = redactCustomPatterns(&plain.text, settings);
+        QStringList plainCustom;
+        if (!redactCustomPatterns(&plain.text, settings, &plainCustom)) {
+            if (completed) *completed = false;
+            return {};
+        }
         if (plain.redactedCount == 0 && plainCustom.isEmpty()) return {};
         const bool truncated = record->preview.endsWith(QChar(0x2026));
         record->type = ContentType::Text;
@@ -294,9 +359,16 @@ QStringList applyRedactionLocal(ClipboardRecord *record, const QString &plainSou
             if (!redactedKinds.contains(kind)) redactedKinds.append(kind);
         return redactedKinds;
     }
+    // Preview-only plain text: bounded head like ClipboardWatcher (not the
+    // whole multi-MiB plain string just to build a 180-char preview).
+    constexpr int kPreviewPlainChars = 4096;
     SensitiveDataDetector::RedactionResult plain =
-        SensitiveDataDetector::redact(plainSource, enabledKinds);
-    (void)redactCustomPatterns(&plain.text, settings);
+        SensitiveDataDetector::redact(plainSource.left(kPreviewPlainChars), enabledKinds);
+    QStringList ignoredCustom;
+    if (!redactCustomPatterns(&plain.text, settings, &ignoredCustom)) {
+        if (completed) *completed = false;
+        return {};
+    }
     const bool truncated = record->preview.endsWith(QChar(0x2026));
     record->textData = html.text;
     const QByteArray htmlUtf8 = html.text.toUtf8();
@@ -413,16 +485,18 @@ WlrDataControlHelper::WlrDataControlHelper(SettingsManager *settings, IActiveWin
     connect(&m_readDebounce, &QTimer::timeout, this, [this]{
         void *offer = m_pendingOffer;
         bool primary = m_pendingPrimary;
+        const ActiveWindowInfo source = m_pendingSource;
         m_pendingOffer = nullptr;
-        handleSelection(offer, primary);
+        handleSelection(offer, primary, source);
     });
     m_extReadDebounce.setSingleShot(true);
     m_extReadDebounce.setInterval(120);
     connect(&m_extReadDebounce, &QTimer::timeout, this, [this]{
         void *offer = m_extPendingOffer;
         bool primary = m_extPendingPrimary;
+        const ActiveWindowInfo source = m_extPendingSource;
         m_extPendingOffer = nullptr;
-        handleExtSelection(offer, primary);
+        handleExtSelection(offer, primary, source);
     });
 }
 
@@ -622,6 +696,10 @@ void WlrDataControlHelper::onDeviceSelection(void *offerId, bool primary) {
 
     m_pendingOffer = offerId;
     m_pendingPrimary = primary;
+    // Snapshot the source window at selection time, before debounce + async
+    // pipe drain: otherwise switching from an ignored app to another window
+    // mid-read attributes the secret to the new app and bypasses isSourceIgnored.
+    m_pendingSource = m_tracker ? m_tracker->activeWindow() : ActiveWindowInfo{};
     m_readDebounce.start();
 }
 
@@ -643,6 +721,7 @@ void WlrDataControlHelper::onExtDeviceSelection(void *offerId, bool primary) {
 
     m_extPendingOffer = offerId;
     m_extPendingPrimary = primary;
+    m_extPendingSource = m_tracker ? m_tracker->activeWindow() : ActiveWindowInfo{};
     m_extReadDebounce.start();
 }
 
@@ -670,7 +749,7 @@ void WlrDataControlHelper::onExtOfferMime(void *offerId, const QString &mime) {
         it->mimes.append(mime);
 }
 
-void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
+void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData, const ActiveWindowInfo &source)
 {
     // Privacy check + record build; the capture-type filter runs at the end.
     if (!mimeData) return;
@@ -701,28 +780,24 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
         QStringList paths; bool allLocal = !urls.isEmpty();
         for (auto &u: urls) { if (!u.isLocalFile()) allLocal=false; else paths.append(u.toLocalFile()); }
         if (allLocal) {
-            record.type = ContentType::Files;
             QJsonArray a; for (auto &p: paths) a.append(p);
             const QByteArray textUtf8 = QJsonDocument(a).toJson(QJsonDocument::Compact);
-            record.textData = QString::fromUtf8(textUtf8);
-            record.sizeBytes = textUtf8.size();
-            QString names; for (auto &p: paths) { if (!names.isEmpty()) names+=QStringLiteral(", "); names+=QFileInfo(p).fileName(); }
-            record.preview = QStringLiteral("%1 %2: %3").arg(paths.size()).arg(paths.size()==1?QStringLiteral("file"):QStringLiteral("files")).arg(singleLineLocal(names));
-            record.hash = hashPayloadLocal(ContentType::Files, textUtf8);
+            if (maxStore <= 0 || textUtf8.size() <= maxStore) {
+                record.type = ContentType::Files;
+                record.textData = QString::fromUtf8(textUtf8);
+                record.sizeBytes = textUtf8.size();
+                QString names; for (auto &p: paths) { if (!names.isEmpty()) names+=QStringLiteral(", "); names+=QFileInfo(p).fileName(); }
+                record.preview = QStringLiteral("%1 %2: %3").arg(paths.size()).arg(paths.size()==1?QStringLiteral("file"):QStringLiteral("files")).arg(singleLineLocal(names));
+                record.hash = hashPayloadLocal(ContentType::Files, textUtf8);
+            }
         }
     }
     if (record.hash.isEmpty() && mimeData->hasHtml()) {
-        QString htmlStr = mimeData->html();
         const qint64 safeStore = qBound<qint64>(0, maxStore, kMaxOfferBytes);
-        if (safeStore > 0) {
-            const QByteArray htmlUtf8Full = htmlStr.toUtf8();
-            if (htmlUtf8Full.size() > safeStore) {
-                int chars = htmlStr.size();
-                while (chars > 0 && htmlStr.left(chars).toUtf8().size() > safeStore)
-                    --chars;
-                htmlStr.truncate(chars);
-            }
-        }
+        bool truncatedHtml = false;
+        const QString htmlStr = safeStore > 0
+            ? clipUtf8Local(mimeData->html(), safeStore, &truncatedHtml)
+            : mimeData->html();
         record.type = ContentType::RichText;
         record.textData = htmlStr;
         const QByteArray htmlUtf8 = htmlStr.toUtf8();
@@ -736,38 +811,44 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
             plainForPreview = document.toPlainText();
         }
         record.preview = singleLineLocal(plainForPreview);
+        if (truncatedHtml && !record.preview.endsWith(QChar(0x2026)))
+            record.preview += QStringLiteral(" …");
         record.hash = hashPayloadLocal(ContentType::RichText, htmlUtf8);
     }
     if (record.hash.isEmpty() && mimeData->hasText()) {
-        QString textLocal = mimeData->text();
-        if (!textLocal.isEmpty()) {
+        const QString textRaw = mimeData->text();
+        if (!textRaw.isEmpty()) {
             QStringList paths;
-            if (isFilePathListLocal(textLocal, &paths)) {
-                record.type = ContentType::Files;
+            if (isFilePathListLocal(textRaw, &paths)) {
                 QJsonArray a; for (auto &p: paths) a.append(p);
                 const QByteArray textUtf8 = QJsonDocument(a).toJson(QJsonDocument::Compact);
-                record.textData = QString::fromUtf8(textUtf8);
-                record.sizeBytes = textUtf8.size();
-                QString names; for (auto &p: paths) { if (!names.isEmpty()) names+=QStringLiteral(", "); names+=QFileInfo(p).fileName(); }
-                record.preview = QStringLiteral("%1 %2: %3").arg(paths.size()).arg(paths.size()==1?QStringLiteral("file"):QStringLiteral("files")).arg(singleLineLocal(names));
-                record.hash = hashPayloadLocal(ContentType::Files, textUtf8);
+                if (maxStore <= 0 || textUtf8.size() <= maxStore) {
+                    record.type = ContentType::Files;
+                    record.textData = QString::fromUtf8(textUtf8);
+                    record.sizeBytes = textUtf8.size();
+                    QString names; for (auto &p: paths) { if (!names.isEmpty()) names+=QStringLiteral(", "); names+=QFileInfo(p).fileName(); }
+                    record.preview = QStringLiteral("%1 %2: %3").arg(paths.size()).arg(paths.size()==1?QStringLiteral("file"):QStringLiteral("files")).arg(singleLineLocal(names));
+                    record.hash = hashPayloadLocal(ContentType::Files, textUtf8);
+                } else {
+                    bool truncatedList = false;
+                    const QString clipped = clipUtf8Local(textRaw, qBound<qint64>(0, maxStore, kMaxOfferBytes), &truncatedList);
+                    record.type = ContentType::Text;
+                    record.textData = clipped;
+                    record.sizeBytes = clipped.toUtf8().size();
+                    record.preview = singleLineLocal(clipped) + (truncatedList ? QStringLiteral(" …") : QString());
+                    record.hash = hashPayloadLocal(ContentType::Text, clipped.toUtf8());
+                }
             } else {
                 record.type = ContentType::Text;
                 const qint64 safeStore = qBound<qint64>(0, maxStore, kMaxOfferBytes);
-                if (safeStore > 0) {
-                    const QByteArray textUtf8Full = textLocal.toUtf8();
-                    if (textUtf8Full.size() > safeStore) {
-                        int chars = textLocal.size();
-                        while (chars > 0 && textLocal.left(chars).toUtf8().size() > safeStore)
-                            --chars;
-                        textLocal.truncate(chars);
-                        record.preview = singleLineLocal(textLocal) + QStringLiteral(" …");
-                    } else {
-                        record.preview = singleLineLocal(textLocal);
-                    }
-                } else {
+                bool truncatedText = false;
+                QString textLocal = safeStore > 0
+                    ? clipUtf8Local(textRaw, safeStore, &truncatedText)
+                    : textRaw;
+                if (truncatedText)
+                    record.preview = singleLineLocal(textLocal) + QStringLiteral(" …");
+                else
                     record.preview = singleLineLocal(textLocal);
-                }
                 record.textData = textLocal;
                 const QByteArray textUtf8 = textLocal.toUtf8();
                 record.sizeBytes = textUtf8.size();
@@ -804,7 +885,14 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
             record.sensitive = isSensitiveWithCustom(text, m_settings);
             break;
         case SettingsManager::SensitiveMode::Redact: {
-            const QStringList kinds = applyRedactionLocal(&record, text, m_settings);
+            bool redactComplete = true;
+            const QStringList kinds = applyRedactionLocal(&record, text, m_settings, &redactComplete);
+            if (!redactComplete) {
+                // Custom redaction timed out: never store unredacted or
+                // partially redacted secrets — drop and notify like Exclude.
+                emit excludedSensitive(customKinds(text, m_settings).join(QStringLiteral(", ")));
+                return;
+            }
             if (!kinds.isEmpty())
                 emit redactedSensitive(kinds.join(QStringLiteral(", ")));
             break;
@@ -814,20 +902,27 @@ void WlrDataControlHelper::emitRecordFromMimeData(QMimeData *mimeData)
         }
     }
     record.timestamp = QDateTime::currentMSecsSinceEpoch();
-    ActiveWindowInfo src = m_tracker ? m_tracker->activeWindow() : ActiveWindowInfo{};
-    record.sourceApp = src.appIdentifier; record.sourceWindow = src.windowTitle;
+    // Attribution comes from the selection-time snapshot, not the window
+    // focused now after debounce + pipe drain.
+    record.sourceApp = source.appIdentifier; record.sourceWindow = source.windowTitle;
     if (m_settings && !record.sourceApp.isEmpty() && m_settings->isSourceIgnored(record.sourceApp)) return;
     emit captured(record);
 }
 
-void WlrDataControlHelper::fetchMimesAsync(
-    const QStringList &candidates, const QStringList &advertised, qint64 cap,
-    bool wantFiles, bool wantImage, bool wantText, bool wantRich,
-    const std::function<void(const QString &, int)> &receive)
+QHash<QString, QByteArray> WlrDataControlHelper::readOfferPipes(
+    const QVector<QPair<QString, int>> &jobs, qint64 cap, qint64 budgetMs)
 {
-    Q_UNUSED(advertised);
+    return readOfferPipesImpl(jobs, cap, budgetMs);
+}
+
+void WlrDataControlHelper::fetchMimesAsync(
+    const QStringList &candidates, qint64 cap,
+    bool wantFiles, bool wantImage, bool wantText, bool wantRich,
+    const std::function<void(const QString &, int)> &receive,
+    const ActiveWindowInfo &source)
+{
     // Pipes + receive() stay on the GUI thread (Wayland objects are not
-    // thread-safe); only the blocking poll/read loop leaves it.
+    // thread-safe); only the concurrent poll/read loop leaves it.
     QVector<QPair<QString, int>> jobs;
     jobs.reserve(candidates.size());
     for (const QString &mime : candidates) {
@@ -850,24 +945,25 @@ void WlrDataControlHelper::fetchMimesAsync(
     QPointer<WlrDataControlHelper> guard(this);
     auto *watcher = new QFutureWatcher<QHash<QString, QByteArray>>(this);
     connect(watcher, &QFutureWatcher<QHash<QString, QByteArray>>::finished, this,
-            [this, guard, watcher, cap, wantFiles, wantImage,
-             wantText, wantRich, generation]() {
+            [this, guard, watcher, wantFiles, wantImage,
+             wantText, wantRich, generation, source]() {
                 watcher->deleteLater();
                 if (!guard || generation != m_readGeneration)
                     return; // superseded by a newer selection, or stopped
                 if (m_paused)
                     return;
                 buildMimeFromBlobs(watcher->result(), wantFiles, wantImage, wantText,
-                                   wantRich, generation);
+                                   wantRich, generation, source);
             });
-    watcher->setFuture(QtConcurrent::run(readMimeFdsOffThread, std::move(jobs), cap,
-                                         kReadBudgetMs));
+    watcher->setFuture(QtConcurrent::run(&WlrDataControlHelper::readOfferPipes,
+                                         std::move(jobs), cap, kReadBudgetMs));
 }
 
 void WlrDataControlHelper::buildMimeFromBlobs(const QHash<QString, QByteArray> &blobs,
                                               bool wantFiles, bool wantImage,
                                               bool wantText, bool wantRich,
-                                              int generation)
+                                              int generation,
+                                              const ActiveWindowInfo &source)
 {
     if (generation != m_readGeneration)
         return;
@@ -947,10 +1043,10 @@ void WlrDataControlHelper::buildMimeFromBlobs(const QHash<QString, QByteArray> &
         delete mimeData;
         return;
     }
-    emitRecordFromMimeData(mimeData);
+    emitRecordFromMimeData(mimeData, source);
 }
 
-void WlrDataControlHelper::handleSelection(void *offerId, bool primary) {
+void WlrDataControlHelper::handleSelection(void *offerId, bool primary, const ActiveWindowInfo &source) {
     Q_UNUSED(primary)
     if (!offerId) return;
     auto it = m_offers.find(offerId);
@@ -961,10 +1057,10 @@ void WlrDataControlHelper::handleSelection(void *offerId, bool primary) {
     if (!offerWrap) return;
     dispatchSelection(mimes, [offerWrap](const QString &mime, int writeFd) {
         offerWrap->receive(mime, writeFd);
-    });
+    }, source);
 }
 
-void WlrDataControlHelper::handleExtSelection(void *offerId, bool primary) {
+void WlrDataControlHelper::handleExtSelection(void *offerId, bool primary, const ActiveWindowInfo &source) {
     Q_UNUSED(primary)
     if (!offerId) return;
     auto it = m_extOffers.find(offerId);
@@ -975,12 +1071,13 @@ void WlrDataControlHelper::handleExtSelection(void *offerId, bool primary) {
     if (!offerWrap) return;
     dispatchSelection(mimes, [offerWrap](const QString &mime, int writeFd) {
         offerWrap->receive(mime, writeFd);
-    });
+    }, source);
 }
 
 void WlrDataControlHelper::dispatchSelection(
     const QStringList &mimes,
-    const std::function<void(const QString &, int)> &receive)
+    const std::function<void(const QString &, int)> &receive,
+    const ActiveWindowInfo &source)
 {
     if (m_paused) return; // capture paused (manual or session locked)
 
@@ -1027,8 +1124,8 @@ void WlrDataControlHelper::dispatchSelection(
     // Pipes + receive() run here on the GUI thread; the blocking poll/read
     // loop runs on a worker thread, so a slow-loris source cannot freeze
     // the UI for the whole read budget.
-    fetchMimesAsync(candidates, mimes, cap, wantFiles, wantImage, wantText, wantRich,
-                    receive);
+    fetchMimesAsync(candidates, cap, wantFiles, wantImage, wantText, wantRich,
+                    receive, source);
     wl_display_flush(display);
 }
 
