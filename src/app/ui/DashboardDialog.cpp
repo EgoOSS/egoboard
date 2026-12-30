@@ -675,8 +675,8 @@ DashboardDialog::DashboardDialog(IClipboardStorage *storage, QWidget *parent)
         tr("Local-only aggregates over the clipboard history — no entry text is shown."));
 
     auto *layout = new QVBoxLayout(this);
-    // The dashboard is a shell surface, so it shares the window's 20 px outer
-    // margin rather than the dialogs' compact 12 px rhythm.
+    // The dashboard is a shell surface, so it shares the window's density-
+    // dependent outer margin rather than the dialogs' page rhythm.
     UiHelpers::setOuterMargins(layout, &DesignTokens::shellMargin);
     UiHelpers::setTokenSpacing(layout, &DesignTokens::sectionSpacing);
     m_panel = new DashboardPanel(storage, this);

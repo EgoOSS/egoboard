@@ -82,7 +82,8 @@ public:
     void toggleMainWindow();
     void showMainWindow();
     void showQuickPaste();
-    void pasteEntry(qint64 entryId, PasteVariant variant = PasteVariant::Normal);
+    void pasteEntry(qint64 entryId, PasteVariant variant = PasteVariant::Normal,
+                    bool keepWindowOpen = false);
     void deleteLastEntry(); // drop the newest capture (global hotkey)
     void vacuumNow();
     void setCapturePaused(bool paused, bool fromLock = false);

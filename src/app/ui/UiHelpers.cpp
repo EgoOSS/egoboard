@@ -739,8 +739,12 @@ QWidget *UiHelpers::makeEmptyState(const QString &iconName, const QString &title
                                    DesignTokens::cardPadding(), DesignTokens::cardPadding());
     };
     pad();
-    registerRestyle(layout, pad);
-    layout->setSpacing(DesignTokens::SpaceL);
+    const auto space = [layout] { layout->setSpacing(DesignTokens::SpaceM); };
+    space();
+    registerRestyle(layout, [pad, space] {
+        pad();
+        space();
+    });
     layout->setAlignment(Qt::AlignCenter);
 
     if (!iconName.isEmpty()) {

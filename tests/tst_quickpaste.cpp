@@ -44,6 +44,7 @@ private slots:
     void emptyHistoryDistinguishedFromNoMatch();
     void popupAndRowsExposeAccessibleMetadata();
     void footerHintWrapsInsideTheCard();
+    void ctrlCCopiesWithoutPasting();
 
 private:
     QTemporaryDir m_dir;
@@ -444,6 +445,21 @@ void TestQuickPaste::footerHintWrapsInsideTheCard()
                             .arg(card->contentsRect().right())));
 }
 
+void TestQuickPaste::ctrlCCopiesWithoutPasting()
+{
+    QuickPasteMenu popup(m_storage, 5);
+    QSignalSpy pasteSpy(&popup, &QuickPasteMenu::pasteRequested);
+    QSignalSpy copySpy(&popup, &QuickPasteMenu::copyRequested);
+    popup.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&popup));
+    QLineEdit *search = popup.findChild<QLineEdit *>();
+    QVERIFY(search);
+    QTest::keyClick(search, Qt::Key_C, Qt::ControlModifier);
+    QCOMPARE(copySpy.count(), 1);
+    QCOMPARE(pasteSpy.count(), 0);
+    QVERIFY(copySpy.first().first().toLongLong() > 0);
+    QVERIFY(!popup.isVisible());
+}
 
 void TestQuickPaste::pageKeysJumpToEndsAndDigitsStayGatedOutsideTheField()
 {

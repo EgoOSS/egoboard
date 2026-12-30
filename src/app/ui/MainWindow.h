@@ -40,6 +40,10 @@ public:
     void toggleVisibility();
     void applyCurrentFilter();
     void pasteEntry(qint64 entryId);
+    // Shift+Enter: paste without hiding the window, even when close-after-paste
+    // is on. Kept off pasteEntry() so the palette can still connect the
+    // one-argument slot.
+    void pasteListedEntry(qint64 entryId, bool keepWindowOpen);
     void refreshAppFilter();
     void refreshTagFilter();
     void applySavedSearch(const FilterSpec &filter);
@@ -123,6 +127,8 @@ private:
     void onSelectionChanged();
     void onActivated(const QModelIndex &index);
     void pasteCurrent();
+    void pasteFirstOrSelected(bool keepWindowOpen);
+    void selectFirstListedEntry();
     void copyCurrent();
     void showScopeMenu();
     void showRecentSearches();

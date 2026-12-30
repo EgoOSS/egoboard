@@ -201,7 +201,8 @@ QuickPasteMenu::QuickPasteMenu(StorageManager *storage, int itemCount, QWidget *
     m_list->setUniformItemSizes(true);
     m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_list->setAccessibleName(tr("Quick paste entries"));
-    m_list->setAccessibleDescription(tr("Recent entries; click, press 1-9, or Enter to paste"));
+    m_list->setAccessibleDescription(
+        tr("Recent entries; click, press 1-9, or Enter to paste; Ctrl+C copies without pasting"));
     m_list->setItemDelegate(new QuickPasteDelegate(m_list));
     UiHelpers::styleItemList(m_list);
     layout->addWidget(m_list, 1);
@@ -219,7 +220,7 @@ QuickPasteMenu::QuickPasteMenu(StorageManager *storage, int itemCount, QWidget *
     // The footer is a rule plus one quiet line, not a second toolbar: it
     // marks the edge of the popup without adding chrome.
     m_footerHint = UiHelpers::makeHint(
-        tr("Click to paste · type to filter · 1–9 paste · ↑↓ move · Esc close"), card,
+        tr("Click to paste · type to filter · 1–9 paste · Ctrl+C copy · ↑↓ move · Esc close"), card,
         /*richText=*/false);
     UiHelpers::styleFooterHint(m_footerHint, DesignTokens::SpaceXs);
     layout->addWidget(m_footerHint);
@@ -556,6 +557,16 @@ bool QuickPasteMenu::eventFilter(QObject *watched, QEvent *event)
         case Qt::Key_Enter:
             activateRow(m_list ? m_list->currentRow() : 0);
             return true;
+        case Qt::Key_C:
+            // Empty filter: Ctrl+C copies the highlighted entry. With a query
+            // typed, the line edit keeps Ctrl+C for the selected search text.
+            if (keyEvent->modifiers() == Qt::ControlModifier
+                && m_search && m_search->text().isEmpty()
+                && !m_search->hasSelectedText()) {
+                copyRow(m_list ? m_list->currentRow() : 0);
+                return true;
+            }
+            break;
         case Qt::Key_Escape:
             hide();
             return true;
@@ -610,6 +621,11 @@ void QuickPasteMenu::keyPressEvent(QKeyEvent *event)
             return;
         }
     }
+    if (key == Qt::Key_C && event->modifiers() == Qt::ControlModifier
+        && m_search && m_search->text().isEmpty() && !m_search->hasSelectedText()) {
+        copyRow(m_list ? m_list->currentRow() : 0);
+        return;
+    }
     QWidget::keyPressEvent(event);
 }
 
@@ -632,6 +648,20 @@ void QuickPasteMenu::activateRow(int row)
     hide();
     if (id != 0)
         emit pasteRequested(id);
+}
+
+void QuickPasteMenu::copyRow(int row)
+{
+    if (m_activated)
+        return;
+    QListWidgetItem *item = m_list ? m_list->item(row) : nullptr;
+    if (!item)
+        return;
+    m_activated = true;
+    const qint64 id = item->data(Qt::UserRole).toLongLong();
+    hide();
+    if (id != 0)
+        emit copyRequested(id);
 }
 
 void QuickPasteMenu::hide()

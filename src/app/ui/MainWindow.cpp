@@ -36,8 +36,10 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QIcon>
+#include <QItemSelectionModel>
 #include <QInputDialog>
 #include <QKeyEvent>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
@@ -201,7 +203,8 @@ void MainWindow::buildUi()
         tr("Full-text search over previews, stored text and OCR output. Field filters: "
            "app:, type:, tag:, pinned:, sensitive:, has:ocr, before:, after:. Quote phrases; "
            "-term or NOT term excludes; uppercase OR gives alternatives; /pattern/ matches a "
-           "regular expression."));
+           "regular expression. Enter pastes the first match; Shift+Enter pastes and keeps "
+           "this window open."));
     m_search->setToolTip(m_search->accessibleDescription());
     UiHelpers::styleSearchField(m_search);
     m_search->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -357,6 +360,40 @@ void MainWindow::buildUi()
                 m_timeline->selectDay(m_timelineCombo->itemData(row).toLongLong());
             });
 
+    // R2: bulk-action bar for multi-select (hidden unless >1 row selected).
+    // Sits above the list so the actions appear next to the selection instead
+    // of under the preview, where a short window can hide them.
+    m_bulkBar = UiHelpers::makeSurface(central);
+    auto *bulkLayout = new QHBoxLayout(m_bulkBar);
+    bulkLayout->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceXs,
+                                  DesignTokens::SpaceS, DesignTokens::SpaceXs);
+    bulkLayout->setSpacing(DesignTokens::SpaceS);
+    m_bulkCount = new QLabel(m_bulkBar);
+    m_bulkCount->setAccessibleName(tr("Selected entries count"));
+    bulkLayout->addWidget(m_bulkCount);
+    const auto addBulk = [&](const QString &text, const QString &icon, auto handler) {
+        auto *button = new QPushButton(QIcon::fromTheme(icon), text, m_bulkBar);
+        button->setFlat(true);
+        button->setMinimumHeight(DesignTokens::commandBarHeight());
+        connect(button, &QPushButton::clicked, this, handler);
+        bulkLayout->addWidget(button);
+    };
+    addBulk(tr("Pin"), QStringLiteral("bookmarks"), [this] { bulkPin(true); });
+    addBulk(tr("Unpin"), QStringLiteral("bookmarks"), [this] { bulkPin(false); });
+    addBulk(tr("Tag…"), QStringLiteral("tag"), [this] { bulkTag(); });
+    addBulk(tr("Group…"), QStringLiteral("folder"), [this] { bulkMoveToGroup(); });
+    addBulk(tr("Export…"), QStringLiteral("document-save"), [this] { bulkExport(); });
+    addBulk(tr("Delete"), QStringLiteral("edit-delete"), [this] { bulkDelete(); });
+    auto *clearSelection = new QPushButton(tr("Clear"), m_bulkBar);
+    clearSelection->setFlat(true);
+    clearSelection->setMinimumHeight(DesignTokens::commandBarHeight());
+    connect(clearSelection, &QPushButton::clicked, this,
+            [this] { m_list->selectionModel()->clearSelection(); });
+    bulkLayout->addWidget(clearSelection);
+    bulkLayout->addStretch(1);
+    m_bulkBar->setVisible(false);
+    layout->addWidget(m_bulkBar);
+
     // --- list + preview -----------------------------------------------------
     auto *splitter = new QSplitter(Qt::Horizontal, central);
 
@@ -369,7 +406,8 @@ void MainWindow::buildUi()
     m_list->setModel(m_model);
     m_list->setItemDelegate(m_delegate);
     m_list->setAccessibleName(tr("Clipboard history"));
-    m_list->setAccessibleDescription(tr("Entries copied recently; Enter pastes the selected one"));
+    m_list->setAccessibleDescription(
+        tr("Entries copied recently; Enter pastes the selected one, Ctrl+C copies it"));
     m_list->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_list->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
@@ -377,6 +415,7 @@ void MainWindow::buildUi()
     // second, horizontal scrollbar next to the vertical one.
     m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_list->setUniformItemSizes(true);
+    m_list->setAlternatingRowColors(m_ctx.settings()->alternateRowColors());
     m_list->setLayoutMode(QListView::Batched);
     m_list->setBatchSize(50);
     m_list->setDragEnabled(true);
@@ -433,39 +472,6 @@ void MainWindow::buildUi()
     splitter->setSizes({420, 260});
     m_splitter = splitter;
     layout->addWidget(splitter, 1);
-
-    // R2: bulk-action bar for multi-select (hidden unless >1 row selected).
-    // A quiet surface above the list, not a second toolbar.
-    m_bulkBar = UiHelpers::makeSurface(central);
-    auto *bulkLayout = new QHBoxLayout(m_bulkBar);
-    bulkLayout->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceXs,
-                                  DesignTokens::SpaceS, DesignTokens::SpaceXs);
-    bulkLayout->setSpacing(DesignTokens::SpaceS);
-    m_bulkCount = new QLabel(m_bulkBar);
-    m_bulkCount->setAccessibleName(tr("Selected entries count"));
-    bulkLayout->addWidget(m_bulkCount);
-    const auto addBulk = [&](const QString &text, const QString &icon, auto handler) {
-        auto *button = new QPushButton(QIcon::fromTheme(icon), text, m_bulkBar);
-        button->setFlat(true);
-        button->setMinimumHeight(DesignTokens::commandBarHeight());
-        connect(button, &QPushButton::clicked, this, handler);
-        bulkLayout->addWidget(button);
-    };
-    addBulk(tr("Pin"), QStringLiteral("bookmarks"), [this] { bulkPin(true); });
-    addBulk(tr("Unpin"), QStringLiteral("bookmarks"), [this] { bulkPin(false); });
-    addBulk(tr("Tag…"), QStringLiteral("tag"), [this] { bulkTag(); });
-    addBulk(tr("Group…"), QStringLiteral("folder"), [this] { bulkMoveToGroup(); });
-    addBulk(tr("Export…"), QStringLiteral("document-save"), [this] { bulkExport(); });
-    addBulk(tr("Delete"), QStringLiteral("edit-delete"), [this] { bulkDelete(); });
-    auto *clearSelection = new QPushButton(tr("Clear"), m_bulkBar);
-    clearSelection->setFlat(true);
-    clearSelection->setMinimumHeight(DesignTokens::commandBarHeight());
-    connect(clearSelection, &QPushButton::clicked, this,
-            [this] { m_list->selectionModel()->clearSelection(); });
-    bulkLayout->addWidget(clearSelection);
-    bulkLayout->addStretch(1);
-    m_bulkBar->setVisible(false);
-    layout->addWidget(m_bulkBar);
 
     // Medium/Narrow drawer: PreviewPane is reparented here, never recreated.
     m_previewDock = new QDockWidget(tr("Preview"), central);
@@ -715,6 +721,7 @@ void MainWindow::buildUi()
     // Only keys this window really handles (see keyPressEvent and the
     // shortcuts registered in connectSignals); the cheatsheet lists the rest.
     hintLayout->addWidget(UiHelpers::makeKeyHint(QStringLiteral("Enter"), tr("Paste"), hints));
+    hintLayout->addWidget(UiHelpers::makeKeyHint(QStringLiteral("Ctrl+C"), tr("Copy"), hints));
     hintLayout->addWidget(UiHelpers::makeKeyHint(QStringLiteral("Ctrl+K"), tr("Commands"), hints));
     hintLayout->addWidget(UiHelpers::makeKeyHint(QStringLiteral("/"), tr("Search"), hints));
     hintLayout->addWidget(UiHelpers::makeKeyHint(QStringLiteral("?"), tr("Shortcuts"), hints));
@@ -755,10 +762,9 @@ void MainWindow::applyTabOrder()
     // above, so the default construction-order focus chain put them at the
     // far end of the Tab sequence. Splice one explicit chain that matches
     // the visual stack: search row, filter combos (skipped while collapsed),
-    // command bar, filter chips (re-run when they rebuild), timeline, list.
-    // The preview and the bulk bar keep their construction order after the
-    // list. Hidden widgets are skipped by focus navigation, so the chain
-    // works at every responsive width.
+    // command bar, filter chips (re-run when they rebuild), timeline, bulk
+    // bar (skipped while hidden), list. Hidden widgets are skipped by focus
+    // navigation, so the chain works at every responsive width.
     QWidget *previous = m_search;
     const auto chain = [&](QWidget *next) {
         if (previous && next)
@@ -788,6 +794,13 @@ void MainWindow::applyTabOrder()
             chain(widget);
     }
     chain(m_timeline);
+    if (m_bulkBar && m_bulkBar->layout()) {
+        const auto *bulkLayout = m_bulkBar->layout();
+        for (int i = 0; i < bulkLayout->count(); ++i) {
+            if (QWidget *widget = bulkLayout->itemAt(i)->widget())
+                chain(widget);
+        }
+    }
     chain(m_list);
 }
 
@@ -814,6 +827,11 @@ void MainWindow::connectSignals()
     connect(m_search, &QLineEdit::returnPressed, this, [this] {
         commitCurrentSearch();
         applyCurrentFilter();
+        // Enter in the search field is the fast path: filter, land on the
+        // first match, paste it. Shift keeps the window open so a second
+        // paste does not require reopening history.
+        const bool keepOpen = QApplication::keyboardModifiers().testFlag(Qt::ShiftModifier);
+        pasteFirstOrSelected(keepOpen);
     });
 
     connect(m_typeCombo, &QComboBox::currentIndexChanged, this, &MainWindow::applyCurrentFilter);
@@ -877,7 +895,16 @@ void MainWindow::connectSignals()
             [this](bool) { hideListSkeleton(); updateEmptyState(); });
     connect(m_model, &ClipboardListModel::regexIncompleteChanged, this,
             [this](bool) { updateEmptyState(); });
-    connect(m_model, &QAbstractItemModel::rowsInserted, this, [this] { updateEmptyState(); });
+    connect(m_model, &QAbstractItemModel::rowsInserted, this,
+            [this](const QModelIndex &, int first, int) {
+                updateEmptyState();
+                // The first page (or a capture that lands on an empty list)
+                // arrives after construction. Select the newest row so the
+                // preview is ready; a later insert at the top leaves an
+                // existing selection alone.
+                if (first == 0 && isVisible())
+                    selectFirstListedEntry();
+            });
     connect(m_model, &QAbstractItemModel::rowsRemoved, this, [this] { updateEmptyState(); });
     connect(m_model, &QAbstractItemModel::modelReset, this, [this] { updateEmptyState(); });
     connect(m_ctx.storage(), &StorageManager::storageReset, this, [this] {
@@ -904,6 +931,21 @@ void MainWindow::connectSignals()
             if (layoutChanged)
                 m_list->doItemsLayout(); // the rows are a different height now
             m_list->viewport()->update();
+        }
+        if (m_list)
+            m_list->setAlternatingRowColors(m_ctx.settings()->alternateRowColors());
+        if (m_filtersButton)
+            m_filtersButton->setMinimumHeight(DesignTokens::commandBarHeight());
+        if (m_savedSearchesButton)
+            m_savedSearchesButton->setFixedSize(DesignTokens::commandBarHeight(),
+                                                DesignTokens::commandBarHeight());
+        if (m_commandBar)
+            m_commandBar->setFixedHeight(DesignTokens::commandBarHeight());
+        for (QToolButton *button : m_commandButtons)
+            button->setMinimumHeight(DesignTokens::commandBarHeight());
+        if (m_bulkBar) {
+            for (QPushButton *button : m_bulkBar->findChildren<QPushButton *>())
+                button->setMinimumHeight(DesignTokens::commandBarHeight());
         }
         if (!m_commandBar)
             return;
@@ -1144,6 +1186,11 @@ void MainWindow::applyCurrentFilter()
     rebuildFilterChips();
     updateFilterBarMode();
     updateActionStates();
+    // A filter reload clears the previous selection. Land on the first match
+    // so the preview is useful immediately and Enter has a target. An
+    // explicit Clear on the bulk bar does not go through this path, so a
+    // deliberate empty selection stays empty.
+    selectFirstListedEntry();
 }
 
 // The list says "no entries yet" and "nothing matches this filter" are two
@@ -1218,6 +1265,17 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
             m_search->selectAll();
             return true;
         }
+        const bool listTarget = m_list && (watched == m_list || watched == m_list->viewport());
+        if (listTarget && key->matches(QKeySequence::Copy)) {
+            copyCurrent();
+            return true;
+        }
+        if (listTarget
+            && (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)
+            && key->modifiers() == Qt::ShiftModifier) {
+            pasteFirstOrSelected(true);
+            return true;
+        }
     }
     return QMainWindow::eventFilter(watched, event);
 }
@@ -1272,6 +1330,11 @@ void MainWindow::onActivated(const QModelIndex &index)
 
 void MainWindow::pasteEntry(qint64 entryId)
 {
+    pasteListedEntry(entryId, false);
+}
+
+void MainWindow::pasteListedEntry(qint64 entryId, bool keepWindowOpen)
+{
     ClipboardRecord summary;
     if (!m_ctx.storage()->fetchSummary(entryId, &summary)) {
         // Stale row: reload the window instead of committing a dead search.
@@ -1281,7 +1344,25 @@ void MainWindow::pasteEntry(qint64 entryId)
     }
     // A paste while a search is active means the query was useful: remember it.
     commitCurrentSearch();
-    m_ctx.pasteEntry(entryId);
+    m_ctx.pasteEntry(entryId, ApplicationContext::PasteVariant::Normal, keepWindowOpen);
+}
+
+void MainWindow::selectFirstListedEntry()
+{
+    if (!m_list || !m_model || m_model->rowCount() <= 0 || !m_list->selectionModel())
+        return;
+    if (m_list->selectionModel()->hasSelection())
+        return;
+    const QModelIndex first = m_model->index(0, 0);
+    m_list->selectionModel()->setCurrentIndex(
+        first, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+}
+
+void MainWindow::pasteFirstOrSelected(bool keepWindowOpen)
+{
+    selectFirstListedEntry();
+    if (m_selectedId != 0)
+        pasteListedEntry(m_selectedId, keepWindowOpen);
 }
 
 void MainWindow::pasteCurrent()
@@ -2256,6 +2337,12 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
         event->accept();
         return;
     }
+    if (event->matches(QKeySequence::Copy) && m_list
+        && (m_list->hasFocus() || m_list->viewport()->hasFocus())) {
+        copyCurrent();
+        event->accept();
+        return;
+    }
     // Printable keys only reach here when no editor took them (line edits and
     // text views accept them first), so `/` and `?` are safe to grab here.
     if (event->key() == Qt::Key_Slash && !event->modifiers() && m_search) {
@@ -2345,6 +2432,10 @@ void MainWindow::showEvent(QShowEvent *event)
 {
     QMainWindow::showEvent(event);
     maybeShowFirstRunTour();
+    // Opening history lands on the newest listed entry so Enter and the
+    // preview have a target. An explicit Clear while the window stays open
+    // is left empty until the next open or filter change.
+    selectFirstListedEntry();
 }
 
 void MainWindow::applyResponsiveMode(int width)

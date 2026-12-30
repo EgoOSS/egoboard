@@ -478,6 +478,13 @@ void ApplicationContext::start()
 
     connect(m_quickPaste, &QuickPasteMenu::pasteRequested, this,
             [this](qint64 entryId) { pasteEntry(entryId); });
+    connect(m_quickPaste, &QuickPasteMenu::copyRequested, this, [this](qint64 entryId) {
+        if (!m_paster)
+            return;
+        ClipboardRecord record;
+        if (m_storage->fetchFull(entryId, &record))
+            m_paster->copyToClipboard(record);
+    });
 
     m_watcher->start();
     m_dataControl->start();
@@ -706,7 +713,7 @@ void ApplicationContext::showQuickPaste()
     m_quickPaste->popupAtCursor();
 }
 
-void ApplicationContext::pasteEntry(qint64 entryId, PasteVariant variant)
+void ApplicationContext::pasteEntry(qint64 entryId, PasteVariant variant, bool keepWindowOpen)
 {
     ClipboardRecord record;
     if (!m_storage->fetchFull(entryId, &record))
@@ -748,7 +755,7 @@ void ApplicationContext::pasteEntry(qint64 entryId, PasteVariant variant)
         m_storage->touchEntry(entryId);
 
     QWidget *hideTarget = nullptr;
-    if (m_settings->closeAfterPaste()) {
+    if (!keepWindowOpen && m_settings->closeAfterPaste()) {
         if (m_window->isVisible())
             hideTarget = m_window.get();
         else if (m_quickPaste->isVisible())

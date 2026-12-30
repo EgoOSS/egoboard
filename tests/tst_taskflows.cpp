@@ -162,6 +162,9 @@ private slots:
     void cheatsheetAndSearchShortcutsWorkFromFocusedViews();
     void tabOrderFollowsTheVisualLayout();
     void narrowShellIsReachableByResize();
+    void searchEnterPastesTheFirstMatch();
+    void filterSelectsTheFirstMatchAndCtrlCCopiesIt();
+    void shiftEnterPastesAndKeepsTheWindowOpen();
 
 private:
     std::unique_ptr<EnvRestore> m_envRestore;
@@ -202,7 +205,8 @@ void TestTaskFlows::flow1CaptureFindPreviewPasteAndStaleRecovery()
     QTest::keyClick(list, Qt::Key_F, Qt::ControlModifier);
     QVERIFY(search->hasFocus());
     QTest::keyClicks(search, QStringLiteral("alpha"));
-    QTest::keyClick(search, Qt::Key_Return);
+    // Typing filters after the debounce. Return in the search field pastes the
+    // first match, which this flow covers separately below.
     QTRY_COMPARE(model->rowCount(), 1);
     QCOMPARE(model->index(0, 0).data(ClipboardListModel::IdRole).toLongLong(), id1);
 
@@ -909,6 +913,93 @@ void TestTaskFlows::narrowShellIsReachableByResize()
     QTest::qWait(50);
     for (QToolButton *button : primary)
         QCOMPARE(button->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+}
+
+void TestTaskFlows::searchEnterPastesTheFirstMatch()
+{
+    IsolatedContext env;
+    QVERIFY(env.init());
+    const qint64 id = env.addText(QStringLiteral("alpha clipboard note"), 1700000001000LL);
+    QVERIFY(env.addText(QStringLiteral("beta release note"), 1700000002000LL) > 0);
+    QVERIFY(id > 0);
+
+    MainWindow *win = env.ctx->window();
+    QVERIFY(win);
+    win->show();
+    QVERIFY(QTest::qWaitForWindowExposed(win));
+    QLineEdit *search = findSearchField(win, MainWindow::tr("Search history"));
+    auto *list = findHistoryList(win);
+    QVERIFY(search && list);
+    auto *model = qobject_cast<ClipboardListModel *>(list->model());
+    QVERIFY(model);
+    QTRY_COMPARE(model->rowCount(), 2);
+
+    QGuiApplication::clipboard()->clear();
+    search->setFocus();
+    QTest::keyClicks(search, QStringLiteral("alpha"));
+    QTest::keyClick(search, Qt::Key_Return);
+    QTRY_COMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("alpha clipboard note"));
+    QVERIFY(win->isVisible()); // IsolatedContext turns close-after-paste off
+}
+
+void TestTaskFlows::filterSelectsTheFirstMatchAndCtrlCCopiesIt()
+{
+    IsolatedContext env;
+    QVERIFY(env.init());
+    QVERIFY(env.addText(QStringLiteral("alpha clipboard note"), 1700000001000LL) > 0);
+    QVERIFY(env.addText(QStringLiteral("beta release note"), 1700000002000LL) > 0);
+
+    MainWindow *win = env.ctx->window();
+    QVERIFY(win);
+    win->show();
+    QVERIFY(QTest::qWaitForWindowExposed(win));
+    QLineEdit *search = findSearchField(win, MainWindow::tr("Search history"));
+    auto *list = findHistoryList(win);
+    auto *preview = win->findChild<PreviewPane *>();
+    QVERIFY(search && list && preview);
+    auto *model = qobject_cast<ClipboardListModel *>(list->model());
+    QVERIFY(model);
+
+    search->setFocus();
+    QTest::keyClicks(search, QStringLiteral("beta"));
+    QTRY_COMPARE(model->rowCount(), 1);
+    QTRY_VERIFY(list->selectionModel()->hasSelection());
+    QCOMPARE(list->currentIndex().data(ClipboardListModel::IdRole).toLongLong(),
+             model->index(0, 0).data(ClipboardListModel::IdRole).toLongLong());
+    auto *previewEdit = preview->findChild<QPlainTextEdit *>();
+    QVERIFY(previewEdit);
+    QTRY_COMPARE(previewEdit->toPlainText(), QStringLiteral("beta release note"));
+
+    QGuiApplication::clipboard()->clear();
+    list->setFocus();
+    QTest::keyClick(list, Qt::Key_C, Qt::ControlModifier);
+    QTRY_COMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("beta release note"));
+    QVERIFY(win->isVisible());
+}
+
+void TestTaskFlows::shiftEnterPastesAndKeepsTheWindowOpen()
+{
+    IsolatedContext env;
+    QVERIFY(env.init());
+    env.ctx->settings()->setCloseAfterPaste(true);
+    QVERIFY(env.addText(QStringLiteral("keep open note"), 1700000001000LL) > 0);
+
+    MainWindow *win = env.ctx->window();
+    QVERIFY(win);
+    win->show();
+    QVERIFY(QTest::qWaitForWindowExposed(win));
+    auto *list = findHistoryList(win);
+    QVERIFY(list);
+    auto *model = qobject_cast<ClipboardListModel *>(list->model());
+    QVERIFY(model);
+    QTRY_COMPARE(model->rowCount(), 1);
+    QTRY_VERIFY(list->selectionModel()->hasSelection());
+
+    QGuiApplication::clipboard()->clear();
+    list->setFocus();
+    QTest::keyClick(list, Qt::Key_Return, Qt::ShiftModifier);
+    QTRY_COMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("keep open note"));
+    QVERIFY(win->isVisible());
 }
 
 QTEST_MAIN(TestTaskFlows)
