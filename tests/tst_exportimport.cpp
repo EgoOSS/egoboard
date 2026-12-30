@@ -17,6 +17,7 @@
 #include <QJsonObject>
 #include <QRandomGenerator>
 #include <QSet>
+#include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QTemporaryDir>
@@ -99,6 +100,13 @@ private slots:
     void copyQRefusesDecompressionBomb();
     void copyQRejectsOversizedDeclaredLengths();
     void copyQTenThousandEntriesWithinBudget();
+    void importInnerWriteFailureRollsBackWholeBatchAndOverwrite();
+    void klipperFlagsSecretsAndDedupKeepsSensitive();
+    void copyQRejectsDeeplyNestedMetadataSafely();
+    void copyQBoundsLyingSmallHeaderInflationAndSkipsNonRetained();
+    void groupImportBoundedDepthAndSlashSafeNames();
+    void jsonImportCountsSkippedMissingHash();
+    void exportImagesWritesOwnerOnlyManifestAndFolder();
     void cleanupTestCase();
 
 private:
@@ -2695,6 +2703,508 @@ void TestExportImport::copyQTenThousandEntriesWithinBudget()
     QVERIFY2(ms <= 5000, qPrintable(QStringLiteral("10k CopyQ import took %1 ms").arg(ms)));
     QVERIFY(progressCalls > 0);
     qInfo("P2-C 10k-entry CopyQ import: %lld ms", ms);
+}
+
+void TestExportImport::importInnerWriteFailureRollsBackWholeBatchAndOverwrite()
+{
+    auto jsonEntry = [](const char *hash, const QString &text,
+                        const QStringList &tags = QStringList()) {
+        QJsonObject obj;
+        obj.insert(QStringLiteral("hash"), QString::fromLatin1(hash));
+        obj.insert(QStringLiteral("type"),
+                   QString::fromLatin1(contentTypeTag(ContentType::Text)));
+        obj.insert(QStringLiteral("text"), text);
+        obj.insert(QStringLiteral("timestamp"), 10);
+        obj.insert(QStringLiteral("useCount"), 1);
+        QJsonArray tagArray;
+        for (const QString &t : tags)
+            tagArray.append(t);
+        obj.insert(QStringLiteral("tags"), tagArray);
+        return obj;
+    };
+    auto writeJson = [this](const QString &fileName, const QJsonArray &entries) {
+        QJsonObject root;
+        root.insert(QStringLiteral("format"), ExportImportManager::exportFormatTag());
+        root.insert(QStringLiteral("version"), ExportImportManager::exportFormatVersion());
+        root.insert(QStringLiteral("entries"), entries);
+        const QString path = m_dir.filePath(fileName);
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            return QString();
+        file.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
+        file.close();
+        return path;
+    };
+    auto onlyBaselineHashes = [this]() {
+        QSet<QByteArray> hashes;
+        for (const ClipboardRecord &r : m_storage->fetchAll(FilterSpec{}))
+            hashes.insert(r.hash);
+        return hashes;
+    };
+
+    m_storage->insertOrUpdate([&] {
+        ClipboardRecord r;
+        r.hash = QByteArrayLiteral("base-a");
+        r.type = ContentType::Text;
+        r.textData = QStringLiteral("baseline a");
+        r.timestamp = 1;
+        return r;
+    }());
+    m_storage->insertOrUpdate([&] {
+        ClipboardRecord r;
+        r.hash = QByteArrayLiteral("base-b");
+        r.type = ContentType::Text;
+        r.textData = QStringLiteral("baseline b");
+        r.timestamp = 2;
+        return r;
+    }());
+
+    // 1) insertOrUpdate fails mid-bulk (trigger RAISE(ABORT)) between two
+    // good rows: the whole batch must roll back — never partial auto-commits.
+    QSqlQuery trigger(m_storage->database());
+    QVERIFY(trigger.exec(QStringLiteral(
+        "CREATE TRIGGER block_imp_row BEFORE INSERT ON entries"
+        " WHEN NEW.content_hash = 'bad-row-hash' BEGIN SELECT RAISE(ABORT, 'blocked'); END")));
+    QJsonArray entries;
+    entries.append(jsonEntry("h-good1", QStringLiteral("good one"), {QStringLiteral("oktag")}));
+    entries.append(jsonEntry("bad-row-hash", QStringLiteral("blocked row")));
+    entries.append(jsonEntry("h-good2", QStringLiteral("good two"), {QStringLiteral("oktag")}));
+    const QString rowPath = writeJson(QStringLiteral("inner-tx-rows.json"), entries);
+    QVERIFY(!rowPath.isEmpty());
+
+    for (const auto mode : {ExportImportManager::ImportMode::Merge,
+                            ExportImportManager::ImportMode::Overwrite}) {
+        const auto result = m_io->importFromFile(rowPath, mode);
+        QVERIFY2(!result.ok, "mid-import row failure must fail the whole import");
+        QCOMPARE(result.entriesImported, 0);
+        QCOMPARE(m_storage->stats().entryCount, qint64(2));
+        QCOMPARE(onlyBaselineHashes(), (QSet<QByteArray>{QByteArrayLiteral("base-a"),
+                                                       QByteArrayLiteral("base-b")}));
+    }
+    QVERIFY(trigger.exec(QStringLiteral("DROP TRIGGER block_imp_row")));
+    QVERIFY(!m_storage->bulkAborted()); // state reset cleanly after rollback
+
+    // 2) addTag fails mid-batch after rows already inserted: tag failures
+    // must abort and roll back the import too, not leave partial entries/tags.
+    QVERIFY(trigger.exec(QStringLiteral(
+        "CREATE TRIGGER block_imp_tag BEFORE INSERT ON tags"
+        " WHEN NEW.name = 'badtag' BEGIN SELECT RAISE(ABORT, 'tag blocked'); END")));
+    QJsonArray tagEntries;
+    tagEntries.append(jsonEntry("h-tag1", QStringLiteral("tag good 1"), {QStringLiteral("oktag")}));
+    tagEntries.append(jsonEntry("h-tag2", QStringLiteral("tag bad 2"), {QStringLiteral("badtag")}));
+    tagEntries.append(jsonEntry("h-tag3", QStringLiteral("tag good 3"), {QStringLiteral("oktag")}));
+    const QString tagPath = writeJson(QStringLiteral("inner-tx-tags.json"), tagEntries);
+    QVERIFY(!tagPath.isEmpty());
+    const auto tagResult = m_io->importFromFile(tagPath, ExportImportManager::ImportMode::Merge);
+    QVERIFY2(!tagResult.ok, "addTag failure must abort the import");
+    QCOMPARE(tagResult.entriesImported, 0);
+    QCOMPARE(m_storage->stats().entryCount, qint64(2));
+    QVERIFY(!m_storage->allTags().contains(QStringLiteral("oktag")));
+    QVERIFY(trigger.exec(QStringLiteral("DROP TRIGGER block_imp_tag")));
+}
+
+void TestExportImport::klipperFlagsSecretsAndDedupKeepsSensitive()
+{
+    const QString klipperPath = m_dir.filePath(QStringLiteral("klipper-secrets.sqlite"));
+    const QString connName = QStringLiteral("test-klipper-sec-%1")
+                                 .arg(QRandomGenerator::global()->generate64());
+    const QString secretText = QStringLiteral("password=Kx9SuperSecret!");
+    const QString flaggedOnlyText = QStringLiteral("flagged-by-user-only");
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connName);
+        db.setDatabaseName(klipperPath);
+        QVERIFY(db.open());
+        {
+            QSqlQuery q(db);
+            QVERIFY(q.exec(QStringLiteral(
+                "CREATE TABLE main (uuid TEXT PRIMARY KEY, added_time REAL,"
+                " last_used_time REAL, mimetypes TEXT, text TEXT, starred INTEGER)")));
+            const QStringList texts = {
+                secretText,
+                QStringLiteral("4111 1111 1111 1111"),
+                QStringLiteral("plain shopping list"),
+                flaggedOnlyText,
+            };
+            for (int i = 0; i < texts.size(); ++i) {
+                QSqlQuery ins(db);
+                ins.prepare(QStringLiteral(
+                    "INSERT INTO main (uuid, added_time, last_used_time, mimetypes, text, starred)"
+                    " VALUES (:u, :a, :l, 'text/plain', :t, 0)"));
+                ins.bindValue(QStringLiteral(":u"), QStringLiteral("u-%1").arg(i));
+                ins.bindValue(QStringLiteral(":a"), 1700000000.0 + i);
+                ins.bindValue(QStringLiteral(":l"), 1700000000.0 + i);
+                ins.bindValue(QStringLiteral(":t"), texts.at(i));
+                QVERIFY(ins.exec());
+            }
+        }
+        db.close();
+        db = QSqlDatabase();
+    }
+    QSqlDatabase::removeDatabase(connName);
+
+    // Pre-existing row with the exact same hash as Klipper's hash of
+    // "flagged-by-user-only", flagged sensitive locally but NOT matching
+    // built-in regexes: dedup touch must keep sensitive = 1.
+    ClipboardRecord existing;
+    existing.type = ContentType::Text;
+    existing.textData = flaggedOnlyText;
+    existing.hash = ClipboardRecord::hashPayload(ContentType::Text, flaggedOnlyText.toUtf8());
+    existing.timestamp = 1;
+    existing.sensitive = true;
+    const qint64 existingId = m_storage->insertOrUpdate(existing);
+    QVERIFY(existingId > 0);
+
+    const auto result = m_io->importKlipperHistory(klipperPath);
+    QVERIFY2(result.ok, qPrintable(result.error));
+    QCOMPARE(result.entriesImported, 3);
+    QCOMPARE(result.entriesMerged, 1);
+    QCOMPARE(result.entriesSkipped, 0);
+
+    QMap<QString, bool> byText;
+    for (const ClipboardRecord &r : m_storage->fetchAll(FilterSpec{}))
+        byText.insert(r.textData, r.sensitive);
+    QCOMPARE(byText.value(secretText, false), true);
+    QCOMPARE(byText.value(QStringLiteral("4111 1111 1111 1111"), false), true);
+    QCOMPARE(byText.value(flaggedOnlyText, false), true);
+    QCOMPARE(byText.value(QStringLiteral("plain shopping list"), true), false);
+
+    // Default (includeSensitive=false) export must not leak the Klipper
+    // secrets — previously they entered unflagged and exported verbatim.
+    ExportImportManager::ExportRequest request;
+    request.scope = ExportImportManager::Scope::Everything;
+    request.path = m_dir.filePath(QStringLiteral("klipper-secrets-export.json"));
+    QString error;
+    QVERIFY2(m_io->exportToFile(request, &error), qPrintable(error));
+    QFile exported(request.path);
+    QVERIFY(exported.open(QIODevice::ReadOnly));
+    const QByteArray bytes = exported.readAll();
+    QVERIFY(!bytes.contains("Kx9SuperSecret"));
+    QVERIFY(!bytes.contains("4111111111111111"));
+    QVERIFY(bytes.contains("plain shopping list"));
+}
+
+void TestExportImport::copyQRejectsDeeplyNestedMetadataSafely()
+{
+    // Build 100,000 nested QVariantLists in settings without recursion:
+    // 9-byte wrapper (type=9 QVariantList, isNull=0, count=1) repeated N times
+    // followed by an innermost Int QVariant. Qt's in >> QVariantMap stack-
+    // overflows (SIGSEGV) on this; bounded reader must fail cleanly at depth 9.
+    QByteArray fileBytes;
+    {
+        QDataStream out(&fileBytes, QIODevice::WriteOnly);
+        out.setVersion(QDataStream::Qt_4_7);
+        out << QByteArray("CopyQ v4");
+        out << quint32(1) << QStringLiteral("meta"); // settings map: 1 entry
+    }
+    QByteArray wrapper;
+    {
+        QDataStream w(&wrapper, QIODevice::WriteOnly);
+        w.setVersion(QDataStream::Qt_4_7);
+        w << quint32(9) << qint8(0) << quint32(1);
+    }
+    QCOMPARE(wrapper.size(), 9);
+    fileBytes += wrapper.repeated(100000);
+    QByteArray leaf;
+    {
+        QDataStream w(&leaf, QIODevice::WriteOnly);
+        w.setVersion(QDataStream::Qt_4_7);
+        w << qint32(2) << qint8(0) << qint32(7); // QVariant Int(7)
+    }
+    fileBytes += leaf;
+
+    const QString path = m_dir.filePath(QStringLiteral("copyq-deep-nest.cpq"));
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QCOMPARE(file.write(fileBytes), qint64(fileBytes.size()));
+        file.close();
+    }
+
+    ExportImportManager::CopyQPreview preview;
+    QString error;
+    QVERIFY(!ExportImportManager::previewCopyQFile(path, &preview, &error));
+    QVERIFY(!error.isEmpty());
+
+    const auto result = m_io->importCopyQFile(path, ExportImportManager::ImportMode::Merge);
+    QVERIFY(!result.ok);
+    QVERIFY(!result.error.isEmpty());
+    QCOMPARE(m_storage->stats().entryCount, qint64(0));
+}
+
+void TestExportImport::copyQBoundsLyingSmallHeaderInflationAndSkipsNonRetained()
+{
+    // Writes a single-item CopyQ v4 export with explicit raw format entries
+    // (mimeCompressed, compressFlag, payload) so tests control compression
+    // and MIME keys that copyQWriteItem's uncompressed helper cannot express.
+    struct RawFormat {
+        QString mime;
+        bool compressFlag;
+        QByteArray payload;
+    };
+    const auto writeOneItemCpq = [this](const QString &name,
+                                        const QList<RawFormat> &formats) {
+        QByteArray tabBytes;
+        {
+            QDataStream tab(&tabBytes, QIODevice::WriteOnly);
+            tab.setVersion(QDataStream::Qt_4_7);
+            tab << qint32(1) << qint32(-2) << qint32(formats.size());
+            for (const RawFormat &f : formats)
+                tab << f.mime << f.compressFlag << f.payload;
+        }
+        const QString path = m_dir.filePath(name);
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            return QString();
+        QDataStream out(&file);
+        out.setVersion(QDataStream::Qt_4_7);
+        out << QByteArray("CopyQ v4");
+        QVariantMap settings;
+        settings.insert(QStringLiteral("tabs"), QStringList{QStringLiteral("Main")});
+        out << settings;
+        QVariantMap tabMap;
+        tabMap.insert(QStringLiteral("name"), QStringLiteral("Main"));
+        tabMap.insert(QStringLiteral("data"), tabBytes);
+        out << tabMap;
+        file.close();
+        return out.status() == QDataStream::Ok ? path : QString();
+    };
+
+    // 1) Lying SMALL 4-byte header (16 bytes) over a zlib stream that expands
+    // to 40 MiB: qUncompress ignores the header and expands all 40 MiB; the
+    // hard-capped inflate must stop at the 32 MiB budget and skip the format.
+    QByteArray comp;
+    {
+        const QByteArray raw(40 * 1024 * 1024, 'a');
+        comp = qCompress(raw);
+    }
+    comp[0] = char(0);
+    comp[1] = char(0);
+    comp[2] = char(0);
+    comp[3] = char(16);
+    const QString bombPath = writeOneItemCpq(
+        QStringLiteral("copyq-small-header-bomb.cpq"),
+        {{copyQCompressMime(QStringLiteral("text/plain")), true, comp}});
+    QVERIFY(!bombPath.isEmpty());
+
+    QElapsedTimer timer;
+    timer.start();
+    const auto bombResult = m_io->importCopyQFile(bombPath, ExportImportManager::ImportMode::Merge);
+    const qint64 bombMs = timer.elapsed();
+    QVERIFY2(bombResult.ok, qPrintable(bombResult.error)); // item skipped cleanly
+    QCOMPARE(bombResult.entriesImported, 0); // pre-fix qUncompress imported it!
+    QCOMPARE(bombResult.entriesSkipped, 1);
+    QCOMPARE(m_storage->stats().entryCount, qint64(0));
+    QVERIFY2(bombMs < 8000, qPrintable(QStringLiteral("bounded inflate took %1 ms").arg(bombMs)));
+
+    // 2) A corrupt compressed body under a NON-retained MIME is read past on
+    // the wire (stream stays in sync) without being decompressed or failing
+    // an otherwise valid text/plain sibling item.
+    QByteArray lyingCorrupt;
+    lyingCorrupt.append(char(0));
+    lyingCorrupt.append(char(0));
+    lyingCorrupt.append(char(0));
+    lyingCorrupt.append(char(4));
+    lyingCorrupt += QByteArrayLiteral("definitely-not-zlib");
+    const QString mixedPath = writeOneItemCpq(
+        QStringLiteral("copyq-nonretained-junk.cpq"),
+        {{copyQCompressMime(QStringLiteral("application/x-copyq-owner-window-title")),
+          true, lyingCorrupt},
+         {copyQCompressMime(QStringLiteral("text/plain")), false,
+          QByteArrayLiteral("real entry text")}});
+    QVERIFY(!mixedPath.isEmpty());
+    const auto mixedResult = m_io->importCopyQFile(mixedPath, ExportImportManager::ImportMode::Merge);
+    QVERIFY2(mixedResult.ok, qPrintable(mixedResult.error));
+    QCOMPARE(mixedResult.entriesImported, 1);
+    QCOMPARE(mixedResult.entriesSkipped, 0);
+    const auto rows = m_storage->fetchAll(FilterSpec{});
+    QCOMPARE(rows.size(), 1);
+    QCOMPARE(rows.first().textData, QStringLiteral("real entry text"));
+}
+
+void TestExportImport::groupImportBoundedDepthAndSlashSafeNames()
+{
+    // 1) Names containing '/' must not collide with nested paths ("a/b" vs
+    // "b" under "a"): distinct groups, memberships mapped to the right ones.
+    QJsonObject entryA;
+    entryA.insert(QStringLiteral("hash"), QStringLiteral("entry-for-slash-name"));
+    entryA.insert(QStringLiteral("type"), QStringLiteral("text"));
+    entryA.insert(QStringLiteral("text"), QStringLiteral("body slash"));
+    entryA.insert(QStringLiteral("timestamp"), 10);
+    QJsonObject entryB = entryA;
+    entryB.insert(QStringLiteral("hash"), QStringLiteral("entry-for-child-b"));
+    entryB.insert(QStringLiteral("text"), QStringLiteral("body nested"));
+
+    auto groupObj = [](int id, int parentId, const char *name) {
+        QJsonObject g;
+        g.insert(QStringLiteral("id"), id);
+        g.insert(QStringLiteral("parentId"), parentId);
+        g.insert(QStringLiteral("name"), QString::fromLatin1(name));
+        return g;
+    };
+    QJsonArray groups;
+    groups.append(groupObj(1, 0, "a/b"));
+    groups.append(groupObj(2, 0, "a"));
+    groups.append(groupObj(3, 2, "b"));
+    QJsonArray memberships;
+    QJsonObject m1;
+    m1.insert(QStringLiteral("entryHash"), QStringLiteral("entry-for-slash-name"));
+    m1.insert(QStringLiteral("groupId"), 1);
+    QJsonObject m2;
+    m2.insert(QStringLiteral("entryHash"), QStringLiteral("entry-for-child-b"));
+    m2.insert(QStringLiteral("groupId"), 3);
+    memberships.append(m1);
+    memberships.append(m2);
+
+    QJsonObject root;
+    root.insert(QStringLiteral("format"), ExportImportManager::exportFormatTag());
+    root.insert(QStringLiteral("version"), ExportImportManager::exportFormatVersion());
+    root.insert(QStringLiteral("groups"), groups);
+    root.insert(QStringLiteral("entries"), QJsonArray{entryA, entryB});
+    root.insert(QStringLiteral("memberships"), memberships);
+
+    const QString slashPath = m_dir.filePath(QStringLiteral("groups-slash.json"));
+    {
+        QFile f(slashPath);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
+        f.close();
+    }
+    const auto res = m_io->importFromFile(slashPath, ExportImportManager::ImportMode::Merge);
+    QVERIFY2(res.ok, qPrintable(res.error));
+
+    const QVector<BookmarkGroup> localGroups = m_bookmarks->groups();
+    QCOMPARE(localGroups.size(), 3); // pre-fix path collision merged two -> 2
+    const auto findLocal = [&localGroups](const QString &name, qint64 parentId) -> qint64 {
+        for (const BookmarkGroup &g : localGroups)
+            if (g.name == name && g.parentId == parentId)
+                return g.id;
+        return 0;
+    };
+    const qint64 slashGroupId = findLocal(QStringLiteral("a/b"), 0);
+    const qint64 aGroupId = findLocal(QStringLiteral("a"), 0);
+    const qint64 bGroupId = findLocal(QStringLiteral("b"), aGroupId);
+    QVERIFY(slashGroupId > 0 && aGroupId > 0 && bGroupId > 0);
+    QVERIFY(slashGroupId != aGroupId);
+
+    qint64 entrySlashId = 0;
+    qint64 entryChildId = 0;
+    for (const ClipboardRecord &r : m_storage->fetchAll(FilterSpec{})) {
+        if (r.hash == QByteArrayLiteral("entry-for-slash-name"))
+            entrySlashId = r.id;
+        else if (r.hash == QByteArrayLiteral("entry-for-child-b"))
+            entryChildId = r.id;
+    }
+    QVERIFY(entrySlashId > 0 && entryChildId > 0);
+    QCOMPARE(m_bookmarks->entryIdsForGroups(QSet<qint64>{slashGroupId}),
+             QList<qint64>{entrySlashId});
+    QCOMPARE(m_bookmarks->entryIdsForGroups(QSet<qint64>{bGroupId}),
+             QList<qint64>{entryChildId});
+
+    // 2) Deep parent chain (200 levels) is capped to <= 64 ancestors per
+    // group with every group still imported (no group dropped, no stack blow).
+    init();
+    QJsonArray chain;
+    for (int k = 1; k <= 200; ++k)
+        chain.append(groupObj(k, k - 1, "chain-node"));
+    // Give each node a unique name so sibling logic never conflates them.
+    for (int i = 0; i < chain.size(); ++i) {
+        QJsonObject g = chain.at(i).toObject();
+        g.insert(QStringLiteral("name"), QStringLiteral("chain-%1").arg(i + 1));
+        chain[i] = g;
+    }
+    QJsonObject deepRoot;
+    deepRoot.insert(QStringLiteral("format"), ExportImportManager::exportFormatTag());
+    deepRoot.insert(QStringLiteral("version"), ExportImportManager::exportFormatVersion());
+    deepRoot.insert(QStringLiteral("groups"), chain);
+    deepRoot.insert(QStringLiteral("entries"), QJsonArray{});
+    const QString deepPath = m_dir.filePath(QStringLiteral("groups-deep.json"));
+    {
+        QFile f(deepPath);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(QJsonDocument(deepRoot).toJson(QJsonDocument::Compact));
+        f.close();
+    }
+    const auto deepRes = m_io->importFromFile(deepPath, ExportImportManager::ImportMode::Merge);
+    QVERIFY2(deepRes.ok, qPrintable(deepRes.error));
+
+    const QVector<BookmarkGroup> deepGroups = m_bookmarks->groups();
+    QCOMPARE(deepGroups.size(), 200); // flattened, never dropped
+    QHash<qint64, qint64> parentOf;
+    for (const BookmarkGroup &g : deepGroups)
+        parentOf.insert(g.id, g.parentId > 0 ? g.parentId : 0);
+    int maxDepthEdges = 0;
+    for (const BookmarkGroup &g : deepGroups) {
+        int depth = 0;
+        qint64 cur = parentOf.value(g.id, 0);
+        while (cur != 0 && depth < 1000) {
+            ++depth;
+            cur = parentOf.value(cur, 0);
+        }
+        maxDepthEdges = qMax(maxDepthEdges, depth);
+    }
+    QVERIFY2(maxDepthEdges <= 64,
+             qPrintable(QStringLiteral("imported group chain depth = %1 (max 64)")
+                            .arg(maxDepthEdges)));
+}
+
+void TestExportImport::jsonImportCountsSkippedMissingHash()
+{
+    QJsonObject valid;
+    valid.insert(QStringLiteral("hash"), QStringLiteral("valid-json-hash"));
+    valid.insert(QStringLiteral("type"), QStringLiteral("text"));
+    valid.insert(QStringLiteral("text"), QStringLiteral("kept text"));
+    valid.insert(QStringLiteral("timestamp"), 100);
+    QJsonObject missingHash = valid;
+    missingHash.insert(QStringLiteral("hash"), QString());
+
+    QJsonObject root;
+    root.insert(QStringLiteral("format"), ExportImportManager::exportFormatTag());
+    root.insert(QStringLiteral("version"), ExportImportManager::exportFormatVersion());
+    root.insert(QStringLiteral("entries"), QJsonArray{valid, missingHash});
+    const QString path = m_dir.filePath(QStringLiteral("json-missing-hash.json"));
+    {
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
+        f.close();
+    }
+    const auto result = m_io->importFromFile(path, ExportImportManager::ImportMode::Merge);
+    QVERIFY2(result.ok, qPrintable(result.error));
+    QCOMPARE(result.entriesImported, 1);
+    QCOMPARE(result.entriesSkipped, 1); // missing-hash entry counted as skipped
+    QCOMPARE(m_storage->stats().entryCount, qint64(1));
+}
+
+void TestExportImport::exportImagesWritesOwnerOnlyManifestAndFolder()
+{
+    const qint64 id = seedImage(m_storage, QByteArrayLiteral("img-perm"),
+                                QByteArrayLiteral("PNG-PERM-BYTES"), 1700000000000,
+                                QStringLiteral("camera"), false, false,
+                                QStringLiteral("private window info"));
+    QVERIFY(id > 0);
+    ExportImportManager::ImageExportRequest request;
+    request.scope = ExportImportManager::ImageExportRequest::Scope::Selection;
+    request.entryIds = {id};
+    request.dir = m_dir.filePath(QStringLiteral("images-private-perms"));
+    request.includeText = true; // manifest includes textData too
+    const auto result = m_io->exportImages(request);
+    QVERIFY2(result.ok, qPrintable(result.error));
+    QCOMPARE(result.files.size(), 1);
+
+    const auto hasAnyGroupOrOtherBits = [](const QFile::Permissions &p) {
+        const QFile::Permissions groupOther =
+            QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup
+            | QFile::ReadOther | QFile::WriteOther | QFile::ExeOther;
+        return (p & groupOther).toInt() != 0;
+    };
+    QVERIFY(!hasAnyGroupOrOtherBits(QFileInfo(request.dir).permissions()));
+    QVERIFY(!hasAnyGroupOrOtherBits(QFileInfo(result.manifestPath).permissions()));
+    QVERIFY(!hasAnyGroupOrOtherBits(QFileInfo(result.files.first()).permissions()));
+
+    QFile manifest(result.manifestPath);
+    QVERIFY(manifest.open(QIODevice::ReadOnly));
+    const QByteArray manifestBytes = manifest.readAll();
+    QVERIFY(manifestBytes.contains("private window info"));
 }
 
 QTEST_GUILESS_MAIN(TestExportImport)

@@ -129,34 +129,40 @@ QString SnippetManager::expand(const QString &tmpl, const QString &clipboardText
     // user content the snippet must not touch.
     static const QRegularExpression re(QStringLiteral("\\{\\{\\s*(\\w+)\\s*\\}\\}"));
     QString out;
-    out.reserve(tmpl.size() + clipboardText.size());
+    // Reserve only up to the output cap and append bounded slices straight
+    // into out: appending clipboardText whole and truncating afterwards
+    // allocated a full copy of a multi-hundred-MB clipboard before capping.
+    out.reserve(qMin<qsizetype>(kMaxExpandedChars, tmpl.size()));
+    const auto appendBounded = [&out](const QString &piece) {
+        const qsizetype remaining = kMaxExpandedChars - out.size();
+        if (remaining <= 0 || piece.isEmpty())
+            return;
+        const qsizetype n = qMin<qsizetype>(remaining, piece.size());
+        out.append(piece.constData(), n);
+    };
     int lastPos = 0;
     auto it = re.globalMatch(tmpl);
     while (it.hasNext()) {
         const auto m = it.next();
-        out.append(tmpl.mid(lastPos, m.capturedStart() - lastPos));
+        appendBounded(tmpl.mid(lastPos, m.capturedStart() - lastPos));
         const QString key = m.captured(1).toLower();
         if (key == QLatin1String("clipboard") || key == QLatin1String("text") || key == QLatin1String("selection"))
-            out.append(clipboardText);
+            appendBounded(clipboardText);
         else if (key == QLatin1String("date"))
-            out.append(date);
+            appendBounded(date);
         else if (key == QLatin1String("time"))
-            out.append(time);
+            appendBounded(time);
         else if (key == QLatin1String("datetime"))
-            out.append(datetime);
+            appendBounded(datetime);
         else if (key == QLatin1String("timestamp") || key == QLatin1String("ts"))
-            out.append(ts);
+            appendBounded(ts);
         else
-            out.append(m.captured(0)); // unknown placeholder — keep as-is
+            appendBounded(m.captured(0)); // unknown placeholder — keep as-is
         lastPos = m.capturedEnd();
-        // Bound growth during the pass: a large clipboard repeated by many
-        // aliases must not build a giant intermediate string before the cap.
-        if (out.size() > kMaxExpandedChars) {
-            out.truncate(kMaxExpandedChars);
+        if (out.size() >= kMaxExpandedChars)
             return out;
-        }
     }
-    out.append(tmpl.mid(lastPos));
+    appendBounded(tmpl.mid(lastPos));
     return bounded(out);
 }
 

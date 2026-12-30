@@ -216,11 +216,13 @@ ApplicationContext::ApplicationContext(const QString &databasePath, bool fullGui
         // or encrypt a plaintext one in place (e.g. enabled in a config copy).
         QString key;
         EncryptionManager::Status status = m_encryption->readKey(&key);
-        if ((status == EncryptionManager::Status::EntryMissing || key.isEmpty())
+        if (EncryptionManager::shouldProvisionKey(status, m_storage->requiresEncryptionKey())
             && m_storage->isSqlCipherAvailable()) {
-            // First enable with no stored key (fresh install, migrated config):
-            // provision one so the database does not stay plaintext behind an
-            // enabled setting. Failure keeps the old warn-only path below.
+            // First enable with genuinely no stored key on a non-encrypted DB:
+            // provision one so it does not stay plaintext behind an enabled
+            // setting. Never on a transient wallet read/open failure (a stored
+            // key may still exist) or on an already-encrypted DB (a fresh key
+            // cannot unlock it and would overwrite a real wallet key).
             QString fresh = EncryptionManager::generateKey();
             if (m_encryption->writeKey(fresh) == EncryptionManager::Status::Ok) {
                 key = fresh;
@@ -270,6 +272,11 @@ ApplicationContext::ApplicationContext(const QString &databasePath, bool fullGui
     // One self-write dedup gate shared by both capture paths and the paster.
     m_watcher->setCaptureGate(&m_captureGate);
     m_dataControl->setCaptureGate(&m_captureGate);
+    // While a data-control device owns Wayland clipboard observation, suspend
+    // QClipboard's Clipboard-mode capture so selections are neither read
+    // synchronously on the GUI thread nor captured twice (use_count +2).
+    connect(m_dataControl, &WlrDataControlHelper::activeChanged,
+            m_watcher, &ClipboardWatcher::setDataControlActive);
     m_paster = new AutoPaster(&m_captureGate, this);
     m_portal = new PortalPaster(this);
     m_paster->setSettingsManager(m_settings);
@@ -432,14 +439,21 @@ void ApplicationContext::start()
             &ExpireScheduler::scheduleAfterCapture);
     connect(m_dataControl, &WlrDataControlHelper::captured, m_expire,
             &ExpireScheduler::scheduleAfterCapture);
-    connect(m_expire, &ExpireScheduler::expired, this, [this](int count) {
+    connect(m_expire, &ExpireScheduler::expired, this, [this](int) {
+        // Always drain accumulated ids on every sweep emission: leaving them
+        // queued while the window is hidden grew the list unboundedly, inflated
+        // later counts and made a later toast Undo restore older sweeps too.
+        const QList<qint64> ids = m_expire->takeLastExpiredIds();
+        if (ids.isEmpty())
+            return;
         // U11 expire-sweep undo: a toast restoring exactly the swept ids while
         // the window is up; the background notification when it is not.
         if (m_window && m_window->isVisible())
-            m_window->showExpiredToast(count, m_expire->takeLastExpiredIds());
+            m_window->showExpiredToast(int(ids.size()), ids);
         else
             KNotification::event(QStringLiteral("entriesExpired"), QObject::tr("Auto-expire"),
-                                 QObject::tr("%n old entrie(s) removed by your expire rules.", "", count),
+                                 QObject::tr("%n old entrie(s) removed by your expire rules.", "",
+                                             int(ids.size())),
                                  QStringLiteral("document-edit"), KNotification::CloseOnTimeout);
     });
     m_expire->start();
@@ -488,6 +502,7 @@ void ApplicationContext::start()
 
     m_watcher->start();
     m_dataControl->start();
+    m_watcher->setDataControlActive(m_dataControl->isActive());
     // The autostart entry names this binary; re-point it after a rebuild, an
     // install or a move, otherwise login keeps launching the old path.
     m_settings->ensureAutostartEntry();
@@ -510,7 +525,7 @@ void ApplicationContext::start()
     connect(m_backup, &BackupService::finished, this,
             [](bool ok, const QString &path, const QString &error) {
                 if (ok) {
-                    qInfo("egoboard: backup written to %s", qPrintable(path));
+                    qInfo("egoboard: backup written to %s", qPrintable(QFileInfo(path).fileName()));
                     return;
                 }
                 qWarning("egoboard: backup failed: %s", qPrintable(error));
@@ -518,11 +533,13 @@ void ApplicationContext::start()
                                      error, QStringLiteral("dialog-warning"),
                                      KNotification::CloseOnTimeout);
             });
-    // A restore happens on the worker thread against its own connection, so the
-    // GUI models are told to reload from scratch afterwards.
+    // A restore happens on the worker thread against its own connection, so
+    // the GUI connection drops cached statements and models reload from page
+    // one afterwards (also when !ok, in case a partial step touched the DB).
     connect(m_backup, &BackupService::restoreFinished, this,
             [this](bool ok, const QString &path, const QString &error, int imported, int merged,
                    int skipped) {
+                m_storage->notifyStorageReset();
                 if (!ok) {
                     qWarning("egoboard: restore failed: %s", qPrintable(error));
                     KNotification::event(QStringLiteral("restoreFailed"),
@@ -532,8 +549,7 @@ void ApplicationContext::start()
                     return;
                 }
                 qInfo("egoboard: restored %s (%d added, %d merged, %d skipped)",
-                      qPrintable(path), imported, merged, skipped);
-                m_storage->notifyStorageReset();
+                      qPrintable(QFileInfo(path).fileName()), imported, merged, skipped);
                 KNotification::event(QStringLiteral("restoreFinished"),
                                      QObject::tr("Backup restored"),
                                      QObject::tr("%1 entries added, %2 merged, %3 skipped.")
@@ -624,6 +640,11 @@ void ApplicationContext::applyAppearance(bool force)
 
 void ApplicationContext::onCaptured(const ClipboardRecord &record)
 {
+    // A worker-thread restore is replacing/merging this same SQLite file:
+    // writing from the GUI connection now contends on the writer lock and any
+    // rows written during Overwrite are lost anyway. Skip during the restore.
+    if (m_backup && m_backup->isRestoring())
+        return;
     // A new copy moves the top of the history, so a wheel walk starts over.
     m_trayCycle.reset();
 

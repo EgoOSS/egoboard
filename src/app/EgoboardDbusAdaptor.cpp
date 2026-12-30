@@ -12,6 +12,8 @@
 #include <QFile>
 #include <QFileInfo>
 
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace {
@@ -33,6 +35,42 @@ bool sameUidCaller(const QString &service, const QDBusConnection &bus)
     if (!iface)
         return false;
     return iface->serviceUid(service) == uint(::getuid());
+}
+
+const QStringList &systemInstallRoots()
+{
+    static const QStringList roots = {
+        QStringLiteral("/usr/"),
+        QStringLiteral("/opt/"),
+        QStringLiteral("/snap/"),
+        QStringLiteral("/nix/store/"),
+        QStringLiteral("/var/lib/flatpak/"),
+        QStringLiteral("/run/current-system/"),
+    };
+    return roots;
+}
+
+// Verify metadata of the executable inode itself via open()+fstat() (atomic
+// with respect to path replacement between stat and use) and apply the pure
+// ownership/writability policy. Root-owned + non-writable system binaries and
+// our own non-group/other-writable binary pass; a writable binary or a
+// user-owned replacement under a system path fails closed.
+bool liveExecutableMetadataAllowed(const QString &canonicalPath)
+{
+    if (canonicalPath.isEmpty())
+        return false;
+    const QByteArray native = QFile::encodeName(canonicalPath);
+    const int fd = ::open(native.constData(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0)
+        return false;
+    struct stat st {};
+    const int rc = ::fstat(fd, &st);
+    ::close(fd);
+    if (rc != 0)
+        return false;
+    return EgoboardDbusAdaptor::isTrustedExecutableStat(
+        canonicalPath, quint32(st.st_uid), S_ISREG(st.st_mode),
+        (st.st_mode & (S_IWGRP | S_IWOTH)) != 0);
 }
 
 // The caller's process executable (/proc/<pid>/exe), empty when it cannot be
@@ -108,14 +146,7 @@ bool EgoboardDbusAdaptor::isTrustedControlClient(const QString &executablePath)
         QStringLiteral("kwin_x11"),
         QStringLiteral("kwin"),
     };
-    static const QStringList systemRoots = {
-        QStringLiteral("/usr/"),
-        QStringLiteral("/opt/"),
-        QStringLiteral("/snap/"),
-        QStringLiteral("/nix/store/"),
-        QStringLiteral("/var/lib/flatpak/"),
-        QStringLiteral("/run/current-system/"),
-    };
+    const QStringList &systemRoots = systemInstallRoots();
     static const QStringList tempRoots = {
         QStringLiteral("/tmp/"),
         QStringLiteral("/dev/shm/"),
@@ -145,6 +176,23 @@ bool EgoboardDbusAdaptor::isTrustedControlClient(const QString &executablePath)
     for (const QString &root : systemRoots) {
         if (resolved.startsWith(root))
             return true;
+    }
+    return false;
+}
+
+bool EgoboardDbusAdaptor::isTrustedExecutableStat(const QString &canonicalPath,
+                                                  quint32 ownerId, bool regularFile,
+                                                  bool groupOrOtherWritable)
+{
+    if (canonicalPath.isEmpty() || !regularFile || groupOrOtherWritable)
+        return false;
+    const QString own = QFileInfo(QCoreApplication::applicationFilePath())
+                            .canonicalFilePath();
+    if (!own.isEmpty() && canonicalPath == own)
+        return true; // our own running binary (dev build may be user-owned)
+    for (const QString &root : systemInstallRoots()) {
+        if (canonicalPath.startsWith(root))
+            return ownerId == 0; // system installs must be root-owned
     }
     return false;
 }
@@ -381,9 +429,16 @@ bool EgoboardControlAdaptor::isCallerAuthorized() const
         return false;
     // Beyond same-UID: only the known automation clients may drive the
     // control interface, and each client is scoped to the methods it actually
-    // needs (KWin: cursor reports only).
-    return EgoboardDbusAdaptor::controlMethodAllowed(
-        current.member(), callerExecutable(service, connection()));
+    // needs (KWin: cursor reports only). Also verify the executable inode's
+    // ownership and write bits via open()+fstat(), not path text alone.
+    const QString rawExe = callerExecutable(service, connection());
+    if (rawExe.isEmpty())
+        return false;
+    const QFileInfo info(rawExe);
+    const QString canonical =
+        info.canonicalFilePath().isEmpty() ? rawExe : info.canonicalFilePath();
+    return EgoboardDbusAdaptor::controlMethodAllowed(current.member(), canonical)
+        && liveExecutableMetadataAllowed(canonical);
 }
 
 bool EgoboardControlAdaptor::Paste(qint64 id)

@@ -63,7 +63,8 @@ private:
     void failCurrent();
     void onLoadReply(quint64 generation, const QString &pluginName, struct QDBusPendingCallWatcher *watcher);
     void onRunReply(quint64 generation, const QString &pluginName, struct QDBusPendingCallWatcher *watcher);
-    void unloadScript(const QString &pluginName);
+    void unloadScriptAsync(const QString &pluginName, const QString &scriptPath,
+                           quint64 unloadGeneration);
     bool isWaylandPath() const;
 
     QQueue<Pending> m_queue;
@@ -73,7 +74,9 @@ private:
     QString m_scriptPath;
     int m_loadCounter = 0;
     quint64 m_generation = 0;
+    quint64 m_unloadGeneration = 0;
     bool m_inFlight = false;
+    bool m_unloading = false; // unloadScript ack/timeout pending before next startNext()
     qint64 m_unavailableUntilMs = 0; // elapsed()-based backoff horizon (0 = available)
     static bool s_forceWayland;
     static bool s_forceWaylandSet;

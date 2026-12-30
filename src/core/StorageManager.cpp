@@ -5,7 +5,9 @@
 
 #include <QDateTime>
 #include <QDebug>
+#include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QRegularExpression>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -21,6 +23,11 @@ namespace {
 constexpr int kRegexScanCap = 20000;
 constexpr int kRegexBatch = 200;
 constexpr int kRegexMaxSubjectChars = 20000;
+// Wall-clock budget per regex page fetch. QRegularExpression exposes no public
+// PCRE2 match-limit setter, but PCRE2's default match limit stops a single
+// pathological match in ~40 ms; checking elapsed time per row bounds a page to
+// budget + one match (~190 ms worst case) instead of 20,000 slow matches.
+constexpr qint64 kRegexTimeBudgetMs = 150;
 
 // U11 trash retention: soft-deleted rows stay restorable for an hour (far past
 // the 5 s toast undo window, as crash-session grace), then are purged lazily
@@ -103,7 +110,9 @@ StorageManager::StorageManager(const QString &databasePath, QObject *parent)
     m_db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connectionName);
     m_db.setDatabaseName(databasePath);
     if (!m_db.open()) {
-        qWarning("egoboard: cannot open database %s: %s", qPrintable(databasePath),
+        // Journald logs keep only the file name, never the full directory path.
+        qWarning("egoboard: cannot open database %s: %s",
+                 qPrintable(QFileInfo(databasePath).fileName()),
                  qPrintable(m_db.lastError().text()));
         return;
     }
@@ -137,6 +146,11 @@ qint64 StorageManager::databaseFileSize() const
 
 bool StorageManager::beginTransaction()
 {
+    // An inner rollback inside a bulk already discarded the SQLite transaction.
+    // Never open standalone transactions inside that aborted bulk: doing so
+    // would auto-commit later rows individually past the rollback/cancel.
+    if (m_bulkDepth > 0 && (m_bulkAborted || m_transactionDepth <= 0))
+        return false;
     if (m_transactionDepth > 0) {
         ++m_transactionDepth; // join the open transaction (SQLite does not nest)
         return true;
@@ -149,27 +163,44 @@ bool StorageManager::beginTransaction()
 
 bool StorageManager::commitTransaction()
 {
-    if (m_transactionDepth <= 0)
+    if (m_transactionDepth <= 0 || m_bulkAborted)
         return false;
-    if (--m_transactionDepth > 0)
+    if (m_transactionDepth > 1) {
+        --m_transactionDepth;
         return true; // the outermost scope still owns the transaction
-    return m_db.commit();
+    }
+    if (!m_db.commit()) {
+        // SQLite keeps the transaction active on a failed COMMIT (e.g. BUSY):
+        // roll back explicitly so depth 0 never coexists with an open tx.
+        m_db.rollback();
+        m_transactionDepth = 0;
+        if (m_bulkDepth > 0)
+            m_bulkAborted = true;
+        return false;
+    }
+    m_transactionDepth = 0;
+    return true;
 }
 
 void StorageManager::rollbackTransaction()
 {
-    if (m_transactionDepth <= 0)
-        return;
-    m_transactionDepth = 0; // a failure discards the whole (possibly nested) unit
-    m_db.rollback();
+    if (m_transactionDepth > 0) {
+        m_db.rollback();
+        m_transactionDepth = 0; // a failure discards the whole (possibly nested) unit
+    }
+    if (m_bulkDepth > 0)
+        m_bulkAborted = true;
 }
 
 bool StorageManager::beginBulk()
 {
     if (m_bulkDepth > 0) {
+        if (m_bulkAborted)
+            return false;
         ++m_bulkDepth;
         return true;
     }
+    m_bulkAborted = false;
     if (!beginTransaction())
         return false;
     m_bulkDepth = 1;
@@ -191,17 +222,45 @@ bool StorageManager::endBulk(bool commit)
 {
     if (m_bulkDepth <= 0)
         return false;
-    if (--m_bulkDepth > 0)
-        return true;
-    if (!commit) {
-        rollbackTransaction();
+    if (--m_bulkDepth > 0) {
+        if (!commit)
+            rollbackTransaction(); // inner abort poisons the outer unit too
+        return commit && !m_bulkAborted;
+    }
+
+    if (!commit || m_bulkAborted || m_transactionDepth <= 0) {
+        const bool failedCommit = commit; // wanted commit, but unit must roll back
+        m_bulkAborted = false;
+        if (m_transactionDepth > 0) {
+            m_db.rollback();
+            m_transactionDepth = 0;
+        }
         // Other managers sharing this connection (notably BookmarkManager)
         // may have emitted model notifications inside the transaction. Make
         // views reload after rollback so any cached derived state is restored.
         emit storageReset();
-        return true;
+        return !failedCommit;
     }
-    return commitTransaction();
+    if (!commitTransaction()) {
+        m_bulkAborted = false;
+        emit storageReset(); // reload after the rollback above
+        return false;
+    }
+    return true;
+}
+
+void StorageManager::resetPreparedStatements()
+{
+    m_prepared.clear();
+    m_ftsAvailable.reset();
+}
+
+void StorageManager::notifyStorageReset()
+{
+    // Out-of-band imports/restores can change tables and schema behind cached
+    // statements; drop them before telling views to reload.
+    resetPreparedStatements();
+    emit storageReset();
 }
 
 qint64 StorageManager::insertOrUpdate(const ClipboardRecord &record, bool *updatedExisting)
@@ -237,8 +296,10 @@ qint64 StorageManager::insertOrUpdate(const ClipboardRecord &record, bool *updat
             const qint64 existingId = find.value(0).toLongLong();
             // Dedup touch: the latest copy wins for payload and metadata, but
             // the timestamp only moves forward - copying an old entry again
-            // must not sink it in Newest order. A pin is never removed and
-            // existing OCR text survives a copy that carries none.
+            // must not sink it in Newest order. Pin and sensitive flag are
+            // sticky (MAX): a later unflagged import/copy must never make a
+            // sensitive row eligible for non-sensitive export. Existing OCR
+            // text survives a copy that carries none.
             QSqlQuery &touch = preparedStatement(QStringLiteral(
                 "UPDATE entries SET"
                 " timestamp_ms = MAX(timestamp_ms, :ts),"
@@ -247,7 +308,7 @@ qint64 StorageManager::insertOrUpdate(const ClipboardRecord &record, bool *updat
                 " preview = :preview, size_bytes = :size,"
                 " text_data = :text,"
                 " blob_data = CASE WHEN :has_blob THEN :blob ELSE blob_data END,"
-                " sensitive = :sensitive,"
+                " sensitive = MAX(sensitive, :sensitive),"
                 " pinned = MAX(pinned, :pinned),"
                 " ocr_text = CASE WHEN :ocr != '' THEN :ocr ELSE ocr_text END"
                 " WHERE id = :id"));
@@ -359,6 +420,9 @@ QVector<ClipboardRecord> StorageManager::fetchPageRegex(const FilterSpec &filter
     bool sourceHasMore = false;
     bool warnedLongSubject = false;
     bool anySubjectTruncated = false;
+    bool budgetExceeded = false;
+    QElapsedTimer regexBudget;
+    regexBudget.start();
     while (scanned < kRegexScanCap) {
         bool batchHasMore = false;
         const int batchSize = qMin(kRegexBatch, kRegexScanCap - scanned);
@@ -368,6 +432,10 @@ QVector<ClipboardRecord> StorageManager::fetchPageRegex(const FilterSpec &filter
             break;
         scanned += batch.size();
         for (const ClipboardRecord &row : batch) {
+            if (regexBudget.elapsed() > kRegexTimeBudgetMs) {
+                budgetExceeded = true;
+                break;
+            }
             bool subjectTruncated = false;
             const bool matched = matchesRegex(row, regex, filter.searchScope, &subjectTruncated);
             if (subjectTruncated && !warnedLongSubject) {
@@ -386,17 +454,22 @@ QVector<ClipboardRecord> StorageManager::fetchPageRegex(const FilterSpec &filter
             }
             matches.append(row);
         }
+        if (budgetExceeded)
+            break;
         sourceHasMore = batchHasMore;
         if (!batchHasMore)
             break;
         const ClipboardRecord &last = batch.constLast();
         scan = PageCursor{true, last.timestamp, last.id, last.useCount};
     }
-    if (scanned >= kRegexScanCap && sourceHasMore) {
+    if (budgetExceeded) {
+        qWarning("egoboard: regex search stopped at the %lld ms time budget; results may be incomplete",
+                 static_cast<long long>(kRegexTimeBudgetMs));
+    } else if (scanned >= kRegexScanCap && sourceHasMore) {
         qWarning("egoboard: regex search scan reached the %d-row limit; results may be incomplete",
                  kRegexScanCap);
     }
-    if ((scanned >= kRegexScanCap && sourceHasMore) || anySubjectTruncated) {
+    if (budgetExceeded || (scanned >= kRegexScanCap && sourceHasMore) || anySubjectTruncated) {
         if (regexIncomplete)
             *regexIncomplete = true;
     }

@@ -2,7 +2,9 @@
 
 #include "SingleInstanceGuard.h"
 
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QLocalSocket>
 #include <QRandomGenerator>
 #include <QSignalSpy>
@@ -32,6 +34,7 @@ private slots:
     void nonceFileIsOwnerOnlyAndRemovedWithTheLock();
     void peerIsSameUserChecksOwnSockets();
     void acceptsAnAbsoluteServerName();
+    void refusesSymlinkLockDirAndNeverWritesNonceThroughSymlink();
 
 private:
     QTemporaryDir m_tempDir;
@@ -205,6 +208,56 @@ void TestSingleInstance::acceptsAnAbsoluteServerName()
     QVERIFY(!secondary.tryLock());
     QVERIFY(secondary.sendShow());
     QTRY_COMPARE(showSpy.count(), 1);
+}
+
+void TestSingleInstance::refusesSymlinkLockDirAndNeverWritesNonceThroughSymlink()
+{
+    // 1) A symlink lock directory is refused and nothing is written into its
+    // target directory.
+    const QString realDir = m_tempDir.filePath(QStringLiteral("real-lock-dir"));
+    QVERIFY(QDir().mkpath(realDir));
+    const QString linkDir = m_tempDir.filePath(QStringLiteral("link-lock-dir"));
+    QVERIFY(QFile::link(realDir, linkDir));
+    QVERIFY(QFileInfo(linkDir).isSymLink());
+    {
+        SingleInstanceGuard guard(QDir(linkDir).filePath(QStringLiteral("instance.lock")),
+                                  m_serverName + QStringLiteral("-a"));
+        QVERIFY(!guard.tryLock());
+    }
+    QVERIFY(!QFile::exists(QDir(realDir).filePath(QStringLiteral("instance.lock.nonce"))));
+
+    // 2) A planted symlink at .nonce is replaced by rename, never followed to
+    // truncate the victim file; permissions end owner-only.
+    const QString safeDir = m_tempDir.filePath(QStringLiteral("safe-lock-dir"));
+    QVERIFY(QDir().mkpath(safeDir));
+    const QString victimPath = QDir(safeDir).filePath(QStringLiteral("victim.txt"));
+    {
+        QFile victim(victimPath);
+        QVERIFY(victim.open(QIODevice::WriteOnly));
+        QCOMPARE(victim.write("DO NOT CLOBBER"), qint64(14));
+    }
+    const QString noncePath = QDir(safeDir).filePath(QStringLiteral("instance.lock.nonce"));
+    QVERIFY(QFile::link(victimPath, noncePath));
+    QVERIFY(QFileInfo(noncePath).isSymLink());
+
+    {
+        SingleInstanceGuard guard(QDir(safeDir).filePath(QStringLiteral("instance.lock")),
+                                  m_serverName + QStringLiteral("-b"));
+        QVERIFY(guard.tryLock());
+        QVERIFY(!QFileInfo(noncePath).isSymLink());
+        QFile victim(victimPath);
+        QVERIFY(victim.open(QIODevice::ReadOnly));
+        QCOMPARE(victim.readAll(), QByteArray("DO NOT CLOBBER"));
+        victim.close();
+
+        QFile nonce(noncePath);
+        QVERIFY(nonce.open(QIODevice::ReadOnly));
+        QCOMPARE(nonce.readAll().size(), 16); // 16 hex digits, unchanged contract
+        const QFile::Permissions perms = QFileInfo(noncePath).permissions();
+        QVERIFY(!(perms & (QFile::ReadGroup | QFile::ReadOther
+                           | QFile::WriteGroup | QFile::WriteOther)));
+    }
+    QVERIFY(!QFile::exists(noncePath)); // lock holder cleanup unchanged
 }
 
 QTEST_GUILESS_MAIN(TestSingleInstance)

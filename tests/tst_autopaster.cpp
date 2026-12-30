@@ -5,6 +5,8 @@
 
 #include <QBuffer>
 #include <QClipboard>
+#include <QDBusConnection>
+#include <QDBusObjectPath>
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
@@ -33,6 +35,8 @@ private slots:
     void portalReestablishDecisionMatrix();
     void portalCtrlVPlanPressesKeysyms();
     void portalAbsentFailsFastWithoutSession();
+    void portalResponseSlotRegisteredAndConnectsOnBus();
+    void portalSessionHandleReadsObjectPathAndString();
 };
 
 void TestAutoPaster::copiesTextPayload()
@@ -285,6 +289,51 @@ void TestAutoPaster::portalAbsentFailsFastWithoutSession()
     QVERIFY(changedSpy.count() <= 1);
     portal.closeSession(); // cancels any in-flight attempt
     QVERIFY(!portal.hasSession());
+}
+
+void TestAutoPaster::portalResponseSlotRegisteredAndConnectsOnBus()
+{
+    // PortalPaster::onPortalResponse was connected via SLOT(onPortalResponse(
+    // uint, QVariantMap)) but declared as a plain method (not a slot), so
+    // moc never registered it and QDBusConnection::connect failed at runtime
+    // without ever delivering a single Response. Pin both moc registration
+    // and a real QDBusConnection::connect/disconnect round-trip.
+    QVERIFY(PortalPaster::staticMetaObject.indexOfMethod(
+                "onPortalResponse(uint,QVariantMap)") >= 0);
+
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (bus.isConnected()) {
+        PortalPaster paster;
+        const QString reqPath = QStringLiteral("/org/egoboard/test/cursor-unit-request");
+        QVERIFY(bus.connect(PortalPaster::portalServiceName(), reqPath,
+                            QStringLiteral("org.freedesktop.portal.Request"),
+                            QStringLiteral("Response"), &paster,
+                            SLOT(onPortalResponse(uint, QVariantMap))));
+        QVERIFY(bus.disconnect(PortalPaster::portalServiceName(), reqPath,
+                               QStringLiteral("org.freedesktop.portal.Request"),
+                               QStringLiteral("Response"), &paster,
+                               SLOT(onPortalResponse(uint, QVariantMap))));
+    }
+}
+
+void TestAutoPaster::portalSessionHandleReadsObjectPathAndString()
+{
+    const QString path = QStringLiteral("/org/freedesktop/portal/desktop/session/1_42/abc123");
+    QVariantMap results;
+    // Real portal returns type 'o' (QDBusObjectPath); QVariant::toString() is "".
+    results.insert(QStringLiteral("session_handle"),
+                   QVariant::fromValue(QDBusObjectPath(path)));
+    QCOMPARE(PortalPaster::extractSessionHandle(results), path);
+
+    QVariantMap stringResults;
+    stringResults.insert(QStringLiteral("session_handle"), path);
+    QCOMPARE(PortalPaster::extractSessionHandle(stringResults), path);
+
+    QVERIFY(PortalPaster::extractSessionHandle({}).isEmpty());
+
+    PortalPaster paster;
+    QVERIFY(!paster.hasSession()); // never true without a granted Start
+    QVERIFY(!paster.paste());     // falls back instead of dropping keys
 }
 
 QTEST_MAIN(TestAutoPaster)

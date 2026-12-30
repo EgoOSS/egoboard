@@ -44,6 +44,8 @@ private slots:
     void badInputs();
     void scanSubjectIsBounded();
     void redactUnknownPlusValidMix();
+    void luhnChecksEveryCandidateNotJustFirst();
+    void customRegexBudgetFailsClosedAndLeavesBufferUntouched();
 };
 
 void TestSensitive::detectsCreditCards()
@@ -587,6 +589,54 @@ void TestSensitive::redactUnknownPlusValidMix()
     QVERIFY(result.text.contains(QStringLiteral("4111 1111 1111 1111")));
     QCOMPARE(result.redactedCount, 1);
     QCOMPARE(result.redactedKinds, QStringList{QStringLiteral("credential")});
+}
+
+void TestSensitive::luhnChecksEveryCandidateNotJustFirst()
+{
+    // The first digit run matches the card shape but fails Luhn; a real card
+    // follows it. isSensitive() must agree with kinds()/redact() and find it.
+    const QString invalidOnly = QStringLiteral("Order 1234 5678 9012 3456");
+    QVERIFY(!SensitiveDataDetector::isSensitive(invalidOnly)); // fixture check
+    const QString mixed =
+        QStringLiteral("Order 1234 5678 9012 3456 then card 4111 1111 1111 1111");
+    QVERIFY2(SensitiveDataDetector::isSensitive(mixed),
+             "isSensitive must Luhn-check later candidates, not only the first");
+    QVERIFY(SensitiveDataDetector::kinds(mixed).contains(QStringLiteral("creditcard")));
+    const auto redacted = SensitiveDataDetector::redact(mixed);
+    QVERIFY(!redacted.text.contains(QStringLiteral("4111")));
+    QVERIFY(redacted.text.contains(QStringLiteral("••••")));
+}
+
+void TestSensitive::customRegexBudgetFailsClosedAndLeavesBufferUntouched()
+{
+    const QList<QPair<QString, QRegularExpression>> patterns = {
+        {QStringLiteral("sec"), QRegularExpression(QStringLiteral("secret-\\d+"))},
+    };
+    QVERIFY(SensitiveDataDetector::isCustomSensitive(QStringLiteral("password secret-123"), patterns));
+    QVERIFY(!SensitiveDataDetector::isCustomSensitive(QStringLiteral("plain text"), patterns));
+
+    QString redacted = QStringLiteral("a secret-123 b secret-456 c");
+    QStringList kinds;
+    QVERIFY(SensitiveDataDetector::redactCustom(&redacted, patterns, &kinds, 150));
+    QCOMPARE(redacted, QStringLiteral("a •••• b •••• c"));
+    QVERIFY(kinds.contains(QStringLiteral("custom:sec")));
+
+    // Deterministic exhausted budget (-1): fail closed for sensitive checks
+    // and return false WITHOUT touching the caller's buffer for redaction.
+    const QList<QPair<QString, QRegularExpression>> evil = {
+        {QStringLiteral("evil"), QRegularExpression(QStringLiteral("(a+)+$"))},
+    };
+    QVERIFY(SensitiveDataDetector::isCustomSensitive(QStringLiteral("aaaa"), evil, 20000, -1));
+    QString untouched = QStringLiteral("keep secret-123 untouched");
+    const QString before = untouched;
+    QVERIFY(!SensitiveDataDetector::redactCustom(&untouched, patterns, &kinds, -1));
+    QCOMPARE(untouched, before);
+
+    // Unscanned tail past maxSubjectChars fails closed; no custom patterns
+    // means ordinary long text is never flagged by the custom scanner alone.
+    QVERIFY(SensitiveDataDetector::isCustomSensitive(
+        QStringLiteral("0123456789AB"), patterns, 10, 100));
+    QVERIFY(!SensitiveDataDetector::isCustomSensitive(QString(50000, QLatin1Char('x')), {}));
 }
 
 QTEST_GUILESS_MAIN(TestSensitive)

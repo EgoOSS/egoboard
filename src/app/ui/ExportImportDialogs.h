@@ -23,6 +23,11 @@ namespace ExportImportDialogs {
 QByteArray encodeImageForExport(const QByteArray &storedPng, qint64 entryId, int jpegQuality,
                                 QString *extension, QString *error);
 
+// Canonical save path: appends the suggested name's extension (".json",
+// ".csv", ...) when the user typed a path with no extension of its own.
+// Pure and deterministic (QFileDialog::getSaveFileName does not guarantee one).
+QString canonicalSavePath(const QString &path, const QString &suggestedName);
+
 struct DateRange {
     bool isValid = false;
     qint64 fromMs = 0;

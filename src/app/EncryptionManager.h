@@ -34,6 +34,17 @@ public:
     Status writeKey(const QString &key) const;
     Status removeKey() const;
 
+    // Pure key-provisioning policy. A brand-new wallet key may be generated
+    // ONLY when the wallet entry is genuinely missing (EntryMissing) and the
+    // database on disk is not already encrypted with a key. WalletOpenFailed
+    // or WalletOperationFailed mean a stored key may still exist behind a
+    // transient error — writing a fresh key there overwrites dbKey and
+    // permanently destroys access to the encrypted history.
+    static bool shouldProvisionKey(Status status, bool databaseRequiresKey)
+    {
+        return status == Status::EntryMissing && !databaseRequiresKey;
+    }
+
     // Zeroes a key string's buffer in place (key material must not linger
     // in freed QString heap memory).
     static void wipeKey(QString &key);

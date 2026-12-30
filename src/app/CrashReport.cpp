@@ -12,7 +12,6 @@
 #include <QPointer>
 #include <QProcess>
 #include <QThreadPool>
-#include <QTimer>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QSysInfo>
@@ -30,93 +29,39 @@ namespace {
 // --- small process helper ----------------------------------------------------
 
 // Runs `program args` with a tight timeout; empty output on any failure
-// (missing binary, timeout, crash). Never throws, never blocks the caller
-// longer than timeoutMs.
+// (missing binary, timeout, crash, non-zero exit). Never throws, never blocks
+// the caller significantly past timeoutMs.
 QString runTool(const QString &program, const QStringList &args, int timeoutMs,
-                bool *started = nullptr)
+                 bool *started = nullptr)
 {
+    if (started)
+        *started = false; // set true only after a clean exit-0 completion
     const QString bin = QStandardPaths::findExecutable(program);
-    if (bin.isEmpty()) {
-        if (started)
-            *started = false;
+    if (bin.isEmpty())
         return {};
-    }
     QProcess process;
     process.start(bin, args);
-    if (!process.waitForStarted(timeoutMs)) {
-        if (started)
-            *started = false;
+    if (!process.waitForStarted(timeoutMs))
         return {};
-    }
-    if (started)
-        *started = true;
     if (!process.waitForFinished(timeoutMs)) {
+        // Kill AND reap so a hung probe never leaves a zombie or keeps the
+        // pipe open, and report started=false so callers never claim
+        // "No dumps stored" or "journal had no lines" from a timeout.
         process.kill();
+        process.waitForFinished(1000);
         return {};
     }
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
+        return {};
     QByteArray out = process.readAllStandardOutput();
     if (out.size() > kMaxToolOutputBytes)
         out = out.left(int(kMaxToolOutputBytes));
+    if (started)
+        *started = true;
     return QString::fromUtf8(out);
 }
 
 } // namespace
-
-void runToolAsync(const QString &program, const QStringList &args, int timeoutMs,
-                  const std::function<void(QString, bool)> &callback, QObject *receiver)
-{
-    const QString bin = QStandardPaths::findExecutable(program);
-    if (bin.isEmpty()) {
-        if (receiver) {
-            QMetaObject::invokeMethod(receiver,
-                [receiver, callback]() {
-                    if (callback)
-                        callback({}, false);
-                }, Qt::QueuedConnection);
-        } else if (callback) {
-            callback({}, false);
-        }
-        return;
-    }
-    // The process object lives until it finishes or times out, then deletes
-    // itself. All signals are honored on `receiver`'s thread.
-    auto *process = new QProcess(receiver);
-    auto *timeout = new QTimer(receiver);
-    timeout->setSingleShot(true);
-    // Single completion funnel: first of finished/error/timeout wins.
-    // Shared so a destroyed receiver cannot leak or double-complete.
-    auto done = std::make_shared<bool>(false);
-    const auto complete = [process, timeout, done, callback](QString output, bool started) {
-        if (*done)
-            return;
-        *done = true;
-        if (timeout)
-            timeout->stop();
-        if (callback)
-            callback(output, started);
-        process->deleteLater();
-        timeout->deleteLater();
-    };
-    QObject::connect(timeout, &QTimer::timeout, process, [process, complete]() {
-        process->kill();
-        complete({}, false);
-    });
-    QObject::connect(process, &QProcess::errorOccurred, process,
-        [process, complete](QProcess::ProcessError error) {
-            if (error != QProcess::FailedToStart)
-                return; // Finished-style errors are handled by finished()
-            complete({}, false);
-        });
-    QObject::connect(process, &QProcess::finished, process,
-        [process, complete]() {
-            QByteArray out = process->readAllStandardOutput();
-            if (out.size() > kMaxToolOutputBytes)
-                out = out.left(int(kMaxToolOutputBytes));
-            complete(QString::fromUtf8(out), true);
-        });
-    timeout->start(qMax(20, timeoutMs));
-    process->start(bin, args);
-}
 
 void collectAsync(const Env &env, const std::function<void(Data)> &callback, QObject *receiver)
 {

@@ -2,6 +2,9 @@
 
 #include "ScreencastWatcher.h"
 
+#include <QElapsedTimer>
+#include <QScopeGuard>
+
 // R6 screencast awareness: the node heuristic (pure) plus the live probe
 // against the local daemon (negative: cameras and audio never count).
 class TestScreencast : public QObject
@@ -12,6 +15,7 @@ private slots:
     void sharingNodeMatrix();
     void liveProbeReportsInactiveWithoutShare();
     void watcherStartsInactive();
+    void probeNowIsBoundedWithUnreachableDaemon();
 };
 
 void TestScreencast::sharingNodeMatrix()
@@ -68,6 +72,26 @@ void TestScreencast::watcherStartsInactive()
     QVERIFY(!watcher.sharingActive());
     watcher.start(); // slow poll + background first sweep; harmless offscreen
     QVERIFY(!watcher.sharingActive());
+}
+
+void TestScreencast::probeNowIsBoundedWithUnreachableDaemon()
+{
+    const QByteArray prevRemote = qgetenv("PIPEWIRE_REMOTE");
+    const bool hadRemote = qEnvironmentVariableIsSet("PIPEWIRE_REMOTE");
+    const auto restoreEnv = qScopeGuard([prevRemote, hadRemote]() {
+        if (hadRemote)
+            qputenv("PIPEWIRE_REMOTE", prevRemote);
+        else
+            qunsetenv("PIPEWIRE_REMOTE");
+    });
+    qputenv("PIPEWIRE_REMOTE", QByteArrayLiteral("egoboard-missing-daemon-socket-xyz"));
+    ScreencastWatcher watcher;
+    QElapsedTimer timer;
+    timer.start();
+    const bool active = watcher.probeNow();
+    const qint64 ms = timer.elapsed();
+    QVERIFY(!active); // unreachable daemon never reports screen sharing
+    QVERIFY2(ms < 4500, qPrintable(QStringLiteral("probeNow took %1 ms").arg(ms)));
 }
 
 QTEST_GUILESS_MAIN(TestScreencast)

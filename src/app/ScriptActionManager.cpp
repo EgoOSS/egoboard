@@ -7,6 +7,7 @@
 #include <QJSEngine>
 #include <QJSValue>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QStandardPaths>
 
 #include <algorithm>
@@ -61,14 +62,25 @@ ApprovedHashes loadApprovedHashes(const QString &dirPath)
 
 void saveApprovedHashes(const QString &dirPath, const ApprovedHashes &approved)
 {
-    QFile file(QDir(dirPath).filePath(kManifestName));
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    // Atomic replace: truncating the live allowlist first and ignoring short
+    // writes (ENOSPC/crash) could drop entries, which the next reload() would
+    // treat as first-sight and silently pin to a tampered script's hash.
+    QSaveFile file(QDir(dirPath).filePath(kManifestName));
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly))
         return;
-    file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+    file.setPermissions(QFile::ReadOwner | QFile::WriteOwner); // 0600 on temp fd
     QStringList ids = approved.keys();
     ids.sort();
-    for (const QString &id : ids)
-        file.write(approved.value(id) + ' ' + id.toUtf8() + '\n');
+    for (const QString &id : ids) {
+        const QByteArray line = approved.value(id) + ' ' + id.toUtf8() + '\n';
+        if (file.write(line) != line.size()) {
+            file.cancelWriting();
+            return;
+        }
+    }
+    if (!file.commit())
+        return;
 }
 
 // Single shared watchdog thread for all in-flight QJSEngine evaluations

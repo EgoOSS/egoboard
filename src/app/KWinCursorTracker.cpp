@@ -16,6 +16,8 @@
 #include <QTemporaryFile>
 #include <QTimer>
 
+#include <memory>
+
 namespace {
 // Reports the global cursor position back to egoboard. Runs inside KWin.
 // Math.round keeps the arguments integral — KWin marshals integral JS numbers
@@ -26,6 +28,10 @@ var p = workspace.cursorPos;
 callDBus("org.egoboard.Egoboard", "/org/egoboard/Egoboard",
          "org.egoboard.Egoboard.Control", "ReportCursorPos", Math.round(p.x), Math.round(p.y));
 )";
+
+// Bound how long the next queued query waits for unloadScript's reply (or a
+// wedged KWin's silence) so stale script messages drain before the next run.
+constexpr int kUnloadAckTimeoutMs = 200;
 
 // Epoch for the backoff horizon (QElapsedTimer inside self()).
 QElapsedTimer &epoch()
@@ -87,6 +93,8 @@ void KWinCursorTracker::resetStateForTest()
     tracker->m_activeScriptName.clear();
     tracker->m_scriptPath.clear();
     tracker->m_inFlight = false;
+    tracker->m_unloading = false;
+    ++tracker->m_unloadGeneration; // ignore late unload completions from before reset
     tracker->m_unavailableUntilMs = 0;
     tracker->m_timeoutTimer->stop();
 }
@@ -112,16 +120,39 @@ void KWinCursorTracker::expireBackoffForTest()
     self()->m_unavailableUntilMs = 0;
 }
 
-void KWinCursorTracker::unloadScript(const QString &pluginName)
+void KWinCursorTracker::unloadScriptAsync(const QString &pluginName,
+                                          const QString &scriptPath,
+                                          quint64 unloadGeneration)
 {
-    if (pluginName.isEmpty())
-        return;
-    // Fire-and-forget: KWin drops the script from its session.
+    const auto finishedFlag = std::make_shared<bool>(false);
+    const auto finishUnload = [this, finishedFlag, scriptPath, unloadGeneration]() {
+        if (*finishedFlag)
+            return;
+        *finishedFlag = true;
+        if (unloadGeneration != m_unloadGeneration)
+            return; // superseded by resetStateForTest()
+        m_unloading = false;
+        // The temp script is removed only after KWin acknowledged unloading
+        // (or timed out on unload), so even an in-flight loadScript found it.
+        if (!scriptPath.isEmpty())
+            QFile::remove(scriptPath);
+        startNext();
+    };
+
     QDBusMessage unload = QDBusMessage::createMethodCall(
         QStringLiteral("org.kde.KWin"), QStringLiteral("/Scripting"),
         QStringLiteral("org.kde.kwin.Scripting"), QStringLiteral("unloadScript"));
     unload.setArguments({pluginName});
-    QDBusConnection::sessionBus().call(unload, QDBus::NoBlock);
+    QDBusPendingCall call = QDBusConnection::sessionBus().asyncCall(unload);
+    auto *watcher = new QDBusPendingCallWatcher(call, this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [watcher, finishUnload](QDBusPendingCallWatcher *) {
+                watcher->deleteLater();
+                finishUnload();
+            });
+    // Safety net so a lost reply cannot wedge the FIFO forever; finishUnload
+    // runs at most once (shared flag).
+    QTimer::singleShot(kUnloadAckTimeoutMs, this, finishUnload);
 }
 
 void KWinCursorTracker::failCurrent()
@@ -144,19 +175,27 @@ void KWinCursorTracker::finishCurrent(const QPoint &pos)
     m_scriptPath.clear();
     m_inFlight = false;
     m_timeoutTimer->stop();
-    unloadScript(pluginName);
-    // The temp script must survive until KWin has loaded it; remove it now
-    // that the query is done (success, timeout or failure alike).
-    if (!scriptPath.isEmpty())
-        QFile::remove(scriptPath);
     if (callback)
-        callback(pos);
-    startNext();
+        callback(pos); // deliver position immediately (unchanged latency)
+
+    // Drain the old script before starting the next queued query: KWin runs
+    // messages from our bus connection in order on its main thread, so once
+    // unloadScript's reply arrives every ReportCursorPos script A could emit
+    // has already been delivered to us (and dropped with m_inFlight == false).
+    if (pluginName.isEmpty() || !QDBusConnection::sessionBus().isConnected()) {
+        if (!scriptPath.isEmpty())
+            QFile::remove(scriptPath);
+        startNext();
+        return;
+    }
+    const quint64 unloadGen = ++m_unloadGeneration;
+    m_unloading = true;
+    unloadScriptAsync(pluginName, scriptPath, unloadGen);
 }
 
 void KWinCursorTracker::startNext()
 {
-    if (m_inFlight || m_queue.isEmpty())
+    if (m_inFlight || m_unloading || m_queue.isEmpty())
         return;
     const Pending pending = m_queue.dequeue();
     if (!pending.callback)
@@ -257,8 +296,9 @@ void KWinCursorTracker::onRunReply(quint64 generation, const QString & /*pluginN
         failCurrent();
         return;
     }
-    // Run accepted: the script will report over D-Bus ReportCursorPos;
-    // the overall timeout timer decides the fallback.
+    // Run accepted. Note the script may report over ReportCursorPos during
+    // run() (before this reply arrives); finishCurrent() or the timeout timer
+    // owns teardown once a report/fallback has been delivered.
 }
 
 void KWinCursorTracker::queryGlobal(const std::function<void(const QPoint &)> &callback,
@@ -282,19 +322,15 @@ void KWinCursorTracker::queryGlobal(const std::function<void(const QPoint &)> &c
 
     // Serialize overlapping queries (P4-11): previously a second query
     // overwrote m_callback and the first popup never appeared.
-    if (tracker->m_inFlight) {
-        tracker->m_queue.enqueue(Pending{callback, timeoutMs});
-        return;
-    }
     tracker->m_queue.enqueue(Pending{callback, timeoutMs});
-    tracker->startNext();
+    tracker->startNext(); // no-op while in flight or waiting on unloadScript
 }
 
 void KWinCursorTracker::reportGlobalPos(int x, int y)
 {
     KWinCursorTracker *tracker = self();
     if (!tracker->m_inFlight || !tracker->m_callback)
-        return; // stale report for a query that already timed out
+        return; // stale report for a query that already finished or timed out
     // A successful report proves KWin is alive: clear any backoff.
     tracker->m_unavailableUntilMs = 0;
     tracker->finishCurrent(QPoint(x, y));

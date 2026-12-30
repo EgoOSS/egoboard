@@ -11,6 +11,7 @@
 #include <QGuiApplication>
 #include <QJsonDocument>
 #include <QMimeData>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 
@@ -47,6 +48,9 @@ private slots:
     void pausedWatcherSkipsCapturesUntilResumed();
     void longOrdinaryTextIsNotSensitiveWithoutCustomPatterns();
     void longTextWithCustomPatternFailsClosed();
+    void sourceAttributionUsesEventTimeSnapshotAndIgnoreList();
+    void dataControlActiveSuspendsQClipboardCaptureAndResumes();
+    void customRedactTimeoutDropsInsteadOfStoringPartialSecret();
 
 private:
     class Tracker final : public IActiveWindowTracker
@@ -697,6 +701,134 @@ void TestClipboardWatcher::longTextWithCustomPatternFailsClosed()
     QVERIFY(excludedSpy.count() >= 1);
 
     settings.setCustomSensitivePatterns({});
+}
+
+void TestClipboardWatcher::sourceAttributionUsesEventTimeSnapshotAndIgnoreList()
+{
+    struct MutableTracker final : IActiveWindowTracker {
+        ActiveWindowInfo info;
+        ActiveWindowInfo activeWindow() const override { return info; }
+    } tracker;
+
+    SettingsManager settings;
+    const QStringList oldIgnored = settings.ignoredSourceApps();
+    const auto oldMode = settings.sensitiveMode();
+    const int oldDebounce = settings.debounceMs();
+    const bool oldPrimary = settings.monitorPrimarySelection();
+    // Guard declared BEFORE watcher so watcher (and its signal/timer
+    // connections) is destroyed before shared settings are restored.
+    const auto restoreSettings = qScopeGuard([&]() {
+        settings.setIgnoredSourceApps(oldIgnored);
+        settings.setSensitiveMode(oldMode);
+        settings.setDebounceMs(oldDebounce);
+        settings.setMonitorPrimarySelection(oldPrimary);
+        QGuiApplication::clipboard()->clear(QClipboard::Clipboard);
+    });
+
+    settings.setSensitiveMode(SettingsManager::SensitiveMode::Off);
+    settings.setDebounceMs(100);
+    settings.setMonitorPrimarySelection(false);
+    settings.setIgnoredSourceApps({QStringLiteral("keepassxc")});
+
+    ClipboardWatcher watcher(QGuiApplication::clipboard(), &settings, &tracker);
+    QSignalSpy spy(&watcher, &ClipboardWatcher::captured);
+    watcher.start(); // real dataChanged -> onClipboardChanged -> debounce path
+
+    // 1) Copy from ignored password manager, switch to Firefox within the
+    // debounce window: must STILL be ignored (event-time attribution), not
+    // bypass isSourceIgnored via the new foreground window.
+    tracker.info = {QStringLiteral("keepassxc"), QStringLiteral("KeePassXC")};
+    QGuiApplication::clipboard()->setText(QStringLiteral("copied-in-keepass"), QClipboard::Clipboard);
+    tracker.info = {QStringLiteral("firefox"), QStringLiteral("Firefox")};
+    QTest::qWait(450);
+    QCOMPARE(capturedWithText(spy, QStringLiteral("copied-in-keepass")), -1);
+
+    // 2) Copy from normal app, switch to ignored app before debounce fires:
+    // must be captured and attributed to the ORIGINAL app (not dropped or
+    // mislabeled as keepassxc).
+    tracker.info = {QStringLiteral("firefox"), QStringLiteral("Firefox")};
+    QGuiApplication::clipboard()->setText(QStringLiteral("copied-in-firefox"), QClipboard::Clipboard);
+    tracker.info = {QStringLiteral("keepassxc"), QStringLiteral("KeePassXC")};
+    QTest::qWait(450);
+    ClipboardRecord record;
+    QVERIFY(capturedWithText(spy, QStringLiteral("copied-in-firefox"), &record) >= 0);
+    QCOMPARE(record.sourceApp, QStringLiteral("firefox"));
+    QCOMPARE(record.sourceWindow, QStringLiteral("Firefox"));
+}
+
+void TestClipboardWatcher::dataControlActiveSuspendsQClipboardCaptureAndResumes()
+{
+    SettingsManager settings;
+    const auto oldMode = settings.sensitiveMode();
+    const int oldDebounce = settings.debounceMs();
+    const bool oldPrimary = settings.monitorPrimarySelection();
+    const auto restoreSettings = qScopeGuard([&]() {
+        settings.setSensitiveMode(oldMode);
+        settings.setDebounceMs(oldDebounce);
+        settings.setMonitorPrimarySelection(oldPrimary);
+    });
+    settings.setSensitiveMode(SettingsManager::SensitiveMode::Off);
+    settings.setDebounceMs(50);
+    settings.setMonitorPrimarySelection(false);
+
+    Tracker tracker;
+    ClipboardWatcher watcher(QGuiApplication::clipboard(), &settings, &tracker);
+    QSignalSpy spy(&watcher, &ClipboardWatcher::captured);
+
+    watcher.setDataControlActive(true);
+    QVERIFY(watcher.isDataControlActive());
+    QGuiApplication::clipboard()->setText(QStringLiteral("while-data-control-live"),
+                                         QClipboard::Clipboard);
+    QVERIFY(QMetaObject::invokeMethod(&watcher, "onClipboardChanged", Qt::DirectConnection,
+                                      Q_ARG(QClipboard::Mode, QClipboard::Clipboard)));
+    QVERIFY(QMetaObject::invokeMethod(&watcher, "processPending", Qt::DirectConnection));
+    QCOMPARE(spy.count(), 0); // neither queued change nor direct drain captures
+
+    watcher.setDataControlActive(false);
+    QVERIFY(!watcher.isDataControlActive());
+    setClipboardText(watcher, QStringLiteral("after-data-control-stops"));
+    QVERIFY(capturedWithText(spy, QStringLiteral("after-data-control-stops")) >= 0);
+}
+
+void TestClipboardWatcher::customRedactTimeoutDropsInsteadOfStoringPartialSecret()
+{
+    SettingsManager settings;
+    const QStringList oldPatterns = settings.customSensitivePatterns();
+    const auto oldMode = settings.sensitiveMode();
+    const auto restoreSettings = qScopeGuard([&]() {
+        settings.setCustomSensitivePatterns(oldPatterns);
+        settings.setSensitiveMode(oldMode);
+    });
+    settings.setSensitiveMode(SettingsManager::SensitiveMode::Redact);
+
+    Tracker tracker;
+    ClipboardWatcher watcher(QGuiApplication::clipboard(), &settings, &tracker);
+    QSignalSpy capturedSpy(&watcher, &ClipboardWatcher::captured);
+    QSignalSpy excludedSpy(&watcher, &ClipboardWatcher::excludedSensitive);
+    QSignalSpy redactedSpy(&watcher, &ClipboardWatcher::redactedSensitive);
+
+    // Catastrophic-backtracking pattern on non-matching subject: unbounded
+    // QString::replace used to try every offset for tens of seconds; with a
+    // shared budget it aborts quickly and must NEVER store partial output.
+    settings.setCustomSensitivePatterns({QStringLiteral("(a+)+$")});
+    QString evilText(120, QLatin1Char('a'));
+    evilText += QLatin1Char('!');
+    QElapsedTimer timer;
+    timer.start();
+    setClipboardText(watcher, evilText);
+    const qint64 ms = timer.elapsed();
+
+    QCOMPARE(capturedSpy.count(), 0); // dropped, never partially redacted
+    QCOMPARE(redactedSpy.count(), 0);
+    QCOMPARE(excludedSpy.count(), 1);
+    QVERIFY2(ms < 2500, qPrintable(QStringLiteral("custom redact took %1 ms").arg(ms)));
+
+    // Normal custom pattern in Redact mode still stores full redacted text.
+    settings.setCustomSensitivePatterns({QStringLiteral("tok-[0-9]+")});
+    setClipboardText(watcher, QStringLiteral("token is tok-98765 end"));
+    ClipboardRecord stored;
+    QVERIFY(capturedWithText(capturedSpy, QStringLiteral("token is •••• end"), &stored) >= 0);
+    QVERIFY(stored.sensitive);
 }
 
 QTEST_MAIN(TestClipboardWatcher)

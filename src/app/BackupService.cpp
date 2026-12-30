@@ -167,6 +167,25 @@ void BackupWorker::restore(const QString &path, ExportImportManager::ImportMode 
         }
         if (restoreSettings && mode == ExportImportManager::ImportMode::Overwrite)
             settingsJson = package.settingsJson;
+        // Validate settings BEFORE touching the history database: a newer
+        // settings version or wrong format tag must fail before Overwrite has
+        // already replaced history on disk (previously DB restore succeeded,
+        // settings failed afterwards, and ok=false skipped model reload).
+        if (!settingsJson.isEmpty()) {
+            QJsonParseError settingsParseError{};
+            const QJsonDocument settingsDoc =
+                QJsonDocument::fromJson(settingsJson, &settingsParseError);
+            QString settingsError;
+            if (settingsParseError.error != QJsonParseError::NoError || !settingsDoc.isObject()
+                || !SettingsManager::validateSettingsImport(settingsDoc.object(), &settingsError)) {
+                emit restoreFinished(
+                    false, path,
+                    settingsError.isEmpty() ? tr("The backup settings could not be restored.")
+                                           : settingsError,
+                    0, 0, 0, {});
+                return;
+            }
+        }
         historyPath = package.payloadPath;
         if (package.payloadIsDatabase) {
             auto archiveStorage = std::make_unique<StorageManager>(package.payloadPath);
@@ -294,12 +313,13 @@ void BackupService::start()
                         m_settings->setLastBackupMs(QDateTime::currentMSecsSinceEpoch());
                     emit finished(ok, path, error);
                     startPending();
-                    schedule();
+                    schedule(); // timer-only: never restarts a failed/cancelled run
                 });
         connect(m_worker, &BackupWorker::restoreFinished, this,
                 [this](bool ok, const QString &path, const QString &error, int imported,
                        int merged, int skipped, const QByteArray &settingsJson) {
                     m_running = false;
+                    m_restoring = false;
                     QString finalError = error;
                     if (ok && !settingsJson.isEmpty()) {
                         QJsonParseError parseError{};
@@ -307,9 +327,13 @@ void BackupService::start()
                                                                                &parseError);
                         if (parseError.error != QJsonParseError::NoError || !document.isObject()
                             || !m_settings->importFromJson(document.object(), &finalError)) {
-                            ok = false;
-                            if (finalError.isEmpty())
-                                finalError = tr("The backup settings could not be restored.");
+                            // Settings pre-validation ran on the worker before
+                            // any DB write, so this is an unreachable guard;
+                            // DB state already changed, keep ok=true so callers
+                            // reload views and surface the warning in error.
+                            finalError = finalError.isEmpty()
+                                ? tr("The backup settings could not be restored.")
+                                : finalError;
                         }
                     }
                     emit restoreFinished(ok, path, finalError, imported, merged, skipped);
@@ -319,6 +343,7 @@ void BackupService::start()
         m_thread->start();
     }
 
+    m_backupsWereEnabled = m_settings->backupsEnabled();
     schedule();
     maybeRunCatchUp();
 }
@@ -381,6 +406,7 @@ bool BackupService::restoreNow(const QString &path, ExportImportManager::ImportM
         return true;
     }
     m_running = true;
+    m_restoring = true;
     m_worker->requestRestore(request.path, request.mode, request.encryptionKey,
                              request.restoreSettings, request.cancelGen);
     return true;
@@ -404,9 +430,11 @@ void BackupService::startPending()
     const PendingRequest request = m_pending.dequeue();
     m_running = true;
     if (request.kind == PendingRequest::Kind::Backup) {
+        m_restoring = false;
         m_worker->requestRun(request.folder, request.keep, request.settingsJson,
                              request.encryptionKey, request.cancelGen);
     } else {
+        m_restoring = true;
         m_worker->requestRestore(request.path, request.mode, request.encryptionKey,
                                  request.restoreSettings, request.cancelGen);
     }
@@ -421,16 +449,20 @@ void BackupService::schedule()
 {
     if (!m_timer)
         return;
-    if (m_settings->backupsEnabled()) {
+    const bool enabled = m_settings->backupsEnabled();
+    if (enabled) {
         if (!m_timer->isActive())
             m_timer->start();
-        // First time the feature is enabled: write a backup right away instead
-        // of waiting a day for the first one.
-        if (m_settings->lastBackupMs() == 0)
-            runNow();
     } else {
         m_timer->stop();
     }
+    // Only run a backup on the disabled -> enabled transition (once), never
+    // from the run-finished handler: otherwise a failing first backup
+    // (lastBackupMs()==0) or a cancelled one immediately restarted itself.
+    const bool justEnabled = enabled && !m_backupsWereEnabled;
+    m_backupsWereEnabled = enabled;
+    if (justEnabled && m_thread)
+        maybeRunCatchUp();
 }
 
 void BackupService::maybeRunCatchUp()

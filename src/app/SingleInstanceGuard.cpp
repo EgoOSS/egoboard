@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QLocalSocket>
 #include <QRandomGenerator>
+#include <QSaveFile>
 #include <QStandardPaths>
 
 #include <unistd.h>
@@ -72,6 +73,19 @@ bool SingleInstanceGuard::tryLock()
     const QString lockDir = QFileInfo(m_lockFilePath).absolutePath();
     QDir().mkpath(lockDir);
     QFile::setPermissions(lockDir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    // Fail closed if the lock directory is a symlink, owned by another user or
+    // still group/other writable (e.g. a pre-created dir in a shared location):
+    // an attacker-writable lock dir can plant .nonce or lock-file symlinks.
+    {
+        const QFileInfo dirInfo(lockDir);
+        const QFile::Permissions perms = dirInfo.permissions();
+        if (!dirInfo.isDir() || dirInfo.isSymLink()
+            || dirInfo.ownerId() != uint(::getuid())
+            || (perms & (QFile::WriteGroup | QFile::WriteOther))) {
+            qWarning("egoboard: unsafe lock directory; refusing file lock");
+            return false;
+        }
+    }
     m_lockFile = std::make_unique<QLockFile>(m_lockFilePath);
     // A lock is stale when its process is gone (checked via PID) or, as a
     // fallback when liveness cannot be determined, when it is older than this.
@@ -90,12 +104,25 @@ bool SingleInstanceGuard::tryLock()
     // the lock is released (destructor).
     m_nonce = QByteArray::number(QRandomGenerator::system()->generate64(), 16)
                   .rightJustified(16, '0');
+    bool nonceWritten = false;
     {
-        QFile nonceFile(m_lockFilePath + kNonceSuffix);
-        if (nonceFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-            nonceFile.write(m_nonce);
+        // QSaveFile creates a fresh temp file and renames over any planted
+        // symlink (never truncating through a symlink like QFile::Truncate),
+        // with 0600 set on the temp handle before commit.
+        QSaveFile nonceFile(m_lockFilePath + kNonceSuffix);
+        nonceFile.setDirectWriteFallback(false);
+        if (nonceFile.open(QIODevice::WriteOnly)) {
             nonceFile.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+            nonceWritten = nonceFile.write(m_nonce) == m_nonce.size() && nonceFile.commit();
         }
+    }
+    if (!nonceWritten) {
+        // Never run with an on-disk nonce that differs from m_nonce (sendShow
+        // reads the file while the server checks m_nonce) or missing nonce.
+        m_nonce.clear();
+        m_lockFile->unlock();
+        m_lockFile.reset();
+        return false;
     }
 
     QLocalServer::removeServer(m_serverName);

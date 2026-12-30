@@ -99,7 +99,7 @@ src/
 
 ### Strict Boundary Rules:
 1. **Core Library Isolation**:
-   - `src/core/` builds as the standalone library `egoboard_core` and links **only** against `Qt6::Core` and `Qt6::Sql`.
+   - `src/core/` builds as the standalone library `egoboard_core` and links against `Qt6::Core` and `Qt6::Sql` (plus `ZLIB::ZLIB` privately, already a system dependency of Qt6::Core, solely for hard-capped `inflate` of untrusted CopyQ streams — `qUncompress` ignores lying small headers and can exhaust memory).
    - **Never** add UI (`QtWidgets`, `QPainter`, `QWidget`, `QApplication`) or `KF6*` headers to `src/core/` files.
    - Exception: `GroupTreeModel` uses `QIcon` for `Qt::DecorationRole` and is compiled into the app target.
    - Encryption: `DatabaseSchema` (`PRAGMA key/rekey/cipher_version`) and `StorageManager` (`setEncryptionKey`) stay headless; KWallet access lives in `src/app/EncryptionManager` only (guarded by `EGOBOARD_HAVE_SQLCIPHER`).

@@ -20,6 +20,13 @@ constexpr int kPollIntervalMs = 5000;
 
 #ifdef EGOBOARD_HAVE_PIPEWIRE
 namespace {
+// Hard deadline for a registry sweep (daemon hang or crash mid-roundtrip):
+// pw_main_loop_run() has no built-in timeout and PipeWire's fatal error event
+// was not handled, so an unresponsive daemon could block the pool thread
+// forever, leave m_polling latched true (disabling future blur) and stall
+// process exit when QThreadPool joins on shutdown.
+constexpr int kProbeTimeoutSeconds = 2;
+
 // One synchronous registry sweep: connect, collect Node globals, quit on the
 // core sync round-trip. Everything here runs on a worker thread.
 struct RegistryDump {
@@ -69,6 +76,25 @@ void onCoreDone(void *data, uint32_t id, int seq)
     }
 }
 
+void onCoreError(void *data, uint32_t id, int seq, int res, const char *message)
+{
+    Q_UNUSED(id);
+    Q_UNUSED(seq);
+    Q_UNUSED(res);
+    Q_UNUSED(message);
+    auto *dump = static_cast<RegistryDump *>(data);
+    pw_main_loop_quit(dump->loop); // fatal core error: do not wait for a sync that never lands
+}
+
+void onProbeTimeout(void *data, uint64_t expirations)
+{
+    Q_UNUSED(expirations);
+    auto *dump = static_cast<RegistryDump *>(data);
+    // syncDone stays false on timeout, so results below are discarded and the
+    // probe degrades to "not sharing" instead of hanging or guessing.
+    pw_main_loop_quit(dump->loop);
+}
+
 QVector<QMap<QString, QString>> dumpVideoNodes()
 {
     // pw_init is process-global; run once, never torn down (clients that
@@ -85,6 +111,7 @@ QVector<QMap<QString, QString>> dumpVideoNodes()
     pw_core_events coreEvents{};
     coreEvents.version = PW_VERSION_CORE_EVENTS;
     coreEvents.done = onCoreDone;
+    coreEvents.error = onCoreError;
 
     QVector<QMap<QString, QString>> nodes;
     RegistryDump dump;
@@ -114,8 +141,17 @@ QVector<QMap<QString, QString>> dumpVideoNodes()
     pw_registry_add_listener(dump.registry, &dump.registryListener, &registryEvents, &dump);
     spa_hook coreListener{};
     pw_core_add_listener(dump.core, &coreListener, &coreEvents, &dump);
+    spa_source *timeoutSource = pw_loop_add_timer(loop, onProbeTimeout, &dump);
+    if (timeoutSource) {
+        struct timespec value{};
+        value.tv_sec = kProbeTimeoutSeconds;
+        struct timespec interval{}; // one-shot (zero interval)
+        pw_loop_update_timer(loop, timeoutSource, &value, &interval, false);
+    }
     dump.syncSeq = pw_core_sync(dump.core, PW_ID_CORE, 0);
-    pw_main_loop_run(dump.loop); // returns on the sync round-trip above
+    pw_main_loop_run(dump.loop); // returns on sync round-trip, error or timeout
+    if (timeoutSource)
+        pw_loop_destroy_source(loop, timeoutSource);
     if (dump.syncDone)
         nodes = dump.nodes;
     spa_hook_remove(&coreListener);

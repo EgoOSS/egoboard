@@ -31,6 +31,16 @@
 
 namespace ExportImportDialogs {
 
+QString canonicalSavePath(const QString &path, const QString &suggestedName)
+{
+    if (path.trimmed().isEmpty() || !QFileInfo(path).suffix().isEmpty())
+        return path;
+    const QString suffix = QFileInfo(suggestedName).suffix();
+    if (suffix.isEmpty())
+        return path;
+    return path + QLatin1Char('.') + suffix;
+}
+
 QByteArray encodeImageForExport(const QByteArray &storedPng, qint64 entryId, int jpegQuality,
                                 QString *extension, QString *error)
 {
@@ -232,7 +242,7 @@ void ExportDialog::pickPath()
     }
     const QString path = QFileDialog::getSaveFileName(this, tr("Export to file"), suggested, filter);
     if (!path.isEmpty())
-        m_pathEdit->setText(path);
+        m_pathEdit->setText(canonicalSavePath(path, suggested));
 }
 
 QString ExportDialog::filePath() const

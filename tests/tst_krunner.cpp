@@ -36,6 +36,7 @@ private slots:
     void controlClientAllowlistMatchesKnownAutomation();
     void controlClientRefusesLocalSpoofs();
     void controlMethodScopeLimitsKwinToCursorReport();
+    void systemExecutableStatRequiresRootOwnedNonWritable();
 
 private:
     static qint64 addEntry(StorageManager &storage, const QString &text, const QString &hash,
@@ -568,6 +569,33 @@ void TestKRunner::controlMethodScopeLimitsKwinToCursorReport()
         QStringLiteral("ReportCursorPos"), QStringLiteral("/tmp/kwin_wayland")));
     QVERIFY(!EgoboardDbusAdaptor::controlMethodAllowed(
         QStringLiteral("Paste"), QStringLiteral("/usr/bin/python3")));
+}
+
+void TestKRunner::systemExecutableStatRequiresRootOwnedNonWritable()
+{
+    // System-root binaries must be root-owned (uid 0) and never group/other
+    // writable — a user-owned file at a /usr/... path or a writable package
+    // binary cannot be trusted to drive Paste/Delete/Copy.
+    QVERIFY(EgoboardDbusAdaptor::isTrustedExecutableStat(
+        QStringLiteral("/usr/bin/krunner"), 0, true, false));
+    QVERIFY(!EgoboardDbusAdaptor::isTrustedExecutableStat(
+        QStringLiteral("/usr/bin/krunner"), 1000, true, false));
+    QVERIFY(!EgoboardDbusAdaptor::isTrustedExecutableStat(
+        QStringLiteral("/usr/bin/krunner"), 0, true, true));
+    QVERIFY(!EgoboardDbusAdaptor::isTrustedExecutableStat(
+        QStringLiteral("/usr/bin/krunner"), 0, false, false)); // not regular file
+    QVERIFY(EgoboardDbusAdaptor::isTrustedExecutableStat(
+        QStringLiteral("/nix/store/abc-krunner-6/bin/krunner"), 0, true, false));
+    QVERIFY(!EgoboardDbusAdaptor::isTrustedExecutableStat(
+        QStringLiteral("/home/someone/bin/krunner"), 1000, true, false));
+
+    // Our own running binary (development build in $HOME/build) may be owned
+    // by us rather than root, but still never group/other writable.
+    const QString own = QFileInfo(QCoreApplication::applicationFilePath())
+                            .canonicalFilePath();
+    QVERIFY(!own.isEmpty());
+    QVERIFY(EgoboardDbusAdaptor::isTrustedExecutableStat(own, 1000, true, false));
+    QVERIFY(!EgoboardDbusAdaptor::isTrustedExecutableStat(own, 1000, true, true));
 }
 
 QTEST_GUILESS_MAIN(TestKRunner)

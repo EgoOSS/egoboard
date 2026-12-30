@@ -14,6 +14,7 @@
 #include <QFileInfo>
 #include <QElapsedTimer>
 #include <QJsonDocument>
+#include <QScopeGuard>
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QSqlQuery>
@@ -37,6 +38,9 @@ private slots:
     void oversizedMetadataIsRejectedBeforeReadingPayloads();
     void backupFormatUsesAvailableDependencies();
     void fiftyThousandEntryBackupRestoreStaysWithinExportBudget();
+    void failedFirstBackupDoesNotRetryStorm();
+    void enablingBackupsAfterStartRunsOnce();
+    void restoreValidatesSettingsBeforeOverwrite();
 
 private:
     QTemporaryDir m_configDir;
@@ -640,6 +644,202 @@ void TestBackupService::fiftyThousandEntryBackupRestoreStaysWithinExportBudget()
     QCOMPARE(unchanged.stats().entryCount, qint64(0));
     qInfo("P2-B 50k-entry ZIP/fallback backup: %lld ms, restore: %lld ms",
           backupMs, restoreMs);
+}
+
+namespace {
+
+bool seedOneEntry(const QString &dbPath, const QByteArray &hash, const QString &text)
+{
+    StorageManager storage(dbPath);
+    ClipboardRecord r;
+    r.hash = hash;
+    r.type = ContentType::Text;
+    r.textData = text;
+    r.preview = text;
+    r.timestamp = 1000;
+    r.sizeBytes = text.toUtf8().size();
+    return storage.insertOrUpdate(r) > 0;
+}
+
+QByteArray sha256HexOfFile(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    return QCryptographicHash::hash(f.readAll(), QCryptographicHash::Sha256).toHex();
+}
+
+} // namespace
+
+void TestBackupService::failedFirstBackupDoesNotRetryStorm()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("history.db"));
+    QVERIFY(seedOneEntry(dbPath, QByteArrayLiteral("retry-seed"), QStringLiteral("seed row")));
+
+    SettingsManager settings;
+    const bool oldEnabled = settings.backupsEnabled();
+    const qint64 oldLast = settings.lastBackupMs();
+    const QString oldFolder = settings.backupFolder();
+    const auto restoreSettings = qScopeGuard([&]() {
+        settings.setBackupsEnabled(oldEnabled);
+        settings.setLastBackupMs(oldLast);
+        settings.setBackupFolder(oldFolder);
+    });
+
+    // Destination whose parent component is a regular file: mkpath always
+    // fails, even when running as root or on permissive umasks.
+    const QString blockerFile = dir.filePath(QStringLiteral("not-a-directory"));
+    {
+        QFile f(blockerFile);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        QVERIFY(f.write("blocker") > 0);
+        f.close();
+    }
+
+    settings.setBackupsEnabled(true);
+    settings.setBackupFolder(blockerFile + QStringLiteral("/backups"));
+    settings.setLastBackupMs(0);
+
+    BackupService service(dbPath, &settings);
+    QSignalSpy spy(&service, &BackupService::finished);
+    service.start();
+
+    QVERIFY(spy.wait(15000));
+    QVERIFY(!spy.first().at(0).toBool()); // first run failed as intended
+    // Pre-fix schedule() saw lastBackupMs()==0 in the finished handler and
+    // immediately restarted runNow() in a tight failure loop.
+    QTest::qWait(700);
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(settings.lastBackupMs(), qint64(0));
+}
+
+void TestBackupService::enablingBackupsAfterStartRunsOnce()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("history.db"));
+    QVERIFY(seedOneEntry(dbPath, QByteArrayLiteral("first-enable-seed"), QStringLiteral("seed row")));
+
+    SettingsManager settings;
+    const bool oldEnabled = settings.backupsEnabled();
+    const qint64 oldLast = settings.lastBackupMs();
+    const QString oldFolder = settings.backupFolder();
+    const int oldKeep = settings.backupKeep();
+    const auto restoreSettings = qScopeGuard([&]() {
+        settings.setBackupsEnabled(oldEnabled);
+        settings.setLastBackupMs(oldLast);
+        settings.setBackupFolder(oldFolder);
+        settings.setBackupKeep(oldKeep);
+    });
+
+    settings.setBackupsEnabled(false);
+    settings.setLastBackupMs(0);
+    settings.setBackupFolder(dir.filePath(QStringLiteral("backups")));
+
+    BackupService service(dbPath, &settings);
+    QSignalSpy spy(&service, &BackupService::finished);
+    service.start();
+    QCOMPARE(spy.count(), 0); // disabled at start: nothing runs
+
+    // Toggling on after start triggers exactly one immediate catch-up backup
+    // (previously schedule() ran runNow() AND maybeRunCatchUp() queued a 2nd).
+    settings.setBackupsEnabled(true);
+    QVERIFY(spy.wait(15000));
+    QVERIFY2(spy.first().at(0).toBool(), qPrintable(spy.first().at(2).toString()));
+    QTest::qWait(400);
+    QCOMPARE(spy.count(), 1);
+    QVERIFY(settings.lastBackupMs() > 0);
+}
+
+void TestBackupService::restoreValidatesSettingsBeforeOverwrite()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("history.db"));
+    QVERIFY(seedOneEntry(dbPath, QByteArrayLiteral("survivor-hash"), QStringLiteral("survivor row")));
+
+    // A valid archive SQLite DB whose rows must NEVER replace the live DB
+    // when its settings payload is rejected.
+    const QString archiveDbPath = dir.filePath(QStringLiteral("archive-source.sqlite"));
+    QVERIFY(seedOneEntry(archiveDbPath, QByteArrayLiteral("from-archive-hash"),
+                         QStringLiteral("from archive")));
+
+    SettingsManager settings;
+    const bool oldEnabled = settings.backupsEnabled();
+    settings.setBackupsEnabled(false);
+    const auto restoreSettings = qScopeGuard([&]() { settings.setBackupsEnabled(oldEnabled); });
+
+    BackupService service(dbPath, &settings);
+    service.start();
+
+    for (const bool wrongVersionOnly : {false, true}) {
+        QJsonObject badSettings = settings.exportToJson();
+        if (wrongVersionOnly)
+            badSettings.insert(QStringLiteral("version"),
+                               SettingsManager::settingsFormatVersion() + 1);
+        else
+            badSettings.insert(QStringLiteral("format"), QStringLiteral("foreign-settings"));
+
+        const QString bundle = dir.filePath(wrongVersionOnly
+            ? QStringLiteral("bad-version.backup") : QStringLiteral("bad-format.backup"));
+        QVERIFY(QDir().mkpath(bundle));
+        const QString payloadPath = QDir(bundle).filePath(QStringLiteral("database.sqlite"));
+        const QString settingsPath = QDir(bundle).filePath(QStringLiteral("settings.json"));
+        QVERIFY(QFile::copy(archiveDbPath, payloadPath));
+        const QByteArray settingsBytes = QJsonDocument(badSettings).toJson(QJsonDocument::Compact);
+        {
+            QFile sf(settingsPath);
+            QVERIFY(sf.open(QIODevice::WriteOnly));
+            QCOMPARE(sf.write(settingsBytes), qint64(settingsBytes.size()));
+            sf.close();
+        }
+        QFile payloadFile(payloadPath);
+        QVERIFY(payloadFile.open(QIODevice::ReadOnly));
+        const qint64 payloadSize = payloadFile.size();
+        payloadFile.close();
+
+        QJsonObject entries;
+        QJsonObject pe;
+        pe.insert(QStringLiteral("size"), double(payloadSize));
+        pe.insert(QStringLiteral("sha256"),
+                  QString::fromLatin1(sha256HexOfFile(payloadPath)));
+        QJsonObject se;
+        se.insert(QStringLiteral("size"), double(settingsBytes.size()));
+        se.insert(QStringLiteral("sha256"),
+                  QString::fromLatin1(QCryptographicHash::hash(
+                      settingsBytes, QCryptographicHash::Sha256).toHex()));
+        entries.insert(QStringLiteral("database.sqlite"), pe);
+        entries.insert(QStringLiteral("settings.json"), se);
+        QJsonObject manifest;
+        manifest.insert(QStringLiteral("format"), QStringLiteral("egoboard-backup"));
+        manifest.insert(QStringLiteral("version"), 1);
+        manifest.insert(QStringLiteral("createdAt"), QStringLiteral("2026-12-30T00:00:00.000Z"));
+        manifest.insert(QStringLiteral("payload"), QStringLiteral("database.sqlite"));
+        manifest.insert(QStringLiteral("payloadFormat"), QStringLiteral("sqlite"));
+        manifest.insert(QStringLiteral("databaseEncrypted"), false);
+        manifest.insert(QStringLiteral("entries"), entries);
+        QFile mf(QDir(bundle).filePath(QStringLiteral("manifest.json")));
+        QVERIFY(mf.open(QIODevice::WriteOnly));
+        QVERIFY(mf.write(QJsonDocument(manifest).toJson(QJsonDocument::Compact)) > 0);
+        mf.close();
+
+        QSignalSpy restoreSpy(&service, &BackupService::restoreFinished);
+        QVERIFY(service.restoreNow(bundle, ExportImportManager::ImportMode::Overwrite, true));
+        QVERIFY(restoreSpy.wait(15000));
+        QCOMPARE(restoreSpy.count(), 1);
+        QVERIFY2(!restoreSpy.first().at(0).toBool(), "bad backup settings must fail restore");
+        QVERIFY(restoreSpy.first().at(2).toString().contains(QStringLiteral("settings"),
+                                                            Qt::CaseInsensitive));
+
+        // History on disk must still be the original survivor, not archive DB.
+        StorageManager check(dbPath);
+        QCOMPARE(check.stats().entryCount, qint64(1));
+        const auto rows = check.fetchAll(FilterSpec{});
+        QCOMPARE(rows.size(), 1);
+        QCOMPARE(rows.first().hash, QByteArrayLiteral("survivor-hash"));
+    }
 }
 
 QTEST_GUILESS_MAIN(TestBackupService)

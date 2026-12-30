@@ -80,6 +80,18 @@ public:
     // code with direct file access can already read the database itself.
     static bool isTrustedControlClient(const QString &executablePath);
 
+    // Pure metadata policy for a LIVE control caller's executable inode
+    // (checked via open()+fstat() on /proc/<pid>/exe's target, never via a
+    // path-string stat race): regular file, not group/other writable, and
+    // root-owned when under a system install root (our own running binary is
+    // exempt from root ownership so development builds in $HOME still work,
+    // while still requiring non-group/other-writable permissions). Path-only
+    // identification is not strong against malicious same-UID code (which
+    // already owns this user's data); this narrows accidental/spoofed callers
+    // and writable-binary replacement.
+    static bool isTrustedExecutableStat(const QString &canonicalPath, quint32 ownerId,
+                                        bool regularFile, bool groupOrOtherWritable);
+
     // Method-level control authorization. Beyond the client allowlist, KWin
     // is trusted only for ReportCursorPos: its scripting bridge can be driven
     // by any same-UID process, so granting it Paste/Delete/... is a confused

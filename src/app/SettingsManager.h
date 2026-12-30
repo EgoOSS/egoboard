@@ -356,6 +356,9 @@ public:
     static QString settingsFormatTag();
     static int settingsFormatVersion();
     QJsonObject exportToJson() const;
+    // Pure header check shared by importFromJson() and backup restore
+    // pre-validation on a worker thread (before touching the history DB).
+    static bool validateSettingsImport(const QJsonObject &root, QString *error = nullptr);
     bool importFromJson(const QJsonObject &root, QString *error = nullptr);
 
     // U14 per-page reset: restores one settings page to its defaults through

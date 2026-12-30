@@ -111,6 +111,17 @@ bool PortalPaster::shouldReestablish(bool wanted, bool attemptInFlight, bool has
     return wanted && servicePresent && !attemptInFlight && !hasSession;
 }
 
+QString PortalPaster::extractSessionHandle(const QVariantMap &results)
+{
+    // RemoteDesktop CreateSession returns session_handle as D-Bus type 'o'
+    // (QDBusObjectPath): QVariant::toString() on that is empty (verified).
+    const QVariant value = results.value(QStringLiteral("session_handle"));
+    const QString path = value.value<QDBusObjectPath>().path();
+    if (!path.isEmpty())
+        return path;
+    return value.toString();
+}
+
 void PortalPaster::ensureSession()
 {
     m_wanted = true; // intent survives portal restarts (see onPortalServiceChanged)
@@ -120,7 +131,7 @@ void PortalPaster::ensureSession()
         emit sessionChanged(false);
         return;
     }
-    delete m_portal;
+    endAttempt(); // clean any stray request match/watchers and bump generation
     m_portal = new QDBusInterface(portalServiceName(), QString::fromLatin1(kPortalPath),
                                   QString::fromLatin1(kRemoteDesktop),
                                   QDBusConnection::sessionBus(), this);
@@ -141,24 +152,17 @@ void PortalPaster::ensureSession()
 void PortalPaster::closeSession()
 {
     m_wanted = false; // opt-out stops any automatic re-establish as well
-    m_guard.stop();
-    m_step = Step::Idle;
-    if (!m_requestPath.isEmpty()) {
-        QDBusConnection::sessionBus().disconnect(
-            portalServiceName(), m_requestPath, QString::fromLatin1(kRequestIface),
-            QStringLiteral("Response"), this, SLOT(onPortalResponse(uint, QVariantMap)));
-        m_requestPath.clear();
-    }
-    if (!m_sessionPath.isEmpty()) {
-        QDBusInterface session(portalServiceName(), m_sessionPath,
+    const bool wasActive = m_started || m_step != Step::Idle;
+    const QString sessionToClose = m_sessionPath;
+    endAttempt();
+    if (!sessionToClose.isEmpty()) {
+        QDBusInterface session(portalServiceName(), sessionToClose,
                                QString::fromLatin1(kSessionIface),
                                QDBusConnection::sessionBus());
         session.asyncCall(QStringLiteral("Close"));
-        m_sessionPath.clear();
-        emit sessionChanged(false);
     }
-    delete m_portal;
-    m_portal = nullptr;
+    if (wasActive)
+        emit sessionChanged(false);
 }
 
 bool PortalPaster::paste()
@@ -188,18 +192,25 @@ void PortalPaster::failAttempt(Failure failure)
     emit attemptFailed(reToggleHint(failure));
 }
 
-void PortalPaster::endAttempt()
+void PortalPaster::disconnectRequest()
 {
-    m_guard.stop();
-    m_step = Step::Idle;
     if (!m_requestPath.isEmpty()) {
         QDBusConnection::sessionBus().disconnect(
             portalServiceName(), m_requestPath, QString::fromLatin1(kRequestIface),
             QStringLiteral("Response"), this, SLOT(onPortalResponse(uint, QVariantMap)));
         m_requestPath.clear();
     }
+}
+
+void PortalPaster::endAttempt()
+{
+    ++m_attemptGeneration; // invalidate in-flight pending-call replies of this attempt
+    m_guard.stop();
+    m_step = Step::Idle;
+    m_started = false;
+    disconnectRequest();
     m_sessionPath.clear();
-    delete m_portal;
+    delete m_portal; // also destroys QDBusPendingCallWatchers parented to it
     m_portal = nullptr;
 }
 
@@ -222,7 +233,7 @@ void PortalPaster::onPortalServiceChanged(bool present)
 
 void PortalPaster::callRemoteDesktop(const QString &method, const QVariantList &args)
 {
-    if (!m_portal) {
+    if (!m_portal || m_step == Step::Idle) {
         failAttempt(Failure::PortalError);
         return;
     }
@@ -230,19 +241,29 @@ void PortalPaster::callRemoteDesktop(const QString &method, const QVariantList &
         portalServiceName(), QString::fromLatin1(kPortalPath),
         QString::fromLatin1(kRemoteDesktop), method);
     call.setArguments(args);
-    auto *watcher =
-        new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this, watcher](QDBusPendingCall *call) {
-                watcher->deleteLater();
-                const QDBusPendingReply<QDBusObjectPath> reply = *call;
+    const quint64 generation = m_attemptGeneration;
+    // Parent the watcher to m_portal so endAttempt()/closeSession() deleting
+    // m_portal destroys the watcher and disconnects its lambda immediately.
+    auto *watcher = new QDBusPendingCallWatcher(
+        QDBusConnection::sessionBus().asyncCall(call), m_portal);
+    connect(watcher, &QDBusPendingCallWatcher::finished, m_portal,
+            [this, generation](QDBusPendingCallWatcher *w) {
+                w->deleteLater();
+                if (generation != m_attemptGeneration || !m_portal || m_step == Step::Idle)
+                    return; // attempt was cancelled or superseded meanwhile
+                QDBusPendingReply<QDBusObjectPath> reply = *w;
                 if (reply.isError() || !reply.isValid()) {
                     failAttempt(Failure::PortalError);
                     return;
                 }
                 // The method result is the request path; the outcome arrives
                 // later through the Response signal on that path.
+                disconnectRequest(); // never leave a replaced match rule behind
                 m_requestPath = reply.value().path();
+                if (m_requestPath.isEmpty()) {
+                    failAttempt(Failure::PortalError);
+                    return;
+                }
                 QDBusConnection::sessionBus().connect(
                     portalServiceName(), m_requestPath, QString::fromLatin1(kRequestIface),
                     QStringLiteral("Response"), this,
@@ -252,19 +273,18 @@ void PortalPaster::callRemoteDesktop(const QString &method, const QVariantList &
 
 void PortalPaster::onPortalResponse(uint response, const QVariantMap &results)
 {
+    // Disconnect before any early return so an Idle-state reply cannot leave a
+    // permanent D-Bus match rule attached to us.
+    disconnectRequest();
     if (m_step == Step::Idle)
         return;
-    QDBusConnection::sessionBus().disconnect(
-        portalServiceName(), m_requestPath, QString::fromLatin1(kRequestIface),
-        QStringLiteral("Response"), this, SLOT(onPortalResponse(uint, QVariantMap)));
-    m_requestPath.clear();
     if (response != 0) { // denied or dismissed: fall back, never retry alone
         failAttempt(Failure::Denied);
         return;
     }
     if (m_step == Step::Creating) {
-        const QString session = results.value(QStringLiteral("session_handle")).toString();
-        if (session.isEmpty()) {
+        const QString session = extractSessionHandle(results);
+        if (session.isEmpty() || !session.startsWith(QLatin1Char('/'))) {
             failAttempt(Failure::PortalError);
             return;
         }
@@ -295,6 +315,7 @@ void PortalPaster::onPortalResponse(uint response, const QVariantMap &results)
     }
     // Starting answered granted (response == 0 checked above): the session
     // is live; further pastes only send keysyms, never another prompt.
+    m_started = true;
     m_guard.stop();
     m_step = Step::Idle;
     emit sessionChanged(true);

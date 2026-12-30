@@ -26,6 +26,7 @@ private slots:
     void resolvesNamesAndHandlesEmptyChains();
     void preservesLineTransformEdgeCases();
     void enforcesInputCapAndBoundedEntityLoop();
+    void htmlUnescapeDecodesAllDistinctUnicodeOverflowSafe();
 };
 
 void TestTransforms::trim()
@@ -236,6 +237,41 @@ void TestTransforms::enforcesInputCapAndBoundedEntityLoop()
     QVERIFY(bounded.ok);
     QVERIFY(bounded.output.contains(QStringLiteral("#x26;"))); // stopped at the cap
     QVERIFY(bounded.output.size() < chain.size()); // but did real work
+}
+
+void TestTransforms::htmlUnescapeDecodesAllDistinctUnicodeOverflowSafe()
+{
+    // Non-BMP code points decode to a surrogate pair, never truncated QChar.
+    QString grin;
+    grin.append(QChar(0xD83D));
+    grin.append(QChar(0xDE00));
+    QCOMPARE(TransformEngine::apply(TransformEngine::TransformId::HtmlUnescape,
+                                    QStringLiteral("&#x1F600;|&#128512;")).output,
+             grin + QLatin1Char('|') + grin);
+
+    // NUL, lone surrogates and > U+10FFFF become U+FFFD (no embedded NUL).
+    const QString fffd = QString(1, QChar(0xFFFD));
+    const QString invalid = TransformEngine::apply(
+        TransformEngine::TransformId::HtmlUnescape,
+        QStringLiteral("&#0;|&#xD800;|&#x110000;")).output;
+    QCOMPARE(invalid, fffd + QLatin1Char('|') + fffd + QLatin1Char('|') + fffd);
+    QVERIFY(!invalid.contains(QChar(0)));
+
+    // An overflowing hex entity must not abort decoding of later entities.
+    QCOMPARE(TransformEngine::apply(TransformEngine::TransformId::HtmlUnescape,
+                                    QStringLiteral("&#xFFFFFFFFFFFFFFFF;|&#65;|&#x42;")).output,
+             fffd + QStringLiteral("|A|B"));
+
+    // More than 16 DISTINCT entities in one subject all decode in one pass
+    // (the old loop replaced only one repeated token per pass).
+    QString input;
+    QString expected;
+    for (int code = 100; code < 130; ++code) {
+        input += QStringLiteral("&#%1;").arg(code);
+        expected.append(QChar(ushort(code)));
+    }
+    QCOMPARE(TransformEngine::apply(TransformEngine::TransformId::HtmlUnescape, input).output,
+             expected);
 }
 
 QTEST_GUILESS_MAIN(TestTransforms)
