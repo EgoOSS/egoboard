@@ -130,6 +130,7 @@ class TestUiDesign : public QObject
 private slots:
     void delegateTextRolesKeepTheirContrastFloor();
     void selectedTextColorsRecoverFromLowContrastHighlights();
+    void inactiveSelectionKeepsTextReadableOnThePaintedFill();
     void groupCountColorsMeetContrastFloors();
     void paletteHintStaysReadableOnEveryScheme();
     void hintLabelColorComesFromTheContrastCheckedPath();
@@ -270,6 +271,41 @@ void TestUiDesign::selectedTextColorsRecoverFromLowContrastHighlights()
              palette.color(QPalette::Disabled, QPalette::HighlightedText));
     QCOMPARE(DesignTokens::metaTextColor(palette, true, false),
              palette.color(QPalette::Disabled, QPalette::HighlightedText));
+}
+
+void TestUiDesign::inactiveSelectionKeepsTextReadableOnThePaintedFill()
+{
+    // The style paints the Inactive highlight when the view is not active, but
+    // the option palette still reports the Active roles. White text fails on a
+    // light Active highlight and gets pushed dark; that dark text then lands on
+    // the dark Inactive fill and disappears. Selected text has to be checked
+    // against the fill the inactive state actually paints.
+    QPalette palette;
+    palette.setColor(QPalette::Active, QPalette::Highlight, QColor(203, 166, 247));
+    palette.setColor(QPalette::Active, QPalette::HighlightedText, Qt::white);
+    palette.setColor(QPalette::Inactive, QPalette::Highlight, QColor(74, 57, 97));
+    palette.setColor(QPalette::Inactive, QPalette::HighlightedText, QColor(210, 210, 224));
+
+    const QColor inactiveFill = palette.color(QPalette::Inactive, QPalette::Highlight);
+    const QColor activeText = DesignTokens::previewTextColor(palette, true, true, true);
+    const QColor inactiveText = DesignTokens::previewTextColor(palette, true, true, false);
+    const QColor inactiveMeta = DesignTokens::metaTextColor(palette, true, true, false);
+    const QColor inactiveAccent = DesignTokens::rowAccent(palette, false);
+    const QColor inactiveCount = DesignTokens::groupCountTextColor(palette, true, false);
+
+    QVERIFY(TextAppearance::contrastRatio(activeText, palette.color(QPalette::Active, QPalette::Highlight))
+            >= TextAppearance::kTextContrastRatio);
+    QVERIFY2(TextAppearance::contrastRatio(inactiveText, inactiveFill)
+                 >= TextAppearance::kTextContrastRatio,
+             qPrintable(inactiveText.name()));
+    QVERIFY(TextAppearance::contrastRatio(inactiveMeta, inactiveFill)
+            >= TextAppearance::kTextContrastRatio);
+    QVERIFY(TextAppearance::contrastRatio(inactiveAccent, inactiveFill)
+            >= TextAppearance::kTextContrastRatio);
+    QVERIFY(TextAppearance::contrastRatio(inactiveCount, inactiveFill)
+            >= TextAppearance::kTextContrastRatio);
+    // The inactive pair already clears the floor, so the scheme color stays.
+    QCOMPARE(inactiveText, palette.color(QPalette::Inactive, QPalette::HighlightedText));
 }
 
 void TestUiDesign::groupCountColorsMeetContrastFloors()

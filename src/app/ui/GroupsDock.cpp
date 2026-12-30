@@ -159,13 +159,14 @@ public:
 
         const bool selected = opt.state & QStyle::State_Selected;
         const bool enabled = opt.state & QStyle::State_Enabled;
+        const bool active = opt.state & QStyle::State_Active;
 
         QRect nameRect = textRect;
         nameRect.setRight(pill.left() - DesignTokens::SpaceS);
 
         painter->save();
         painter->setFont(opt.font);
-        painter->setPen(DesignTokens::previewTextColor(opt.palette, selected, enabled));
+        painter->setPen(DesignTokens::previewTextColor(opt.palette, selected, enabled, active));
         painter->drawText(
             nameRect, Qt::AlignLeft | Qt::AlignVCenter,
             metrics.elidedText(index.data(GroupTreeModel::NameRole).toString(), Qt::ElideRight,
@@ -176,7 +177,7 @@ public:
             painter->setBrush(DesignTokens::groupCountFill(opt.palette));
         painter->setPen(Qt::NoPen);
         painter->drawRoundedRect(pill, DesignTokens::radiusL(), DesignTokens::radiusL());
-        painter->setPen(DesignTokens::groupCountTextColor(opt.palette, selected));
+        painter->setPen(DesignTokens::groupCountTextColor(opt.palette, selected, active));
         painter->drawText(pill, Qt::AlignCenter, countText);
         painter->restore();
     }

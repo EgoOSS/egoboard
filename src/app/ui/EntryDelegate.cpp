@@ -255,6 +255,7 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
 
     const bool selected = option.state & QStyle::State_Selected;
     const bool enabled = option.state & QStyle::State_Enabled;
+    const bool active = option.state & QStyle::State_Active;
     const bool hovered = option.state & QStyle::State_MouseOver;
 
     painter->save();
@@ -269,7 +270,7 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     // entry without relying on the selection fill alone.
     if (selected && enabled) {
         painter->setPen(Qt::NoPen);
-        painter->setBrush(DesignTokens::rowAccent(option.palette));
+        painter->setBrush(DesignTokens::rowAccent(option.palette, active));
         painter->drawRoundedRect(QRect(option.rect.left(), option.rect.top() + DesignTokens::SpaceS,
                                        DesignTokens::RowAccentWidth,
                                        option.rect.height() - 2 * DesignTokens::SpaceS),
@@ -361,9 +362,9 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     if (m_showUseCountBadge && useCount == 0)
         metaParts << tr("0 pastes");
     const QString meta = metaParts.join(QStringLiteral(" · "));
-    const QColor metaColor = DesignTokens::metaTextColor(option.palette, selected, enabled);
+    const QColor metaColor = DesignTokens::metaTextColor(option.palette, selected, enabled, active);
     const QColor previewColor =
-        DesignTokens::previewTextColor(option.palette, selected, enabled);
+        DesignTokens::previewTextColor(option.palette, selected, enabled, active);
 
     if (metrics.inlineMeta()) {
         // Single line: the details sit right-aligned on the preview line, and

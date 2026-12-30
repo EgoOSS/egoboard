@@ -65,6 +65,7 @@ public:
         opt.icon = QIcon();
         QStyle *style = opt.widget ? opt.widget->style() : QApplication::style();
         const bool selected = option.state & QStyle::State_Selected;
+        const bool active = option.state & QStyle::State_Active;
         // Selected rows use the palette-driven item surface. Unselected rows
         // stay transparent so the themed card shows through; drawing the
         // native item background here can reintroduce the platform palette.
@@ -72,7 +73,7 @@ public:
             style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, opt.widget);
         if (selected) {
             painter->setPen(Qt::NoPen);
-            painter->setBrush(DesignTokens::rowAccent(option.palette));
+            painter->setBrush(DesignTokens::rowAccent(option.palette, active));
             painter->drawRoundedRect(
                 QRect(option.rect.left(), option.rect.top() + DesignTokens::SpaceS,
                       DesignTokens::RowAccentWidth,
@@ -95,7 +96,7 @@ public:
         // The index is a quiet cue, not a heading: one point down and semibold.
         QFont numberFont = option.font;
         numberFont.setWeight(QFont::DemiBold);
-        painter->setPen(DesignTokens::metaTextColor(option.palette, selected, true));
+        painter->setPen(DesignTokens::metaTextColor(option.palette, selected, true, active));
         painter->setFont(numberFont);
         const int numberWidth = metrics.horizontalAdvance(number) + 2 * DesignTokens::SpaceXs;
         const QRect numberRect(left, top + (height - metrics.height()) / 2, numberWidth,
@@ -120,14 +121,14 @@ public:
         const int textLeft = tile.right() + DesignTokens::SpaceS;
         const int textWidth = option.rect.right() - DesignTokens::SpaceS - textLeft;
         painter->setFont(titleFont);
-        painter->setPen(DesignTokens::previewTextColor(option.palette, selected, true));
+        painter->setPen(DesignTokens::previewTextColor(option.palette, selected, true, active));
         painter->drawText(QRect(textLeft, textBlockTop, textWidth, titleMetrics.height()),
                           Qt::AlignVCenter | Qt::AlignLeft,
                           titleMetrics.elidedText(firstLine, Qt::ElideRight,
                                                   qMax(0, textWidth)));
         if (lines.size() > 1) {
             painter->setFont(metaFont);
-            painter->setPen(DesignTokens::metaTextColor(option.palette, selected, true));
+            painter->setPen(DesignTokens::metaTextColor(option.palette, selected, true, active));
             painter->drawText(QRect(textLeft, textBlockTop + titleMetrics.height()
                                                + DesignTokens::SpaceXs,
                                     textWidth, metaMetrics.height()),

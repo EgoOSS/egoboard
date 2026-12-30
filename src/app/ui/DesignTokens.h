@@ -390,6 +390,16 @@ inline QColor skeletonBase(const QPalette &palette)
     return color;
 }
 
+// Item views keep the option palette on the Active group even when the view is
+// not active. The style still paints the Inactive highlight in that state, so
+// selected-row colors have to follow State_Active rather than the palette group.
+inline QPalette::ColorGroup rowColorGroup(bool enabled, bool active)
+{
+    if (!enabled)
+        return QPalette::Disabled;
+    return active ? QPalette::Active : QPalette::Inactive;
+}
+
 // Group row count pill (U10): the hover wash keeps the fill quiet on every
 // scheme, and the number keeps the text contrast floor on idle and selected
 // rows while preserving the scheme's colors whenever they already pass.
@@ -410,11 +420,12 @@ inline QColor groupCountSurface(const QColor &base, const QColor &fill)
     return surface;
 }
 
-inline QColor groupCountTextColor(const QPalette &palette, bool selected)
+inline QColor groupCountTextColor(const QPalette &palette, bool selected, bool active = true)
 {
     if (selected) {
+        const QPalette::ColorGroup group = rowColorGroup(true, active);
         return TextAppearance::ensureContrast(
-            palette.color(QPalette::HighlightedText), palette.color(QPalette::Highlight),
+            palette.color(group, QPalette::HighlightedText), palette.color(group, QPalette::Highlight),
             TextAppearance::kTextContrastRatio);
     }
 
@@ -456,10 +467,11 @@ inline QColor iconTileFill(const QPalette &palette, bool selected)
 // Selected-row accent bar: drawn on the highlight fill, so it uses the
 // highlighted-text color held to the text contrast floor against that fill
 // (the same derivation as selected row text).
-inline QColor rowAccent(const QPalette &palette)
+inline QColor rowAccent(const QPalette &palette, bool active = true)
 {
+    const QPalette::ColorGroup group = rowColorGroup(true, active);
     return TextAppearance::ensureContrast(
-        palette.color(QPalette::HighlightedText), palette.color(QPalette::Highlight),
+        palette.color(group, QPalette::HighlightedText), palette.color(group, QPalette::Highlight),
         TextAppearance::kTextContrastRatio);
 }
 
@@ -477,9 +489,10 @@ inline constexpr int DashboardChartMinHeight = 110;
 
 // --- row colors --------------------------------------------------------------
 
-inline QColor previewTextColor(const QPalette &palette, bool selected, bool enabled)
+inline QColor previewTextColor(const QPalette &palette, bool selected, bool enabled,
+                               bool active = true)
 {
-    const QPalette::ColorGroup group = enabled ? QPalette::Normal : QPalette::Disabled;
+    const QPalette::ColorGroup group = rowColorGroup(enabled, active);
     const QColor color = palette.color(group, selected ? QPalette::HighlightedText : QPalette::Text);
     if (!selected || !enabled)
         return color;
@@ -487,10 +500,11 @@ inline QColor previewTextColor(const QPalette &palette, bool selected, bool enab
                                           TextAppearance::kTextContrastRatio);
 }
 
-inline QColor metaTextColor(const QPalette &palette, bool selected, bool enabled)
+inline QColor metaTextColor(const QPalette &palette, bool selected, bool enabled,
+                            bool active = true)
 {
     if (selected)
-        return previewTextColor(palette, true, enabled);
+        return previewTextColor(palette, true, enabled, active);
     if (!enabled)
         // Disabled stays exactly as dim as the scheme drew it: dimmed is the point.
         return palette.color(QPalette::Disabled, QPalette::Mid);
