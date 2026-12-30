@@ -270,7 +270,7 @@ void DashboardBarChart::paintEvent(QPaintEvent *)
 
     painter.setPen(Qt::NoPen);
     painter.setBrush(palette().color(QPalette::Base));
-    painter.drawRoundedRect(rect(), DesignTokens::RadiusL, DesignTokens::RadiusL);
+    painter.drawRoundedRect(rect(), DesignTokens::radiusL(), DesignTokens::radiusL());
 
     const QFont captions = DesignTokens::microFont(font());
     const QFontMetrics captionMetrics(captions);
@@ -292,13 +292,13 @@ void DashboardBarChart::paintEvent(QPaintEvent *)
         painter.setPen(Qt::NoPen);
         painter.setBrush(DesignTokens::timelineBarColor(palette(), state));
         const QRect bar = barRect(i);
-        painter.drawRoundedRect(bar, DesignTokens::RadiusS, DesignTokens::RadiusS);
+        painter.drawRoundedRect(bar, DesignTokens::radiusS(), DesignTokens::radiusS());
         if (hasFocus() && i == m_focusedBar) {
             painter.setPen(QPen(DesignTokens::focusRingColor(palette()),
                                 DesignTokens::FocusRingWidth));
             painter.setBrush(Qt::NoBrush);
-            painter.drawRoundedRect(bar.adjusted(-2, -2, 2, 2), DesignTokens::RadiusL,
-                                    DesignTokens::RadiusL);
+            painter.drawRoundedRect(bar.adjusted(-2, -2, 2, 2), DesignTokens::radiusL(),
+                                    DesignTokens::radiusL());
         }
         const QString label = m_bars.at(i).first;
         const QRect captionRect(bar.x() - 2,
@@ -456,9 +456,8 @@ DashboardPanel::DashboardPanel(IClipboardStorage *storage, QWidget *parent)
     // One margin rhythm: the host (dashboard dialog, Settings ▸ Usage) already
     // carries the page margin, so the panel only insets its content by the
     // same small amount as the knob pages inside their scroll areas.
-    layout->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceS,
-                               DesignTokens::SpaceS, DesignTokens::SpaceS);
-    layout->setSpacing(DesignTokens::SectionSpacing);
+    UiHelpers::setOuterMargins(layout, &DesignTokens::windowMargin);
+    UiHelpers::setTokenSpacing(layout, &DesignTokens::sectionSpacing);
 
     // Header: one clear "Usage" heading with the aggregate line under it and
     // refresh at the edge. The refresh lives here so it stays visible while
@@ -543,9 +542,8 @@ void DashboardPanel::rebuild()
     }
 
     auto *contentLayout = new QVBoxLayout(m_content);
-    contentLayout->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceL,
-                                      DesignTokens::SpaceL, DesignTokens::SpaceL);
-    contentLayout->setSpacing(DesignTokens::SpaceL);
+    UiHelpers::setOuterMargins(contentLayout, &DesignTokens::cardPadding);
+    UiHelpers::setTokenSpacing(contentLayout, &DesignTokens::pageSpacing);
 
     if (m_stats.isEmpty()) {
         m_emptyState = UiHelpers::makeEmptyState(
@@ -619,10 +617,9 @@ void DashboardPanel::rebuild()
     {
         // Top apps get the same card language as the charts: a Base surface,
         // one hairline and a quiet list inside a generous padding.
-        QFrame *card = UiHelpers::makeSurface(m_content, DesignTokens::RadiusXl);
+        QFrame *card = UiHelpers::makeSurface(m_content);
         auto *cardLayout = new QVBoxLayout(card);
-        cardLayout->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceL,
-                                      DesignTokens::SpaceL, DesignTokens::SpaceL);
+        UiHelpers::setOuterMargins(cardLayout, &DesignTokens::cardPadding);
         cardLayout->setSpacing(DesignTokens::SpaceS);
 
         auto *label = new QLabel(topAppsTitle(), card);
@@ -680,9 +677,8 @@ DashboardDialog::DashboardDialog(IClipboardStorage *storage, QWidget *parent)
     auto *layout = new QVBoxLayout(this);
     // The dashboard is a shell surface, so it shares the window's 20 px outer
     // margin rather than the dialogs' compact 12 px rhythm.
-    layout->setContentsMargins(DesignTokens::ShellMargin, DesignTokens::ShellMargin,
-                              DesignTokens::ShellMargin, DesignTokens::ShellMargin);
-    layout->setSpacing(DesignTokens::SectionSpacing);
+    UiHelpers::setOuterMargins(layout, &DesignTokens::shellMargin);
+    UiHelpers::setTokenSpacing(layout, &DesignTokens::sectionSpacing);
     m_panel = new DashboardPanel(storage, this);
     layout->addWidget(m_panel, 1);
 

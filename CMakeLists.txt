@@ -244,6 +244,7 @@ add_library(egoboard_support STATIC
     src/app/TextAppearance.cpp
     src/app/ScriptActionManager.cpp
     src/app/ui/CodePreviewHighlighter.cpp
+    src/app/ui/DesignTokens.cpp
     src/app/ui/FirstRunTour.cpp
     src/app/ui/PaletteCommands.cpp
     src/app/ui/UiHelpers.cpp

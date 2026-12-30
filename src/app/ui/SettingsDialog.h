@@ -72,7 +72,6 @@ private:
     void rotateEncryptionKey();
     // Live preview of the theme combos: applies without saving, so the user sees
     // the palette/icon theme before committing; Cancel puts the stored pair back.
-    void previewThemes();
     void refreshDiagnostics();
     void populateSnippetList();
     void populateTransformList();
@@ -154,6 +153,12 @@ private:
     QComboBox *m_dimTextColorCombo = nullptr;
     KColorButton *m_dimTextColorButton = nullptr;
     QComboBox *m_densityCombo = nullptr;
+    QComboBox *m_accentColorCombo = nullptr;
+    KColorButton *m_accentColorButton = nullptr;
+    QSpinBox *m_radiusSpin = nullptr;
+    QSpinBox *m_opacitySpin = nullptr;
+    QComboBox *m_rowStyleCombo = nullptr;
+    class AppearancePreview *m_appearancePreview = nullptr;
     QCheckBox *m_toolbarIconOnly = nullptr;
     QCheckBox *m_reduceMotion = nullptr;
     QCheckBox *m_groupByDay = nullptr;

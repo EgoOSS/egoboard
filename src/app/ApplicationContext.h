@@ -4,6 +4,7 @@
 #include "ClipboardRecord.h"
 #include "TrayCycle.h"
 #include "TextAppearance.h"
+#include "ui/DesignTokens.h"
 
 #include <QObject>
 #include <QThread>
@@ -99,16 +100,22 @@ public:
     // with another snippet) — shown in Settings rather than failing silently.
     QStringList snippetShortcutProblems() const { return m_snippetShortcutProblems; }
 
-    // Installs a color scheme, an icon theme and the text appearance into the
-    // running app (palette, icon search paths, UI font, repaint nudge). Startup,
-    // settings changes and Plasma's own theme changes all go through here; the
-    // settings dialog calls it for live preview. force re-applies values that did
-    // not change, for when Plasma rewrote a scheme file behind them.
-    void applyThemes(const QString &colorTheme, const QString &iconTheme,
-                     const TextAppearance::Overrides &text, bool force = false);
+    // The one appearance entry path: installs the color scheme, icon theme,
+    // text appearance, accent, corner radius and interface density the settings
+    // hold into the running app (palette, icon search paths, UI font, restyle
+    // of every open window). Startup, every settings change and Plasma's own
+    // theme changes all go through here, so nothing else applies appearance.
+    // force re-applies values that did not change, for when Plasma rewrote a
+    // scheme file behind them.
+    void applyAppearance(bool force = false);
 
 signals:
     void vacuumFinished(bool ok, qint64 databaseSizeBytes);
+
+protected:
+    // Applies the configured window opacity to every top-level window as it is
+    // shown, so no window needs to know about the setting.
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private slots:
     // DBus ScreenSaver ActiveChanged → pause/resume while locked.
@@ -135,6 +142,8 @@ private:
     // it for delayed/destruction cleanup (P4-11: previously leaked in /tmp).
     ClipboardRecord imageAsPngFileRecord(const ClipboardRecord &image);
     void cleanupTempPngs();
+    // Window opacity: pushed to every top-level window that is already up.
+    void applyWindowOpacityToOpenWindows();
 
     bool m_fullGui = true;
 
@@ -173,6 +182,8 @@ private:
     QString m_appliedColorTheme;
     QString m_appliedIconTheme;
     TextAppearance::Overrides m_appliedText;
+    int m_appliedCornerRadius = -1;
+    DesignTokens::Density m_appliedDensity = DesignTokens::Density::Comfortable;
     int m_captureCounter = 0;
     bool m_capturePaused = false;
     bool m_manualPause = false; // set by tray/hotkey, survives lock pauses

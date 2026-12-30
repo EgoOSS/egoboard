@@ -208,11 +208,11 @@ void TestSnippets::dialogPolishHeightsAndShell()
     dialog.resize(780, 480);
     dialog.show();
     QVERIFY(dialog.layout());
-    QCOMPARE(dialog.layout()->contentsMargins().left(), DesignTokens::WindowMargin);
-    QCOMPARE(dialog.layout()->contentsMargins().top(), DesignTokens::WindowMargin);
+    QCOMPARE(dialog.layout()->contentsMargins().left(), DesignTokens::windowMargin());
+    QCOMPARE(dialog.layout()->contentsMargins().top(), DesignTokens::windowMargin());
     auto *box = qobject_cast<QBoxLayout *>(dialog.layout());
     QVERIFY(box);
-    QCOMPARE(box->spacing(), DesignTokens::SectionSpacing);
+    QCOMPARE(box->spacing(), DesignTokens::sectionSpacing());
 
     for (const QString &label :
          {QStringLiteral("Create"), QStringLiteral("Save"), QStringLiteral("Delete"),

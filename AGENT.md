@@ -72,7 +72,7 @@ src/
 │   ├── SystemThemeWatcher.{h,cpp}# Re-applies themes when Plasma changes them
 │   └── ui/                       # Qt Widgets presentation layer
 │       ├── MainWindow.{h,cpp}          # Main two-pane browser window
-│       ├── DesignTokens.h              # Spacing/radii/icons, row + timeline metrics, colors
+│       ├── DesignTokens.{h,cpp}        # Spacing/radii/icons, row + timeline metrics, colors; runtime density + radius
 │       ├── UiHelpers.{h,cpp}           # Hint labels, keycaps, humanSize, search-field style, motion
 │       ├── EntryDelegate.{h,cpp}       # High-performance custom item delegate
 │       ├── PreviewPane.{h,cpp}         # Multi-format preview stack
@@ -185,8 +185,10 @@ The codebase must support both X11 and Wayland Plasma sessions cleanly:
 
 ## 6. UI & Presentation Guidelines
 
-- **Native Plasma Look**: Do not hardcode custom color stylesheets (`setStyleSheet`) that break dark/light mode switching. Rely on `QPalette` and system Qt styles.
+- **Native Plasma Look**: Do not hardcode custom color stylesheets (`setStyleSheet`) that break dark/light mode switching. Rely on `QPalette` and system Qt styles. Tool buttons stay flat `autoRaise` buttons without a stylesheet, so the platform style (Breeze on Plasma) paints hover, checked and focus states itself.
 - **Themed Icons**: Load icons via `QIcon::fromTheme(QStringLiteral("icon-name"))`.
+- **Tunable chrome**: the corner-radius and density-dependent values are runtime accessors (`DesignTokens::radiusL()`, `shellMargin()`, `pageMargin()`, `commandBarHeight()` …), never constants. A window's outer margin goes through `UiHelpers::setOuterMargins()` / `setTokenSpacing()` / `applyPageMargins()`, and every token-derived stylesheet is registered with `UiHelpers::restyleAll()` (the helpers do this for you), so a radius or density change reaches windows that are already open.
+- **One appearance path**: `ApplicationContext::applyAppearance()` is the only place that installs the palette, font, icon theme, corner radius and density. Settings pages write appearance keys to `SettingsManager` on change (nothing on the Appearance page waits for Apply/OK); the single `SettingsManager::changed` connection does the applying.
 - **High-Performance Item Delegate**: `EntryDelegate` must keep item layouts lightweight, pre-cache group badge colors, and handle selection/hover rendering via `initStyleOption`.
 - **Virtualized Lists**: Set `m_list->setUniformItemSizes(true)` and `m_list->setLayoutMode(QListView::Batched)` for smooth scrolling over tens of thousands of items. Reserve that flag for huge virtualized views — never for the settings sidebar.
 - **Settings Sidebar**: Build it from the shared factory (`SettingsStructure::createSidebar`/`populateSidebar`) so the dialog and the tests share one source — a `ListMode` list with icon-left rows (an `IconMode` icon-on-top grid renders ragged content-width rows under Breeze).

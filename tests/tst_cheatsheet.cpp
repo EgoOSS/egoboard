@@ -118,7 +118,7 @@ void TestCheatsheet::dialogShellPolishMatchesMainWindow()
     dialog.show();
     QTest::qWait(20);
     QVERIFY(dialog.layout());
-    QCOMPARE(dialog.layout()->contentsMargins().left(), DesignTokens::WindowMargin);
+    QCOMPARE(dialog.layout()->contentsMargins().left(), DesignTokens::windowMargin());
     QTableWidget *table = dialog.findChild<QTableWidget *>();
     QVERIFY(table);
     QVERIFY(table->alternatingRowColors());

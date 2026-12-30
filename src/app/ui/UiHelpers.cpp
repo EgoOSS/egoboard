@@ -19,6 +19,7 @@
 #include <QGroupBox>
 #include <QGraphicsDropShadowEffect>
 #include <QGraphicsOpacityEffect>
+#include <QHash>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -184,7 +185,43 @@ QColor checked(const QColor &color, const QColor &surface)
     return TextAppearance::ensureContrast(color, surface, TextAppearance::kTextContrastRatio);
 }
 
+// Token-derived stylesheets and layout margins register a restyle callback
+// for the object they were built on, so a corner-radius or density change can
+// regenerate every one of them (restyleAll) instead of leaving stale values.
+// Keys are QObjects: widgets for sheets, layouts for margins. The entry is
+// removed when the owner is destroyed, so the table never outlives a window.
+using Restyle = std::function<void()>;
+QHash<QObject *, Restyle> &restyleRegistry()
+{
+    static QHash<QObject *, Restyle> registry;
+    return registry;
+}
+
+void registerRestyle(QObject *owner, Restyle restyle)
+{
+    if (!owner)
+        return;
+    restyleRegistry().insert(owner, std::move(restyle));
+    // No context object on purpose: a context equal to `owner` would have its
+    // connections dropped before destroyed() is emitted, and the stale key
+    // would then be walked by the next restyleAll().
+    QObject::connect(owner, &QObject::destroyed, [owner] {
+        restyleRegistry().remove(owner);
+    });
+}
 } // namespace
+
+void UiHelpers::restyleAll()
+{
+    // Copy the keys first: a restyle may create or destroy widgets, and a
+    // registry entry that goes away mid-run must not invalidate the walk.
+    const QList<QObject *> owners = restyleRegistry().keys();
+    for (QObject *owner : owners) {
+        const auto it = restyleRegistry().constFind(owner);
+        if (it != restyleRegistry().constEnd())
+            it.value()();
+    }
+}
 
 QLabel *UiHelpers::makeHint(const QString &text, QWidget *parent, bool richText)
 {
@@ -197,16 +234,20 @@ QLabel *UiHelpers::makeHint(const QString &text, QWidget *parent, bool richText)
 QLabel *UiHelpers::makeStatusPanel(const QString &text, QWidget *parent)
 {
     QLabel *label = makeHint(text, parent);
-    label->setStyleSheet(QStringLiteral("border: 1px solid palette(mid); border-radius: %1px; "
-                                        "padding: %2px;")
-                             .arg(DesignTokens::RadiusL)
-                             .arg(DesignTokens::SpaceS));
+    const auto apply = [label] {
+        label->setStyleSheet(QStringLiteral("border: 1px solid palette(mid); border-radius: %1px; "
+                                            "padding: %2px;")
+                                 .arg(DesignTokens::radiusL())
+                                 .arg(DesignTokens::SpaceS));
+    };
+    apply();
+    registerRestyle(label, apply);
     return label;
 }
 
 QString UiHelpers::cardStyle()
 {
-    return cardStyle(DesignTokens::RadiusL);
+    return cardStyle(DesignTokens::radiusL());
 }
 
 QString UiHelpers::cardStyle(int radiusPx)
@@ -220,18 +261,43 @@ void UiHelpers::applyPageMargins(QLayout *layout)
 {
     if (!layout)
         return;
-    layout->setContentsMargins(DesignTokens::SpacePage, DesignTokens::SpacePage,
-                               DesignTokens::SpacePage, DesignTokens::SpacePage);
+    const auto apply = [layout] {
+        layout->setContentsMargins(DesignTokens::pageMargin(), DesignTokens::pageMargin(),
+                                   DesignTokens::pageMargin(), DesignTokens::pageMargin());
+    };
+    apply();
+    registerRestyle(layout, apply);
+}
+
+void UiHelpers::setOuterMargins(QLayout *layout, TokenAccessor margin)
+{
+    if (!layout || !margin)
+        return;
+    const auto apply = [layout, margin] {
+        layout->setContentsMargins(margin(), margin(), margin(), margin());
+    };
+    apply();
+    registerRestyle(layout, apply);
+}
+
+void UiHelpers::setTokenSpacing(QLayout *layout, TokenAccessor spacing)
+{
+    if (!layout || !spacing)
+        return;
+    const auto apply = [layout, spacing] { layout->setSpacing(spacing()); };
+    apply();
+    registerRestyle(layout, apply);
 }
 
 void UiHelpers::setPageSpacing(QLayout *layout)
 {
     if (!layout)
         return;
-    // Settings pages and the dialog body share the shell's roomy section gap,
-    // so a page reads as one long column with clear breathing room between
-    // groups instead of a dense 12 px stack.
-    layout->setSpacing(DesignTokens::ShellSectionGap);
+    // Settings pages share one gap between their groups, on the same density
+    // scale as the page margin, so a page reads as one even column.
+    const auto apply = [layout] { layout->setSpacing(DesignTokens::pageSpacing()); };
+    apply();
+    registerRestyle(layout, apply);
 }
 
 QString UiHelpers::humanSize(qint64 bytes)
@@ -336,33 +402,43 @@ void UiHelpers::styleSearchField(QLineEdit *field)
     if (!field)
         return;
     const QFontMetrics metrics(field->font());
-    field->setMinimumHeight(
-        qMax(DesignTokens::SearchFieldHeight,
-             qMax(DesignTokens::TouchTargetCompact,
-                  qMax(DesignTokens::IconRow + 2 * DesignTokens::SpaceXs,
-                       metrics.height() + 2 * DesignTokens::SpaceS))));
-    field->setTextMargins(DesignTokens::SpaceM, 0, DesignTokens::SpaceM, 0);
-    // One rounded field surface shared by the main window search, the
-    // command palette and the settings search. Palette roles only, so the
-    // border, text and placeholder keep the scheme's contrast.
-    field->setStyleSheet(
-        QStringLiteral("QLineEdit { background: palette(base); border: 1px solid palette(mid); "
-                       "border-radius: %1px; padding: %2px %3px; selection-background-color: "
-                       "palette(highlight); selection-color: palette(highlighted-text); }"
-                       "QLineEdit:focus { border: 1px solid palette(highlight); }")
-            .arg(DesignTokens::SearchRadius)
-            .arg(DesignTokens::SpaceS)
-            .arg(DesignTokens::SpaceM));
+    const auto apply = [field, metrics] {
+        field->setMinimumHeight(
+            qMax(DesignTokens::searchFieldHeight(),
+                 qMax(DesignTokens::TouchTargetCompact,
+                      qMax(DesignTokens::IconRow + 2 * DesignTokens::SpaceXs,
+                           metrics.height() + 2 * DesignTokens::SpaceS))));
+        field->setTextMargins(DesignTokens::SpaceM, 0, DesignTokens::SpaceM, 0);
+        // One rounded field surface shared by the main window search, the
+        // command palette and the settings search. Palette roles only, so the
+        // border, text and placeholder keep the scheme's contrast.
+        field->setStyleSheet(
+            QStringLiteral("QLineEdit { background: palette(base); border: 1px solid palette(mid); "
+                           "border-radius: %1px; padding: %2px %3px; selection-background-color: "
+                           "palette(highlight); selection-color: palette(highlighted-text); }"
+                           "QLineEdit:focus { border: 1px solid palette(highlight); }")
+                .arg(DesignTokens::searchRadius())
+                .arg(DesignTokens::SpaceS)
+                .arg(DesignTokens::SpaceM));
+    };
+    apply();
+    registerRestyle(field, apply);
 }
 
 QFrame *UiHelpers::makeSurface(QWidget *parent, int radiusPx)
 {
     auto *surface = new QFrame(parent);
     surface->setObjectName(QStringLiteral("surfaceFrame"));
-    surface->setStyleSheet(QStringLiteral("QFrame#surfaceFrame { background: palette(base); "
-                                         "border: 1px solid palette(mid); "
-                                         "border-radius: %1px; }")
-                               .arg(radiusPx));
+    // A negative radius means "follow the setting"; an explicit one is a design
+    // decision this surface keeps (e.g. a fully rounded avatar tile).
+    const auto apply = [surface, radiusPx] {
+        surface->setStyleSheet(QStringLiteral("QFrame#surfaceFrame { background: palette(base); "
+                                             "border: 1px solid palette(mid); "
+                                             "border-radius: %1px; }")
+                                   .arg(radiusPx < 0 ? DesignTokens::radiusL() : radiusPx));
+    };
+    apply();
+    registerRestyle(surface, apply);
     return surface;
 }
 
@@ -371,7 +447,7 @@ void UiHelpers::styleCommandButton(QToolButton *button, bool iconOnly)
     if (!button)
         return;
     button->setAutoRaise(true);
-    button->setMinimumHeight(DesignTokens::CommandBarHeight);
+    button->setMinimumHeight(DesignTokens::commandBarHeight());
     button->setIconSize(QSize(DesignTokens::IconM, DesignTokens::IconM));
     button->setToolButtonStyle(iconOnly ? Qt::ToolButtonIconOnly
                                        : Qt::ToolButtonTextBesideIcon);
@@ -382,22 +458,22 @@ void UiHelpers::stylePillButton(QToolButton *button, bool square)
 {
     if (!button)
         return;
-    button->setAutoRaise(false);
-    button->setCursor(Qt::PointingHandCursor);
+    // Flat tool button painted by the platform style. Breeze draws its own
+    // hover tint and checked fill, and Fusion its own quiet frame, so the
+    // button carries no stylesheet: a sheet would switch it to
+    // QStyleSheetStyle and hide exactly the native feedback we want.
+    button->setStyleSheet(QString());
+    button->setAutoRaise(true);
     button->setFocusPolicy(Qt::StrongFocus);
-    if (square) {
-        button->setFixedSize(DesignTokens::CommandBarHeight, DesignTokens::CommandBarHeight);
-        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    }
-    button->setStyleSheet(QStringLiteral(
-        "QToolButton { background: palette(base); border: 1px solid palette(mid); "
-        "border-radius: %1px; padding: 0 %2px; }"
-        "QToolButton:hover { background: palette(base); "
-        "border: 1px solid palette(highlight); }"
-        "QToolButton:pressed, QToolButton:checked { background: palette(highlight); "
-        "color: palette(highlighted-text); border: 1px solid palette(highlight); }")
-                                   .arg(DesignTokens::RadiusL)
-                                   .arg(DesignTokens::PillPaddingH));
+    const auto apply = [button, square] {
+        if (square) {
+            button->setFixedSize(DesignTokens::commandBarHeight(),
+                                 DesignTokens::commandBarHeight());
+            button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        }
+    };
+    apply();
+    registerRestyle(button, apply);
 }
 
 void UiHelpers::styleHairlineBar(QWidget *bar)
@@ -424,22 +500,29 @@ void UiHelpers::styleQuietTree(QTreeView *tree)
 {
     if (!tree)
         return;
-    tree->setStyleSheet(QStringLiteral(
-                            "QTreeView { border: none; background: transparent; }"
-                            "QTreeView::item { padding: %1px %2px; border-radius: %3px; "
-                            "min-height: %4px; }"
-                            "QTreeView::item:selected { background: palette(highlight); "
-                            "color: palette(highlighted-text); }")
-                            .arg(DesignTokens::ItemPaddingV)
-                            .arg(DesignTokens::SpaceS)
-                            .arg(DesignTokens::RadiusM)
-                            .arg(DesignTokens::TouchTargetCompact));
+    const auto apply = [tree] {
+        tree->setStyleSheet(QStringLiteral(
+                                "QTreeView { border: none; background: transparent; }"
+                                "QTreeView::item { padding: %1px %2px; border-radius: %3px; "
+                                "min-height: %4px; }"
+                                "QTreeView::item:selected { background: palette(highlight); "
+                                "color: palette(highlighted-text); }")
+                                .arg(DesignTokens::ItemPaddingV)
+                                .arg(DesignTokens::SpaceS)
+                                .arg(DesignTokens::radiusM())
+                                .arg(DesignTokens::TouchTargetCompact));
+    };
+    apply();
+    registerRestyle(tree, apply);
 }
 
 void UiHelpers::styleCommandPillButton(QToolButton *button, bool iconOnly)
 {
     if (!button)
         return;
+    // One flat, native tool-button language for the command bar: the metrics
+    // (height, icon size, text mode) come from styleCommandButton and the
+    // painting from the platform style (see stylePillButton).
     styleCommandButton(button, iconOnly);
     stylePillButton(button, false);
 }
@@ -458,6 +541,7 @@ QFrame *UiHelpers::makeCard(QWidget *parent)
 {
     auto *card = new QFrame(parent);
     card->setStyleSheet(cardStyle());
+    registerRestyle(card, [card] { card->setStyleSheet(cardStyle()); });
     card->setGraphicsEffect(cardShadow(card, false));
     return card;
 }
@@ -466,6 +550,7 @@ QFrame *UiHelpers::makePopupPanel(QWidget *parent)
 {
     auto *card = new QFrame(parent);
     card->setStyleSheet(cardStyle());
+    registerRestyle(card, [card] { card->setStyleSheet(cardStyle()); });
     card->setGraphicsEffect(cardShadow(card, true));
     return card;
 }
@@ -491,21 +576,27 @@ QString itemListStyle()
                           "background: palette(highlight); color: palette(highlighted-text); }")
         .arg(DesignTokens::SpaceXs)
         .arg(DesignTokens::SpaceS)
-        .arg(DesignTokens::RadiusL)
+        .arg(DesignTokens::radiusL())
         .arg(DesignTokens::TouchTargetCompact - 2 * DesignTokens::SpaceXs);
 }
 } // namespace
 
 void UiHelpers::styleItemList(QListWidget *list)
 {
-    if (list)
-        list->setStyleSheet(itemListStyle());
+    if (!list)
+        return;
+    const auto apply = [list] { list->setStyleSheet(itemListStyle()); };
+    apply();
+    registerRestyle(list, apply);
 }
 
 void UiHelpers::styleItemList(QListView *list)
 {
-    if (list)
-        list->setStyleSheet(itemListStyle());
+    if (!list)
+        return;
+    const auto apply = [list] { list->setStyleSheet(itemListStyle()); };
+    apply();
+    registerRestyle(list, apply);
 }
 
 void UiHelpers::styleSidebar(QListWidget *sidebar)
@@ -515,16 +606,20 @@ void UiHelpers::styleSidebar(QListWidget *sidebar)
     // Same quiet list as the shared item style, with a roomier row and a wider
     // gutter: the sidebar is navigation, so it should breathe more than a
     // transient row list.
-    sidebar->setStyleSheet(QStringLiteral(
-        "QListWidget { border: none; background: transparent; }"
-        "QListWidget::item { padding: %1px %2px; border-radius: %3px; "
-        "min-height: %4px; }"
-        "QListWidget::item:selected { background: palette(highlight); "
-        "color: palette(highlighted-text); }")
-        .arg(DesignTokens::ItemPaddingV)
-        .arg(DesignTokens::SpaceM)
-        .arg(DesignTokens::RadiusM)
-        .arg(DesignTokens::SidebarRowHeight));
+    const auto apply = [sidebar] {
+        sidebar->setStyleSheet(QStringLiteral(
+            "QListWidget { border: none; background: transparent; }"
+            "QListWidget::item { padding: %1px %2px; border-radius: %3px; "
+            "min-height: %4px; }"
+            "QListWidget::item:selected { background: palette(highlight); "
+            "color: palette(highlighted-text); }")
+            .arg(DesignTokens::ItemPaddingV)
+            .arg(DesignTokens::SpaceM)
+            .arg(DesignTokens::radiusM())
+            .arg(DesignTokens::sidebarRowHeight()));
+    };
+    apply();
+    registerRestyle(sidebar, apply);
 }
 
 void UiHelpers::applySidebarMode(QListWidget *sidebar, QBoxLayout *content, bool narrow,
@@ -609,11 +704,15 @@ QWidget *UiHelpers::makeChip(const QString &label, const QString &accessibleName
 
     // The compact shared radius keeps the filter chip aligned with list rows;
     // the Base fill (not Button) keeps it quiet on light and dark schemes.
-    chip->setStyleSheet(QStringLiteral("QWidget { background: palette(base); "
-                                       "border: 1px solid palette(mid); border-radius: %1px; }"
-                                       "QWidget:focus { border: 2px solid palette(highlight); }")
-                            .arg(DesignTokens::RadiusM));
-    chip->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    const auto apply = [chip] {
+        chip->setStyleSheet(QStringLiteral("QWidget { background: palette(base); "
+                                           "border: 1px solid palette(mid); border-radius: %1px; }"
+                                           "QWidget:focus { border: 2px solid palette(highlight); }")
+                                .arg(DesignTokens::radiusM()));
+        chip->setMinimumHeight(DesignTokens::TouchTargetCompact);
+    };
+    apply();
+    registerRestyle(chip, apply);
     return chip;
 }
 
@@ -626,14 +725,21 @@ QWidget *UiHelpers::makeEmptyState(const QString &iconName, const QString &title
     box->setObjectName(QStringLiteral("emptyStateCard"));
     // One card language for empty states: a Base panel with the shared hairline
     // and radius, no shadow (it sits inside the window, not above it).
-    box->setStyleSheet(QStringLiteral("QWidget#emptyStateCard { background: palette(base); "
-                                      "border: 1px solid palette(mid); "
-                                      "border-radius: %1px; }")
-                          .arg(DesignTokens::RadiusXl));
+    registerRestyle(box, [box] {
+        box->setStyleSheet(QStringLiteral("QWidget#emptyStateCard { background: palette(base); "
+                                          "border: 1px solid palette(mid); "
+                                          "border-radius: %1px; }")
+                               .arg(DesignTokens::radiusXl()));
+    });
+    restyleRegistry()[box]();
     box->setMaximumWidth(600);
     auto *layout = new QVBoxLayout(box);
-    layout->setContentsMargins(DesignTokens::SpaceSection, DesignTokens::SpaceSection,
-                               DesignTokens::SpaceSection, DesignTokens::SpaceSection);
+    const auto pad = [layout] {
+        layout->setContentsMargins(DesignTokens::cardPadding(), DesignTokens::cardPadding(),
+                                   DesignTokens::cardPadding(), DesignTokens::cardPadding());
+    };
+    pad();
+    registerRestyle(layout, pad);
     layout->setSpacing(DesignTokens::SpaceL);
     layout->setAlignment(Qt::AlignCenter);
 
@@ -701,9 +807,12 @@ QWidget *UiHelpers::makeToast(const QString &message, QWidget *parent,
         layout->addWidget(button);
     }
 
-    toast->setStyleSheet(QStringLiteral("QWidget { background: palette(window); "
-                                        "border: 1px solid palette(mid); border-radius: %1px; }")
-                             .arg(DesignTokens::RadiusXl));
+    registerRestyle(toast, [toast] {
+        toast->setStyleSheet(QStringLiteral("QWidget { background: palette(window); "
+                                            "border: 1px solid palette(mid); border-radius: %1px; }")
+                                 .arg(DesignTokens::radiusXl()));
+    });
+    restyleRegistry()[toast]();
     toast->setGraphicsEffect(cardShadow(toast, true));
     toast->setMaximumWidth(DesignTokens::ToastMaxWidth);
 
@@ -729,9 +838,13 @@ void UiHelpers::styleDialog(QDialog *dialog)
     QBoxLayout *layout = qobject_cast<QBoxLayout *>(dialog->layout());
     if (!layout)
         return;
-    layout->setContentsMargins(DesignTokens::WindowMargin, DesignTokens::WindowMargin,
-                               DesignTokens::WindowMargin, DesignTokens::WindowMargin);
-    layout->setSpacing(DesignTokens::SectionSpacing);
+    const auto apply = [layout] {
+        layout->setContentsMargins(DesignTokens::windowMargin(), DesignTokens::windowMargin(),
+                                   DesignTokens::windowMargin(), DesignTokens::windowMargin());
+        layout->setSpacing(DesignTokens::sectionSpacing());
+    };
+    apply();
+    registerRestyle(layout, apply);
 }
 
 void UiHelpers::styleDialogButtons(QDialogButtonBox *buttons)
@@ -755,10 +868,14 @@ void UiHelpers::styleFocusRing(QWidget *widget)
     widget->setFocusPolicy(Qt::StrongFocus);
     if (widget->objectName().isEmpty())
         widget->setObjectName(QStringLiteral("focusRingTarget"));
-    widget->setStyleSheet(
-        QStringLiteral("QWidget#%1:focus { border: %2px solid palette(highlight); }")
-            .arg(widget->objectName())
-            .arg(DesignTokens::FocusRingWidth));
+    const auto apply = [widget] {
+        widget->setStyleSheet(
+            QStringLiteral("QWidget#%1:focus { border: %2px solid palette(highlight); }")
+                .arg(widget->objectName())
+                .arg(DesignTokens::FocusRingWidth));
+    };
+    apply();
+    registerRestyle(widget, apply);
 }
 
 void UiHelpers::styleKeycap(QLabel *label)
@@ -768,12 +885,35 @@ void UiHelpers::styleKeycap(QLabel *label)
     // Monospace on a quiet palette surface: the one-off look the hotkeys page
     // used to hand-roll now lives here so any inline shortcut matches it.
     label->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    label->setStyleSheet(
-        QStringLiteral("font-family: monospace; background: palette(midlight); "
-                       "padding: %1px %2px; border-radius: %3px;")
-            .arg(DesignTokens::SpaceXs)
-            .arg(DesignTokens::SpaceS)
-            .arg(DesignTokens::RadiusS));
+    const auto apply = [label] {
+        label->setStyleSheet(
+            QStringLiteral("font-family: monospace; background: palette(midlight); "
+                           "padding: %1px %2px; border-radius: %3px;")
+                .arg(DesignTokens::SpaceXs)
+                .arg(DesignTokens::SpaceS)
+                .arg(DesignTokens::radiusS()));
+    };
+    apply();
+    registerRestyle(label, apply);
+}
+
+QWidget *UiHelpers::makeKeyHint(const QString &keys, const QString &label, QWidget *parent)
+{
+    auto *hint = new QWidget(parent);
+    auto *layout = new QHBoxLayout(hint);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(DesignTokens::SpaceXs);
+    auto *cap = new QLabel(keys, hint);
+    cap->setTextFormat(Qt::PlainText);
+    styleKeycap(cap);
+    layout->addWidget(cap);
+    auto *text = makeHint(label, hint, /*richText=*/false);
+    text->setTextFormat(Qt::PlainText);
+    layout->addWidget(text);
+    // The pair reads as one item; the children stay out of the focus chain.
+    hint->setAccessibleName(QObject::tr("%1: %2", "shortcut hint").arg(keys, label));
+    hint->setFocusPolicy(Qt::NoFocus);
+    return hint;
 }
 
 void UiHelpers::styleReferenceTable(QTableWidget *table)
@@ -826,14 +966,20 @@ QString UiHelpers::pseudoLong(const QString &text)
 QWidget *UiHelpers::makeSkeleton(QWidget *parent)
 {
     auto *widget = new QWidget(parent);
-    const QColor color = DesignTokens::skeletonBase(QApplication::palette());
-    widget->setStyleSheet(
-        QStringLiteral("QWidget { background: rgba(%1, %2, %3, %4); border-radius: %5px; }")
-            .arg(color.red())
-            .arg(color.green())
-            .arg(color.blue())
-            .arg(QString::number(color.alphaF(), 'f', 2))
-            .arg(DesignTokens::RadiusS));
+    // The wash is derived from the palette at restyle time, so a theme switch
+    // recolors the placeholder rows instead of leaving the previous scheme.
+    const auto apply = [widget] {
+        const QColor color = DesignTokens::skeletonBase(QApplication::palette());
+        widget->setStyleSheet(
+            QStringLiteral("QWidget { background: rgba(%1, %2, %3, %4); border-radius: %5px; }")
+                .arg(color.red())
+                .arg(color.green())
+                .arg(color.blue())
+                .arg(QString::number(color.alphaF(), 'f', 2))
+                .arg(DesignTokens::radiusS()));
+    };
+    apply();
+    registerRestyle(widget, apply);
     if (!reduceMotion()) {
         auto *effect = new QGraphicsOpacityEffect(widget);
         widget->setGraphicsEffect(effect);
@@ -880,6 +1026,28 @@ bool UiHelpers::reduceMotion()
     return g_reduceMotion;
 }
 
+namespace {
+int g_windowOpacityPercent = 100;
+constexpr char kFadingProperty[] = "egoFading";
+}
+
+void UiHelpers::setWindowOpacityPercent(int percent)
+{
+    g_windowOpacityPercent = qBound(60, percent, 100);
+}
+
+int UiHelpers::windowOpacityPercent()
+{
+    return g_windowOpacityPercent;
+}
+
+void UiHelpers::applyWindowOpacity(QWidget *window)
+{
+    if (!window || !window->isWindow())
+        return;
+    window->setWindowOpacity(windowOpacityPercent() / 100.0);
+}
+
 void UiHelpers::setReduceMotion(bool reduce)
 {
     g_reduceMotion = reduce;
@@ -897,8 +1065,10 @@ void UiHelpers::animate(QWidget *widget, MotionKind kind)
     if (g_reduceMotion) {
         // Skip motion entirely: leave the final state, never a mid-fade.
         // Preserve drop shadows (toast/popup cards) — only clear our own
-        // opacity effect back to opaque.
-        widget->setWindowOpacity(1.0);
+        // opacity effect back to opaque. A window lands on the configured
+        // opacity, not on full strength.
+        if (widget->isWindow())
+            applyWindowOpacity(widget);
         if (auto *opacity = qobject_cast<QGraphicsOpacityEffect *>(widget->graphicsEffect()))
             opacity->setOpacity(1.0);
         return;
@@ -915,13 +1085,20 @@ void UiHelpers::animate(QWidget *widget, MotionKind kind)
     if (kind == MotionKind::Fade) {
         if (isWindow) {
             // Top-level popups (quick-paste, palette): window opacity keeps the
-            // card shadow intact while the fade runs.
+            // card shadow intact while the fade runs. It ends at the configured
+            // window opacity, and the flag keeps a show-time apply from
+            // cutting the fade short.
+            const qreal target = windowOpacityPercent() / 100.0;
+            widget->setProperty(kFadingProperty, true);
             widget->setWindowOpacity(0.0);
             auto *animation = new QPropertyAnimation(widget, "windowOpacity", widget);
             animation->setDuration(duration);
             animation->setStartValue(0.0);
-            animation->setEndValue(1.0);
+            animation->setEndValue(target);
             animation->setEasingCurve(QEasingCurve::OutCubic);
+            QObject::connect(animation, &QAbstractAnimation::finished, widget, [widget] {
+                widget->setProperty(kFadingProperty, false);
+            });
             animation->start(QAbstractAnimation::DeleteWhenStopped);
         } else {
             // Layout-managed children: windowOpacity is a no-op for them, so

@@ -36,6 +36,19 @@ constexpr int kMaxBackupKeep = 100;
 // carefully sized list rows and toolbar.
 constexpr int kMinFontPointDelta = -2;
 constexpr int kMaxFontPointDelta = 6;
+// Corner radius: 0 is square, 12 keeps even the largest card short of a pill.
+constexpr int kMinCornerRadius = 0;
+constexpr int kMaxCornerRadius = 12;
+constexpr int kDefaultCornerRadius = 4;
+// Window opacity floor: below 60 % text stops being readable on a busy
+// desktop, so the slider cannot go there (100 % = fully opaque, the default).
+constexpr int kMinWindowOpacityPercent = 60;
+constexpr int kMaxWindowOpacityPercent = 100;
+// History row layouts (SettingsManager::rowStyle). "double" is the classic
+// preview + details row; anything unrecognized normalizes to it.
+constexpr auto kRowStyleSingle = "single";
+constexpr auto kRowStyleDouble = "double";
+constexpr auto kRowStyleExtended = "extended";
 constexpr qint64 kDefaultMaxItemBytes = 5 * 1024 * 1024; // 5 MiB
 constexpr qint64 kDefaultMaxImageBytes = 8 * 1024 * 1024; // 8 MiB
 constexpr qint64 kDefaultDiskCapBytes = 0; // unlimited
@@ -967,7 +980,49 @@ TextAppearance::Overrides SettingsManager::textAppearance() const
     overrides.customText = overrides.textColor.isValid();
     overrides.dimTextColor = QColor::fromString(dimTextColor());
     overrides.customDimText = overrides.dimTextColor.isValid();
+    overrides.accentColor = QColor::fromString(accentColor());
+    overrides.customAccent = overrides.accentColor.isValid();
     return overrides;
+}
+
+QString SettingsManager::accentColor() const
+{
+    return normalizedColor(m_config->group(kGroupUi).readEntry("AccentColor", QString()));
+}
+
+void SettingsManager::setAccentColor(const QString &color)
+{
+    m_config->group(kGroupUi).writeEntry("AccentColor", normalizedColor(color));
+    save();
+}
+
+int SettingsManager::cornerRadius() const
+{
+    return qBound(kMinCornerRadius,
+                  m_config->group(kGroupUi).readEntry("CornerRadius", kDefaultCornerRadius),
+                  kMaxCornerRadius);
+}
+
+void SettingsManager::setCornerRadius(int px)
+{
+    m_config->group(kGroupUi).writeEntry("CornerRadius",
+                                         qBound(kMinCornerRadius, px, kMaxCornerRadius));
+    save();
+}
+
+int SettingsManager::windowOpacityPercent() const
+{
+    return qBound(kMinWindowOpacityPercent,
+                  m_config->group(kGroupUi).readEntry("WindowOpacity", kMaxWindowOpacityPercent),
+                  kMaxWindowOpacityPercent);
+}
+
+void SettingsManager::setWindowOpacityPercent(int percent)
+{
+    m_config->group(kGroupUi).writeEntry(
+        "WindowOpacity",
+        qBound(kMinWindowOpacityPercent, percent, kMaxWindowOpacityPercent));
+    save();
 }
 
 bool SettingsManager::toolbarIconOnly() const
@@ -1118,6 +1173,23 @@ void SettingsManager::setListDensity(const QString &density)
     if (v != QLatin1String("compact") && v != QLatin1String("spacious"))
         v = QStringLiteral("comfortable");
     m_config->group(kGroupUi).writeEntry("ListDensity", v);
+    save();
+}
+
+QString SettingsManager::rowStyle() const
+{
+    const QString v = m_config->group(kGroupUi).readEntry("RowStyle", QString::fromLatin1(kRowStyleDouble));
+    if (v == QLatin1String(kRowStyleSingle) || v == QLatin1String(kRowStyleExtended))
+        return v;
+    return QString::fromLatin1(kRowStyleDouble);
+}
+
+void SettingsManager::setRowStyle(const QString &style)
+{
+    QString v = style;
+    if (v != QLatin1String(kRowStyleSingle) && v != QLatin1String(kRowStyleExtended))
+        v = QString::fromLatin1(kRowStyleDouble);
+    m_config->group(kGroupUi).writeEntry("RowStyle", v);
     save();
 }
 
@@ -1404,7 +1476,11 @@ void SettingsManager::resetPageToDefaults(SettingsPage page)
         setFontPointDelta(0);
         setTextColor(QString());
         setDimTextColor(QString());
+        setAccentColor(QString());
+        setCornerRadius(kDefaultCornerRadius);
+        setWindowOpacityPercent(kMaxWindowOpacityPercent);
         setListDensity(QStringLiteral("comfortable"));
+        setRowStyle(QString::fromLatin1(kRowStyleDouble));
         setTimestampStyle(QStringLiteral("relative"));
         setClock24h(true);
         setToolbarIconOnly(false);
@@ -1725,6 +1801,9 @@ QJsonObject SettingsManager::exportToJson() const
     root.insert(QStringLiteral("fontPointDelta"), fontPointDelta());
     root.insert(QStringLiteral("textColor"), textColor());
     root.insert(QStringLiteral("dimTextColor"), dimTextColor());
+    root.insert(QStringLiteral("accentColor"), accentColor());
+    root.insert(QStringLiteral("cornerRadius"), cornerRadius());
+    root.insert(QStringLiteral("windowOpacityPercent"), windowOpacityPercent());
     root.insert(QStringLiteral("toolbarIconOnly"), toolbarIconOnly());
     root.insert(QStringLiteral("reduceMotion"), reduceMotion());
     root.insert(QStringLiteral("timelineEnabled"), timelineEnabled());
@@ -1737,6 +1816,7 @@ QJsonObject SettingsManager::exportToJson() const
     root.insert(QStringLiteral("pasteAsPlainText"), pasteAsPlainText());
     root.insert(QStringLiteral("portalPasteEnabled"), portalPasteEnabled());
     root.insert(QStringLiteral("listDensity"), listDensity());
+    root.insert(QStringLiteral("rowStyle"), rowStyle());
     root.insert(QStringLiteral("sortMode"), sortMode());
     root.insert(QStringLiteral("searchScope"), searchScope());
     root.insert(QStringLiteral("recentSearches"), stringListToJson(recentSearches()));
@@ -1918,6 +1998,12 @@ bool SettingsManager::importFromJson(const QJsonObject &root, QString *error)
         setTextColor(getString("textColor"));
     if (has("dimTextColor"))
         setDimTextColor(getString("dimTextColor"));
+    if (has("accentColor"))
+        setAccentColor(getString("accentColor"));
+    if (has("cornerRadius"))
+        setCornerRadius(getInt("cornerRadius"));
+    if (has("windowOpacityPercent"))
+        setWindowOpacityPercent(getInt("windowOpacityPercent"));
     if (has("toolbarIconOnly"))
         setToolbarIconOnly(getBool("toolbarIconOnly"));
     if (has("reduceMotion"))
@@ -1944,6 +2030,8 @@ bool SettingsManager::importFromJson(const QJsonObject &root, QString *error)
         setPortalPasteEnabled(getBool("portalPasteEnabled"));
     if (has("listDensity"))
         setListDensity(getString("listDensity"));
+    if (has("rowStyle"))
+        setRowStyle(getString("rowStyle"));
     if (has("sortMode"))
         setSortMode(getInt("sortMode"));
     if (has("searchScope"))

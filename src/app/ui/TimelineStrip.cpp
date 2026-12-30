@@ -540,23 +540,23 @@ void TimelineStrip::paintEvent(QPaintEvent *)
         const QRect bar = barRect(i);
         p.setPen(Qt::NoPen);
         p.setBrush(DesignTokens::timelineBarColor(palette(), state));
-        p.drawRoundedRect(bar, DesignTokens::RadiusS, DesignTokens::RadiusS);
+        p.drawRoundedRect(bar, DesignTokens::radiusS(), DesignTokens::radiusS());
         if (state.selected) {
             // The clicked bar stays marked while the list is filtered by it.
             QColor outline = palette().color(QPalette::WindowText);
             outline.setAlpha(90);
             p.setPen(QPen(outline, 1));
             p.setBrush(Qt::NoBrush);
-            p.drawRoundedRect(bar.adjusted(-1, -1, 1, 1), DesignTokens::RadiusS,
-                              DesignTokens::RadiusS);
+            p.drawRoundedRect(bar.adjusted(-1, -1, 1, 1), DesignTokens::radiusS(),
+                              DesignTokens::radiusS());
         }
         if (hasFocus() && i == m_focusedBar) {
             // Keyboard cursor: theme Highlight ring, same language as inputs.
             p.setPen(QPen(DesignTokens::focusRingColor(palette()),
                           DesignTokens::FocusRingWidth));
             p.setBrush(Qt::NoBrush);
-            p.drawRoundedRect(bar.adjusted(-2, -2, 2, 2), DesignTokens::RadiusL,
-                              DesignTokens::RadiusL);
+            p.drawRoundedRect(bar.adjusted(-2, -2, 2, 2), DesignTokens::radiusL(),
+                              DesignTokens::radiusL());
         }
 
         // Day label, in the same font the rest of the UI uses (one step below).

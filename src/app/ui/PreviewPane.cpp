@@ -135,8 +135,8 @@ PreviewPane::PreviewPane(QWidget *parent)
     connect(m_metaLabel, &QLabel::linkActivated, this, [this](const QString &link) {
         confirmAndOpenExternalUrl(this, QUrl(link));
     });
-    m_metaLabel->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceS,
-                                   DesignTokens::SpaceM, DesignTokens::SpaceM);
+    m_metaLabel->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceXs,
+                                   DesignTokens::SpaceM, DesignTokens::SpaceS);
     layout->addWidget(m_metaLabel);
 
     // U11 skeleton overlay: covers the stack while content loads.
@@ -173,8 +173,8 @@ void PreviewPane::buildHeaderBar()
     // and the rule is the only separator between them and the content.
     UiHelpers::styleHairlineBar(m_headerBar);
     auto *bar = new QHBoxLayout(m_headerBar);
-    bar->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceS,
-                           DesignTokens::SpaceL, DesignTokens::SpaceS);
+    bar->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceXs,
+                           DesignTokens::SpaceM, DesignTokens::SpaceXs);
     bar->setSpacing(DesignTokens::SpaceS);
 
     auto styleAction = [&](QToolButton *button) {
@@ -286,8 +286,8 @@ void PreviewPane::buildTransformBar()
     m_transformBar->setObjectName(QStringLiteral("previewTransformBar"));
     UiHelpers::styleHairlineBar(m_transformBar);
     auto *bar = new QHBoxLayout(m_transformBar);
-    bar->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceS,
-                           DesignTokens::SpaceL, DesignTokens::SpaceS);
+    bar->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceXs,
+                           DesignTokens::SpaceM, DesignTokens::SpaceXs);
     bar->setSpacing(DesignTokens::SpaceS);
 
     auto styleAction = [&](QToolButton *button) {
@@ -498,7 +498,7 @@ QWidget *PreviewPane::pageText()
     m_textEdit->setStyleSheet(QStringLiteral(
         "QPlainTextEdit { border: none; background: palette(base); "
         "padding: %1px %2px; }")
-        .arg(DesignTokens::SpacePage)
+        .arg(DesignTokens::pageMargin())
         .arg(DesignTokens::SpaceL * 2));
     m_highlighter = new CodePreviewHighlighter(m_textEdit->document());
     layout->addWidget(m_textEdit);
@@ -531,8 +531,8 @@ QWidget *PreviewPane::pageImage()
     m_imageBar->setObjectName(QStringLiteral("previewImageBar"));
     UiHelpers::styleHairlineBar(m_imageBar);
     auto *bar = new QHBoxLayout(m_imageBar);
-    bar->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceS,
-                           DesignTokens::SpaceL, DesignTokens::SpaceS);
+    bar->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceXs,
+                           DesignTokens::SpaceM, DesignTokens::SpaceXs);
     bar->setSpacing(DesignTokens::SpaceS);
     auto *zoomOut = new QToolButton(m_imageBar);
     zoomOut->setMinimumHeight(DesignTokens::TouchTargetCompact);
@@ -711,7 +711,7 @@ void PreviewPane::updateBlurOverlay()
                                    "QLabel { background: palette(window); "
                                    "border: 1px solid palette(mid); border-radius: %1px; }"
                                    "QLabel:focus { border: %2px solid palette(highlight); }")
-                                   .arg(DesignTokens::RadiusL)
+                                   .arg(DesignTokens::radiusL())
                                    .arg(DesignTokens::FocusRingWidth));
     m_blurLabel->raise();
     m_blurLabel->show();
@@ -1004,7 +1004,7 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
                         // is resolved here instead of silently doing nothing.
                         swatchesList << QStringLiteral("<span style=\"background:%1; border:1px solid %2; padding:0 %4px; margin-right:%5px; border-radius:%3px;\">%1</span>")
                                             .arg(c, borderColor)
-                                            .arg(DesignTokens::RadiusM)
+                                            .arg(DesignTokens::radiusM())
                                             .arg(DesignTokens::SpaceS)
                                             .arg(DesignTokens::SpaceXs);
                     }

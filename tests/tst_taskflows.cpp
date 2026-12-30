@@ -16,6 +16,7 @@
 #include "PreviewPane.h"
 #include "SettingsDialog.h"
 #include "SettingsManager.h"
+#include "UiHelpers.h"
 #include "StorageManager.h"
 #include "TimelineStrip.h"
 
@@ -24,6 +25,7 @@
 #include <QApplication>
 #include <QItemSelectionModel>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QLabel>
@@ -34,7 +36,9 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSignalSpy>
+#include <QSpinBox>
 #include <QSqlQuery>
 #include <QStackedWidget>
 #include <QTemporaryDir>
@@ -151,6 +155,8 @@ private slots:
     void flow3PaletteEscapeRestoresFocusAndEmptySelectionNoOps();
     void flow4PinGroupDeleteUndoAndDeletedGroupFilter();
     void flow5SettingsSearchEscapeAndRestorePage();
+    void flowAppearanceKnobsApplyInstantlyAndPersist();
+    void appearancePageIsKeyboardReachable();
     void flow6RestoreMissingBackupWarnsBeforeOverwrite();
     void focusAreasAndModalFocusRestoration();
     void cheatsheetAndSearchShortcutsWorkFromFocusedViews();
@@ -414,6 +420,150 @@ void TestTaskFlows::flow4PinGroupDeleteUndoAndDeletedGroupFilter()
     QVERIFY(env.ctx->storage()->fetchFull(id1, &restored));
     QVERIFY(restored.pinned);
     QVERIFY(env.ctx->bookmarks()->groupIdsForEntry(id1).contains(keepId));
+}
+
+void TestTaskFlows::flowAppearanceKnobsApplyInstantlyAndPersist()
+{
+    IsolatedContext env;
+    QVERIFY(env.init());
+
+    SettingsDialog dialog(*env.ctx);
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    SettingsManager *settings = env.ctx->settings();
+
+    // Corner radius, density, preview style, opacity and accent all save the
+    // moment their control changes — no Apply needed — and reset with the page.
+    QSpinBox *radius = nullptr;
+    QSpinBox *opacity = nullptr;
+    for (QSpinBox *spin : dialog.findChildren<QSpinBox *>()) {
+        if (spin->accessibleName() == SettingsDialog::tr("Corner radius"))
+            radius = spin;
+        if (spin->accessibleName() == SettingsDialog::tr("Window opacity"))
+            opacity = spin;
+    }
+    QVERIFY(radius && opacity);
+    QSignalSpy changed(settings, &SettingsManager::changed);
+    radius->setValue(9);
+    QCOMPARE(settings->cornerRadius(), 9);
+    opacity->setValue(85);
+    QCOMPARE(settings->windowOpacityPercent(), 85);
+    QCOMPARE(UiHelpers::windowOpacityPercent(), 85); // applied at once
+    QCOMPARE(changed.count(), 2);
+
+    QComboBox *density = nullptr;
+    QComboBox *rowStyle = nullptr;
+    QComboBox *accent = nullptr;
+    for (QComboBox *combo : dialog.findChildren<QComboBox *>()) {
+        if (combo->accessibleName() == SettingsDialog::tr("Layout density"))
+            density = combo;
+        if (combo->accessibleName() == SettingsDialog::tr("Item preview style"))
+            rowStyle = combo;
+        if (combo->accessibleName() == SettingsDialog::tr("Accent color"))
+            accent = combo;
+    }
+    QVERIFY(density && rowStyle && accent);
+    density->setCurrentIndex(density->findData(QStringLiteral("compact")));
+    QCOMPARE(settings->listDensity(), QStringLiteral("compact"));
+    rowStyle->setCurrentIndex(rowStyle->findData(QStringLiteral("extended")));
+    QCOMPARE(settings->rowStyle(), QStringLiteral("extended"));
+
+    // A top-level window shown while a non-default opacity is stored gets it.
+    QWidget window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    // The platform window stores the opacity in 8-bit steps (85 % → 216/255).
+    QVERIFY(qAbs(window.windowOpacity() - 0.85) < 0.01);
+    opacity->setValue(100);
+    QCOMPARE(window.windowOpacity(), 1.0); // open windows follow the change
+
+    // The settings survive a fresh manager reading the same config file.
+    {
+        SettingsManager reloaded;
+        QCOMPARE(reloaded.cornerRadius(), 9);
+        QCOMPARE(reloaded.listDensity(), QStringLiteral("compact"));
+        QCOMPARE(reloaded.rowStyle(), QStringLiteral("extended"));
+    }
+
+    // Reset puts the page back to its defaults and the controls follow.
+    QPushButton *reset = nullptr;
+    for (QPushButton *button : dialog.findChildren<QPushButton *>()) {
+        if (button->accessibleName() == SettingsDialog::tr("Reset Appearance page to defaults"))
+            reset = button;
+    }
+    QVERIFY(reset);
+    QTest::mouseClick(reset, Qt::LeftButton);
+    QCOMPARE(settings->cornerRadius(), 4);
+    QCOMPARE(settings->listDensity(), QStringLiteral("comfortable"));
+    QCOMPARE(settings->rowStyle(), QStringLiteral("double"));
+    QCOMPARE(settings->windowOpacityPercent(), 100);
+    QCOMPARE(radius->value(), 4); // the controls re-read the stored values
+    QCOMPARE(density->currentData().toString(), QStringLiteral("comfortable"));
+    // Leave the shared token state where the other cases expect it.
+    DesignTokens::setDensity(DesignTokens::Density::Comfortable);
+    DesignTokens::setCornerRadius(4);
+}
+
+void TestTaskFlows::appearancePageIsKeyboardReachable()
+{
+    IsolatedContext env;
+    QVERIFY(env.init());
+    SettingsDialog dialog(*env.ctx);
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+
+    // Every control on the Appearance page takes keyboard focus (no NoFocus
+    // strays), and Tab from the first control walks a chain of focused
+    // controls that all belong to the dialog without leaving it.
+    QWidget *appearancePage = nullptr;
+    for (QWidget *widget : dialog.findChildren<QWidget *>()) {
+        if (widget->objectName().isEmpty() && widget->layout()
+            && widget->findChildren<QComboBox *>().size() > 4) {
+            appearancePage = widget;
+            break;
+        }
+    }
+    QVERIFY(appearancePage);
+    const QList<QWidget *> controls = appearancePage->findChildren<QWidget *>();
+    int interactive = 0;
+    for (QWidget *widget : controls) {
+        const bool isControl = qobject_cast<QComboBox *>(widget) || qobject_cast<QSpinBox *>(widget)
+            || qobject_cast<QAbstractButton *>(widget) || qobject_cast<QLineEdit *>(widget);
+        if (!isControl || !widget->isEnabled())
+            continue;
+        ++interactive;
+        QVERIFY2(widget->focusPolicy() != Qt::NoFocus, qPrintable(widget->metaObject()->className()));
+    }
+    QVERIFY(interactive >= 15);
+
+    // Tab through: focus never escapes the modal dialog, and every stop is a
+    // control with a name or label an assistive technology can announce.
+    QComboBox *first = appearancePage->findChild<QComboBox *>();
+    QVERIFY(first);
+    first->setFocus();
+    QWidget *previous = first;
+    for (int step = 0; step < 40; ++step) {
+        QTest::keyClick(&dialog, Qt::Key_Tab);
+        QWidget *focused = QApplication::focusWidget();
+        QVERIFY(focused);
+        QVERIFY(focused == &dialog || focused->window() == &dialog);
+        if (focused->accessibleName().isEmpty() && focused->accessibleDescription().isEmpty()
+            && focused->toolTip().isEmpty() && focused->windowTitle().isEmpty()) {
+            // Buttons and checkboxes carry their text; combos and spins on this
+            // page carry an accessible name or a tooltip with the same text.
+            // ... and the page's scroll area names itself as such.
+            QVERIFY2(qobject_cast<QPushButton *>(focused) || qobject_cast<QCheckBox *>(focused)
+                         || (qobject_cast<QScrollArea *>(focused)
+                             && !focused->accessibleName().isEmpty()),
+                     qPrintable(QString::fromLatin1(focused->metaObject()->className())));
+        }
+        previous = focused;
+    }
+    Q_UNUSED(previous);
+
+    // Escape closes the dialog; the appearance choices already applied stay.
+    QTest::keyClick(&dialog, Qt::Key_Escape);
+    QVERIFY(!dialog.isVisible());
 }
 
 void TestTaskFlows::flow5SettingsSearchEscapeAndRestorePage()

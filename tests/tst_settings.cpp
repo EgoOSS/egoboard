@@ -4,6 +4,7 @@
 #include "IconThemeIndex.h"
 #include "SensitiveDataDetector.h"
 #include "SettingsManager.h"
+#include "TextAppearance.h"
 #include "SystemThemeWatcher.h"
 
 #include <KConfig>
@@ -55,6 +56,8 @@ private slots:
     void themeFingerprintKnownLimitPastFirstWindow();
     void themeIgnoresSiblingConfigChurn();
     void textReadabilitySettings();
+    void appearanceKnobsPersistAndNormalize();
+    void accentOverridesHighlightAndKeepsTextReadable();
     void autostartEntryPointsAtThisBinary();
     void autostartCommandCanPointAtAnAppImage();
     void persistsAcrossInstances();
@@ -551,6 +554,113 @@ void TestSettings::textReadabilitySettings()
     // Clearing a color goes back to following the scheme.
     settings.setTextColor(QString());
     QVERIFY(!settings.textAppearance().customText);
+}
+
+void TestSettings::appearanceKnobsPersistAndNormalize()
+{
+    SettingsManager settings;
+
+    // Defaults keep the KDE-native look: scheme accent, subtle radius, opaque
+    // windows and the classic two-line row.
+    QCOMPARE(settings.accentColor(), QString());
+    QCOMPARE(settings.cornerRadius(), 4);
+    QCOMPARE(settings.windowOpacityPercent(), 100);
+    QCOMPARE(settings.rowStyle(), QStringLiteral("double"));
+    QVERIFY(!settings.textAppearance().customAccent);
+
+    settings.setAccentColor(QStringLiteral("#1d99f3"));
+    settings.setCornerRadius(9);
+    settings.setWindowOpacityPercent(85);
+    settings.setRowStyle(QStringLiteral("single"));
+    QCOMPARE(settings.accentColor(), QStringLiteral("#1d99f3"));
+    QCOMPARE(settings.cornerRadius(), 9);
+    QCOMPARE(settings.windowOpacityPercent(), 85);
+    QCOMPARE(settings.rowStyle(), QStringLiteral("single"));
+    const TextAppearance::Overrides overrides = settings.textAppearance();
+    QVERIFY(overrides.customAccent);
+    QCOMPARE(overrides.accentColor, QColor(0x1d, 0x99, 0xf3));
+
+    // Out-of-range and garbage values collapse to the accepted range/default,
+    // never to something that could hide the UI.
+    settings.setCornerRadius(-5);
+    QCOMPARE(settings.cornerRadius(), 0);
+    settings.setCornerRadius(99);
+    QCOMPARE(settings.cornerRadius(), 12);
+    settings.setWindowOpacityPercent(1);
+    QCOMPARE(settings.windowOpacityPercent(), 60);
+    settings.setWindowOpacityPercent(140);
+    QCOMPARE(settings.windowOpacityPercent(), 100);
+    settings.setRowStyle(QStringLiteral("sideways"));
+    QCOMPARE(settings.rowStyle(), QStringLiteral("double"));
+    settings.setAccentColor(QStringLiteral("blue-ish"));
+    QCOMPARE(settings.accentColor(), QString());
+    QVERIFY(!settings.textAppearance().customAccent);
+
+    // Persisted across instances (the config file is the source of truth).
+    settings.setCornerRadius(7);
+    settings.setRowStyle(QStringLiteral("extended"));
+    settings.setWindowOpacityPercent(90);
+    {
+        SettingsManager reloaded;
+        QCOMPARE(reloaded.cornerRadius(), 7);
+        QCOMPARE(reloaded.rowStyle(), QStringLiteral("extended"));
+        QCOMPARE(reloaded.windowOpacityPercent(), 90);
+    }
+
+    // Export/import carries them along, unknown keys stay ignored.
+    const QJsonObject exported = settings.exportToJson();
+    QCOMPARE(exported.value(QStringLiteral("cornerRadius")).toInt(), 7);
+    QCOMPARE(exported.value(QStringLiteral("rowStyle")).toString(), QStringLiteral("extended"));
+    QCOMPARE(exported.value(QStringLiteral("windowOpacityPercent")).toInt(), 90);
+    SettingsManager target;
+    target.setCornerRadius(2);
+    QJsonObject partial;
+    partial.insert(QStringLiteral("format"), SettingsManager::settingsFormatTag());
+    partial.insert(QStringLiteral("version"), SettingsManager::settingsFormatVersion());
+    partial.insert(QStringLiteral("accentColor"), QStringLiteral("#abcdef"));
+    QSignalSpy spy(&target, &SettingsManager::changed);
+    QVERIFY(target.importFromJson(partial));
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(target.accentColor(), QStringLiteral("#abcdef"));
+    QCOMPARE(target.cornerRadius(), 2); // absent from the file: untouched
+    QVERIFY(target.importFromJson(exported));
+    QCOMPARE(target.cornerRadius(), 7);
+    QCOMPARE(target.rowStyle(), QStringLiteral("extended"));
+    QCOMPARE(target.windowOpacityPercent(), 90);
+}
+
+void TestSettings::accentOverridesHighlightAndKeepsTextReadable()
+{
+    // The scheme's own palette: white surfaces, Breeze-like blue selection
+    // with white text on it.
+    QPalette scheme;
+    scheme.setColor(QPalette::Window, Qt::white);
+    scheme.setColor(QPalette::Base, Qt::white);
+    scheme.setColor(QPalette::Highlight, Qt::blue);
+    scheme.setColor(QPalette::HighlightedText, Qt::white);
+    const QColor accent(0x1d, 0x99, 0xf3);
+
+    QPalette result = TextAppearance::applyOverrides(scheme, {});
+    QCOMPARE(result.color(QPalette::Highlight), scheme.color(QPalette::Highlight));
+
+    TextAppearance::Overrides overrides;
+    overrides.customAccent = true;
+    overrides.accentColor = accent;
+    result = TextAppearance::applyOverrides(scheme, overrides);
+
+    // Active and Inactive follow the accent; Disabled keeps the scheme's muted
+    // selection so a disabled control still reads as disabled.
+    QCOMPARE(result.color(QPalette::Active, QPalette::Highlight), accent);
+    QCOMPARE(result.color(QPalette::Inactive, QPalette::Highlight), accent);
+    QCOMPARE(result.color(QPalette::Disabled, QPalette::Highlight),
+             scheme.color(QPalette::Disabled, QPalette::Highlight));
+    // Text on the accent stays at the body-text contrast floor.
+    QVERIFY(TextAppearance::contrastRatio(result.color(QPalette::HighlightedText), accent)
+            >= TextAppearance::kTextContrastRatio);
+    // Links follow the accent but are pushed readable against the surfaces.
+    const QColor link = result.color(QPalette::Link);
+    QVERIFY(TextAppearance::contrastRatio(link, scheme.color(QPalette::Base))
+            >= TextAppearance::kTextContrastRatio);
 }
 
 void TestSettings::autostartEntryPointsAtThisBinary()
@@ -1290,6 +1400,10 @@ void TestSettings::resetAppearanceRestoresDefaults()
     settings.setTextColor(QStringLiteral("#123456"));
     settings.setDimTextColor(QStringLiteral("#654321"));
     settings.setListDensity(QStringLiteral("compact"));
+    settings.setRowStyle(QStringLiteral("extended"));
+    settings.setAccentColor(QStringLiteral("#abcdef"));
+    settings.setCornerRadius(10);
+    settings.setWindowOpacityPercent(70);
     settings.setTimestampStyle(QStringLiteral("absolute"));
     settings.setClock24h(false);
     settings.setToolbarIconOnly(true);
@@ -1311,6 +1425,10 @@ void TestSettings::resetAppearanceRestoresDefaults()
     QCOMPARE(settings.textColor(), QString());
     QCOMPARE(settings.dimTextColor(), QString());
     QCOMPARE(settings.listDensity(), QStringLiteral("comfortable"));
+    QCOMPARE(settings.rowStyle(), QStringLiteral("double"));
+    QCOMPARE(settings.accentColor(), QString());
+    QCOMPARE(settings.cornerRadius(), 4);
+    QCOMPARE(settings.windowOpacityPercent(), 100);
     QCOMPARE(settings.timestampStyle(), QStringLiteral("relative"));
     QVERIFY(settings.clock24h());
     QVERIFY(!settings.toolbarIconOnly());

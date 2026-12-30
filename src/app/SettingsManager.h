@@ -204,11 +204,26 @@ public:
     void setDimTextColor(const QString &color);
     // Everything the theme applier needs to keep the UI readable.
     TextAppearance::Overrides textAppearance() const;
+    // Accent color ("#rrggbb", empty = the color scheme's own selection color).
+    // Painted through the Highlight role, so every selection, focus ring, icon
+    // tile and timeline bar follows it; stored in the text overrides.
+    QString accentColor() const;
+    void setAccentColor(const QString &color);
     bool toolbarIconOnly() const; // main-window toolbar buttons show icons only
     void setToolbarIconOnly(bool iconOnly);
     // Skips the (already capped) popup fades and the timeline hover transition.
     bool reduceMotion() const;
     void setReduceMotion(bool reduce);
+
+    // Base corner radius of every framed surface (cards, fields, pills) in px,
+    // 0 = square. The smaller radii are derived from it (see DesignTokens).
+    int cornerRadius() const;
+    void setCornerRadius(int px);
+
+    // Opacity of every top-level window in percent; 100 = opaque. Applied by
+    // ApplicationContext as windows appear, so no window needs to know about it.
+    int windowOpacityPercent() const;
+    void setWindowOpacityPercent(int percent);
 
     // Timeline strip (14-day histogram) above the history list
     bool timelineEnabled() const;
@@ -243,9 +258,18 @@ public:
     bool portalPasteEnabled() const;
     void setPortalPasteEnabled(bool enabled);
 
-    // History list density: "compact" | "comfortable" | "spacious"
+    // Interface density: "compact" | "comfortable" | "spacious". One knob for
+    // the window margins, the control heights and the history rows together.
+    // The stored key keeps its historical name (ListDensity) so an existing
+    // preference carries over unchanged.
     QString listDensity() const;
     void setListDensity(const QString &density);
+
+    // History row layout: "single" (preview + details on one line), "double"
+    // (preview, then a details line — the default) or "extended" (a two-line
+    // preview, then the details).
+    QString rowStyle() const;
+    void setRowStyle(const QString &style);
 
     // History list sort order: 0 = newest, 1 = oldest, 2 = most used
     int sortMode() const; // 0..2, invalid values normalize to 0

@@ -74,6 +74,9 @@ private:
     // bar, chips, timeline, list, preview), not the construction order — the
     // command bar is built after the list it sits above.
     void applyTabOrder();
+    // Status-bar count of the entries the current filter lists (and how many
+    // of them are selected); re-run on every model or selection change.
+    void updateStatusCount();
     // Responsive shell (R1): Wide = list + preview side-by-side, Medium =
     // preview bottom drawer, Narrow = single pane + preview dialog/drawer.
     void applyResponsiveMode(int width);
@@ -158,6 +161,7 @@ private:
     QHBoxLayout *m_chipLayout = nullptr;
     QWidget *m_bulkBar = nullptr; // R2: bulk actions for multi-select
     QLabel *m_bulkCount = nullptr;
+    QLabel *m_statusCount = nullptr;
     QWidget *m_emptyHint = nullptr; // U13 empty state over the list viewport
     QWidget *m_listSkeleton = nullptr; // U11 shimmer rows while the first page loads
     void showListSkeleton();

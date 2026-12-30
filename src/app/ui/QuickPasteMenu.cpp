@@ -77,7 +77,7 @@ public:
                 QRect(option.rect.left(), option.rect.top() + DesignTokens::SpaceS,
                       DesignTokens::RowAccentWidth,
                       option.rect.height() - 2 * DesignTokens::SpaceS),
-                DesignTokens::RadiusS, DesignTokens::RadiusS);
+                DesignTokens::radiusS(), DesignTokens::radiusS());
         }
         const int left = option.rect.left() + DesignTokens::SpaceS;
         const int top = option.rect.top();
@@ -106,7 +106,7 @@ public:
                          DesignTokens::IconTileSize, DesignTokens::IconTileSize);
         painter->setPen(Qt::NoPen);
         painter->setBrush(DesignTokens::iconTileFill(option.palette, selected));
-        painter->drawRoundedRect(tile, DesignTokens::RadiusL, DesignTokens::RadiusL);
+        painter->drawRoundedRect(tile, DesignTokens::radiusL(), DesignTokens::radiusL());
         const QIcon icon = index.data(Qt::DecorationRole).value<QIcon>();
         if (!icon.isNull())
             icon.paint(painter,

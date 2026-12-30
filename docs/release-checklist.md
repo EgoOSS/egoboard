@@ -81,9 +81,13 @@ in force.
   narrow drawer; the long grandchild name elided (`Egobo…`) while all digits
   stayed visible. Assignment/removal updates remain covered by the offscreen
   `tst_uidesign`/`tst_bookmarks` checks.
-- Command bar (toolbar pill treatment): at 100%, 125% and 150%, confirm every
-  action has a distinct visible button frame, More stays labeled, and no control
-  clips or overflows at wide, medium and narrow window widths.
+- Command bar (flat native tool buttons): at 100%, 125% and 150%, confirm every
+  action shows a hover tint and a checked fill drawn by the widget style, the
+  keyboard focus ring is visible on each button, More stays labeled, and no
+  control clips or overflows at wide, medium and narrow window widths. Also walk
+  Settings ▸ Appearance through its three densities, 0 and 12 px corner radius,
+  a custom accent color and each item preview style, and confirm open windows
+  follow each change at once.
 - Settings ▸ Diagnostics (P7-17): refresh the report and confirm capture,
   privacy, OCR, automatic-backup and portal values match Settings; optional
   subsystem availability agrees with the fallback shown by its UI. PipeWire

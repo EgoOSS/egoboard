@@ -22,6 +22,7 @@
 #include "StorageManager.h"
 #include "SystemThemeWatcher.h"
 #include "ThemeManager.h"
+#include "ui/DesignTokens.h"
 #include "TrayController.h"
 #include "VacuumWorker.h"
 #include "EncryptionManager.h"
@@ -319,6 +320,35 @@ ApplicationContext::ApplicationContext(const QString &databasePath, bool fullGui
     connect(m_ocr, &OcrWorker::recognized, this, [this](qint64 id, const QString &text){
         m_storage->setOcrText(id, text);
     });
+
+    // Window opacity: new top-level windows pick it up when they are shown
+    // (eventFilter), open ones when the setting changes. Wired here rather
+    // than in start() so the headless smoke path and the GUI agree.
+    qApp->installEventFilter(this);
+    UiHelpers::setWindowOpacityPercent(m_settings->windowOpacityPercent());
+    connect(m_settings, &SettingsManager::changed, this, [this] {
+        UiHelpers::setWindowOpacityPercent(m_settings->windowOpacityPercent());
+        applyWindowOpacityToOpenWindows();
+    });
+}
+
+bool ApplicationContext::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::Show) {
+        if (auto *widget = qobject_cast<QWidget *>(watched);
+            widget && widget->isWindow() && !widget->property("egoFading").toBool()) {
+            UiHelpers::applyWindowOpacity(widget);
+        }
+    }
+    return QObject::eventFilter(watched, event);
+}
+
+void ApplicationContext::applyWindowOpacityToOpenWindows()
+{
+    for (QWidget *widget : QApplication::topLevelWidgets()) {
+        if (widget->isVisible() && !widget->property("egoFading").toBool())
+            UiHelpers::applyWindowOpacity(widget);
+    }
 }
 
 ApplicationContext::~ApplicationContext()
@@ -415,15 +445,14 @@ void ApplicationContext::start()
     m_expire->start();
     connect(m_settings, &SettingsManager::changed, this, [this] {
         m_watcher->setDebounceInterval(m_settings->debounceMs());
-        applyThemes(m_settings->theme(), m_settings->iconTheme(), m_settings->textAppearance());
+        applyAppearance();
     });
 
     // Plasma can switch its color scheme or icon theme while Egoboard runs:
     // re-read the scheme files when kdeglobals reports that they moved.
     m_systemTheme = new SystemThemeWatcher(this);
     connect(m_systemTheme, &SystemThemeWatcher::changed, this, [this] {
-        applyThemes(m_settings->theme(), m_settings->iconTheme(), m_settings->textAppearance(),
-                    /*force=*/true);
+        applyAppearance(/*force=*/true);
     });
 
     connect(m_hotkeys, &HotkeyManager::toggleRequested, this,
@@ -457,7 +486,7 @@ void ApplicationContext::start()
     m_settings->ensureAutostartEntry();
     // Apply the configured theme before any window is shown.
     UiHelpers::setReduceMotion(m_settings->reduceMotion());
-    applyThemes(m_settings->theme(), m_settings->iconTheme(), m_settings->textAppearance());
+    applyAppearance();
     syncPortalSession(); // per-session consent starts here when opted in
     if (m_settings->startVisible())
         m_window->show();
@@ -550,19 +579,32 @@ void ApplicationContext::start()
     m_retentionTimer->start();
 }
 
-void ApplicationContext::applyThemes(const QString &colorTheme, const QString &iconTheme,
-                                     const TextAppearance::Overrides &text, bool force)
+void ApplicationContext::applyAppearance(bool force)
 {
-    // The settings dialog saves every key on Apply/OK, so this runs once per
+    const QString colorTheme = m_settings->theme();
+    const QString iconTheme = m_settings->iconTheme();
+    const TextAppearance::Overrides text = m_settings->textAppearance();
+    const int cornerRadius = m_settings->cornerRadius();
+    const DesignTokens::Density density =
+        DesignTokens::densityFromString(m_settings->listDensity());
+
+    // Saving the settings dialog writes every key, so this runs once per
     // changed setting; skip the ones that did not touch the appearance at all.
     if (!force && colorTheme == m_appliedColorTheme && iconTheme == m_appliedIconTheme
-        && text == m_appliedText) {
+        && text == m_appliedText && cornerRadius == m_appliedCornerRadius
+        && density == m_appliedDensity) {
         return;
     }
     m_appliedColorTheme = colorTheme;
     m_appliedIconTheme = iconTheme;
     m_appliedText = text;
+    m_appliedCornerRadius = cornerRadius;
+    m_appliedDensity = density;
 
+    // Tokens first: the restyle pass ThemeManager runs at the end of its apply
+    // regenerates every sheet and margin from the values set here.
+    DesignTokens::setCornerRadius(cornerRadius);
+    DesignTokens::setDensity(density);
     ThemeManager::apply(colorTheme, text);
     IconThemeManager::apply(iconTheme);
 

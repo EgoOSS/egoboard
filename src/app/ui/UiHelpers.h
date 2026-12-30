@@ -30,6 +30,12 @@ class QWidget;
 // theme switch or the "Text size" setting moves it along with the rest.
 namespace UiHelpers {
 
+// Re-runs every token-derived stylesheet and layout margin the helpers below
+// registered. The appearance apply path calls it after the corner radius or the
+// interface density changed, so every open window follows the new values at
+// once instead of keeping the ones it was built with.
+void restyleAll();
+
 // Muted small print (hint under a control, status line, timestamp). With
 // richText the argument is HTML, otherwise it is plain text — use plain for
 // anything that may contain user or error text.
@@ -44,20 +50,22 @@ QString humanSize(qint64 bytes);
 // One quiet surface for panels inside the window: Base fill, a hairline
 // divider and the shared radius, with no shadow (elevation is reserved for
 // popovers, where it actually lifts above the window).
-QFrame *makeSurface(QWidget *parent, int radiusPx = DesignTokens::RadiusL);
+// radiusPx < 0 (the default) follows the corner-radius setting; an explicit
+// value is a fixed design decision for that one surface.
+QFrame *makeSurface(QWidget *parent, int radiusPx = -1);
 
 // Command-bar button: flat, fixed-height, icon+text (or icon only per the
 // toolbar setting). The native style supplies hover/press feedback.
 void styleCommandButton(QToolButton *button, bool iconOnly);
 
-// Framed command-bar pill for the main-window actions, matching the More
-// affordance while preserving the toolbar's responsive icon-only mode.
+// Command-bar button for the main-window actions: the metrics above with the
+// flat native look of stylePillButton, keeping the responsive icon-only mode.
 void styleCommandPillButton(QToolButton *button, bool iconOnly);
 
-// Quiet pill used by header secondary actions (Filters, saved searches): a
-// Base-filled rounded button that answers the pointer with the accent border
-// and the selection fill while pressed/checkable. One shared style so the
-// header never mixes native and painted affordances.
+// Flat tool button (Filters, saved searches, command bar): auto-raise, no
+// stylesheet, so the platform style — Breeze on Plasma — paints the hover
+// tint, the checked fill and the focus ring itself. square sizes it to the
+// command-bar height as an icon-only button.
 void stylePillButton(QToolButton *button, bool square);
 
 // Preview header / transform / image bars: Base fill and one bottom hairline.
@@ -101,9 +109,17 @@ QGraphicsDropShadowEffect *cardShadow(QObject *parent, bool elevated);
 QString cardStyle();
 QString cardStyle(int radiusPx);
 
-// Uniform page chrome: SpacePage margins and SpaceM between sections.
+// Uniform page chrome: page margins and one gap between the groups.
 void applyPageMargins(::QLayout *layout);
 void setPageSpacing(::QLayout *layout);
+
+// A layout's outer margin / spacing taken from a token accessor and registered
+// for restyleAll(), so the interface density reaches every window that is
+// already open. Use these for a window's or a card's outer chrome; inner
+// paddings on the fixed 4 px grid can keep plain setContentsMargins().
+using TokenAccessor = int (*)();
+void setOuterMargins(::QLayout *layout, TokenAccessor margin);
+void setTokenSpacing(::QLayout *layout, TokenAccessor spacing);
 
 // One sidebar/item list style (settings sidebar, quick-paste rows, palette
 // rows): transparent rows, rounded selection, same padding as the tokens.
@@ -175,6 +191,11 @@ void styleFocusRing(QWidget *widget);
 // quiet palette surface, shared padding and radius, text selectable.
 void styleKeycap(QLabel *label);
 
+// One keyboard hint for a status bar: keycap ("Ctrl+K") + short label
+// ("Commands"). Accessible as one "Ctrl+K: Commands" entry so screen readers
+// hear the pair, not two unrelated labels.
+QWidget *makeKeyHint(const QString &keys, const QString &label, QWidget *parent);
+
 // One reference-table style (shortcut cheatsheet): alternating row surfaces
 // from the palette, no grid lines, token padding, so section titles and
 // shortcut rows scan as one sheet on every scheme.
@@ -207,8 +228,18 @@ QWidget *makeSkeleton(QWidget *parent = nullptr);
 bool reduceMotion();
 void setReduceMotion(bool reduce);
 
+// Window opacity (Settings ▸ Appearance ▸ "Window opacity", 60..100 %). Set by
+// ApplicationContext; applyWindowOpacity() is what every top-level window gets
+// when it is shown, and the popup fades below end at it instead of at 1.0.
+void setWindowOpacityPercent(int percent);
+int windowOpacityPercent();
+// No-op for anything but a top-level window.
+void applyWindowOpacity(QWidget *window);
+
 // 120 ms fade-in for a popup. Call right before show(): the opacity is dropped
-// while the window is still hidden, so nothing flashes at full strength.
+// while the window is still hidden, so nothing flashes at full strength. The
+// fade ends at the configured window opacity; while it runs the window carries
+// the dynamic property "egoFading" so a show-time opacity apply leaves it be.
 void fadeIn(QWidget *window);
 
 // Single entry point for widget motion (U12): popup fade, drawer slide,
