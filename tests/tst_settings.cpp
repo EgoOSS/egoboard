@@ -12,6 +12,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -60,6 +61,7 @@ private slots:
     void accentOverridesHighlightAndKeepsTextReadable();
     void autostartEntryPointsAtThisBinary();
     void autostartCommandCanPointAtAnAppImage();
+    void importRejectsUnsafeAutostartCommand();
     void persistsAcrossInstances();
     void searchScopeAndRecentsPersist();
     void recentPaletteCommandsPersist();
@@ -770,6 +772,77 @@ void TestSettings::autostartCommandCanPointAtAnAppImage()
     settings.setAutostartEnabled(false);
 }
 
+void TestSettings::importRejectsUnsafeAutostartCommand()
+{
+    SettingsManager settings;
+    settings.setAutostartEnabled(false);
+    settings.setAutostartCommand(QString());
+
+    QJsonObject base;
+    base.insert(QStringLiteral("format"), SettingsManager::settingsFormatTag());
+    base.insert(QStringLiteral("version"), SettingsManager::settingsFormatVersion());
+
+    // A missing path cannot be an executable the session should launch, so the
+    // whole autostart pair from the blob is ignored.
+    QJsonObject missing = base;
+    missing.insert(QStringLiteral("autostartEnabled"), true);
+    missing.insert(QStringLiteral("autostartCommand"),
+                   QDir::tempPath() + QStringLiteral("/egoboard-no-such-autostart-fixture"));
+    QString error;
+    QVERIFY2(settings.importFromJson(missing, &error), qPrintable(error));
+    QVERIFY(!settings.autostartEnabled());
+    QCOMPARE(settings.autostartCommand(), QString());
+
+    // A group/other-writable executable is another account's planting risk.
+    QTemporaryDir payloadDir;
+    QVERIFY(payloadDir.isValid());
+    const QString loosePath = payloadDir.filePath(QStringLiteral("loose"));
+    QFile loose(loosePath);
+    QVERIFY(loose.open(QIODevice::WriteOnly));
+    loose.write("#!/bin/sh\n");
+    loose.close();
+    QVERIFY(QFile::setPermissions(
+        loosePath, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner
+                       | QFile::ReadGroup | QFile::ExeGroup | QFile::WriteGroup
+                       | QFile::ReadOther | QFile::ExeOther | QFile::WriteOther));
+
+    QJsonObject looseBlob = base;
+    looseBlob.insert(QStringLiteral("autostartEnabled"), true);
+    looseBlob.insert(QStringLiteral("autostartCommand"), loosePath);
+    QVERIFY2(settings.importFromJson(looseBlob, &error), qPrintable(error));
+    QVERIFY(!settings.autostartEnabled());
+    QCOMPARE(settings.autostartCommand(), QString());
+
+    // The rejected command must never reach the generated desktop entry.
+    QFile entry(SettingsManager::autostartDesktopFilePath());
+    if (entry.exists()) {
+        QVERIFY(entry.open(QIODevice::ReadOnly));
+        const QByteArray contents = entry.readAll();
+        QVERIFY(!contents.contains(loosePath.toUtf8()));
+        QVERIFY(!contents.contains("egoboard-no-such-autostart-fixture"));
+        entry.close();
+    }
+
+    // A user-owned owner-only executable is accepted (same-machine restore).
+    const QString safePath = payloadDir.filePath(QStringLiteral("safe"));
+    QFile safe(safePath);
+    QVERIFY(safe.open(QIODevice::WriteOnly));
+    safe.write("#!/bin/sh\n");
+    safe.close();
+    QVERIFY(QFile::setPermissions(safePath, QFile::ReadOwner | QFile::ExeOwner));
+
+    QJsonObject safeBlob = base;
+    safeBlob.insert(QStringLiteral("autostartEnabled"), true);
+    safeBlob.insert(QStringLiteral("autostartCommand"), safePath);
+    QVERIFY2(settings.importFromJson(safeBlob, &error), qPrintable(error));
+    QVERIFY(settings.autostartEnabled());
+    QCOMPARE(settings.autostartCommand(), QFileInfo(safePath).absoluteFilePath());
+
+    // Leave the shared config clean for the tests that follow.
+    settings.setAutostartEnabled(false);
+    settings.setAutostartCommand(QString());
+}
+
 void TestSettings::persistsAcrossInstances()
 {
     {
@@ -1079,8 +1152,21 @@ void TestSettings::settingsJsonRoundTrip()
     settings.setQuickPasteCount(5);
     settings.setQuickPasteTwoLine(true);
     settings.setQuickPastePos(QStringLiteral("HDMI-1"), QPoint(120, 340));
+    // The imported-command trust check requires a real, user-owned executable,
+    // so the round-trip fixture is one (a bare /tmp path would be rejected).
+    const QString autostartFixture =
+        m_tempDir.filePath(QStringLiteral("egoboard-autostart-fixture"));
+    {
+        QFile fixture(autostartFixture);
+        QVERIFY(fixture.open(QIODevice::WriteOnly));
+        fixture.write("#!/bin/sh\n");
+        fixture.close();
+        QVERIFY(QFile::setPermissions(
+            autostartFixture,
+            QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    }
     settings.setAutostartEnabled(true);
-    settings.setAutostartCommand(QStringLiteral("/tmp/egoboard-test"));
+    settings.setAutostartCommand(autostartFixture);
     settings.setCaptureText(false);
     settings.setCaptureImages(false);
     settings.setDebounceMs(500);

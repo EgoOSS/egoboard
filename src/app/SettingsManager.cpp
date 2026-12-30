@@ -11,12 +11,15 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QStandardPaths>
 
 #include <cmath>
+
+#include <unistd.h>
 namespace {
 const QString kGroupCapture = QStringLiteral("Capture");
 const QString kGroupGeneral = QStringLiteral("General");
@@ -87,6 +90,32 @@ bool hasControlChars(const QString &path)
             return true;
     }
     return false;
+}
+
+// An imported or restored autostart command becomes an Exec= line the session
+// launches at the next login. The interactive file picker is an explicit local
+// choice and is not routed here; a settings file or backup can arrive from
+// elsewhere, so its command must already be a binary this account trusts: an
+// existing executable owned by the current user or root and not group/other
+// writable. This blocks a crafted file pointing the victim's session at another
+// local account's planted executable (e.g. an attacker-owned /tmp binary).
+bool isImportableAutostartCommand(const QString &path)
+{
+    if (path.isEmpty() || hasControlChars(path) || !QDir::isAbsolutePath(path))
+        return false;
+    const QFileInfo info(path);
+    if (!info.exists() || !info.isFile() || !info.isExecutable())
+        return false;
+    const QString canonical = info.canonicalFilePath();
+    if (canonical.isEmpty())
+        return false;
+    const QFileInfo canonicalInfo(canonical);
+    const uint owner = canonicalInfo.ownerId();
+    if (owner != uint(::getuid()) && owner != 0)
+        return false;
+    if (canonicalInfo.permissions() & (QFile::WriteGroup | QFile::WriteOther))
+        return false;
+    return true;
 }
 
 // OCR language codes are traineddata names, not paths: keep the same alphabet
@@ -1984,10 +2013,23 @@ bool SettingsManager::importFromJson(const QJsonObject &root, QString *error)
             ++imported;
         }
     }
-    if (has("autostartEnabled"))
-        setAutostartEnabled(getBool("autostartEnabled"));
-    if (has("autostartCommand"))
-        setAutostartCommand(getString("autostartCommand"));
+    // Autostart is login-time code execution. When an imported/restored command
+    // is present it must pass the local trust check; an untrusted command fails
+    // closed for the whole autostart pair, so a crafted file can neither install
+    // its own Exec= path nor silently flip the toggle around the running-binary
+    // fallback. A missing command key leaves the enabled flag untouched.
+    const bool autostartCommandPresent = has("autostartCommand");
+    const QString importedAutostartCommand =
+        autostartCommandPresent ? getString("autostartCommand") : QString();
+    const bool autostartCommandTrusted =
+        !autostartCommandPresent || importedAutostartCommand.isEmpty()
+        || isImportableAutostartCommand(importedAutostartCommand);
+    if (autostartCommandTrusted) {
+        if (has("autostartEnabled"))
+            setAutostartEnabled(getBool("autostartEnabled"));
+        if (autostartCommandPresent)
+            setAutostartCommand(importedAutostartCommand);
+    }
     // History / privacy
     if (has("debounceMs"))
         setDebounceMs(getInt("debounceMs"));

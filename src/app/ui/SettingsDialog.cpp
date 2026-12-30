@@ -1529,13 +1529,20 @@ QWidget *SettingsDialog::buildStoragePage()
             tr("Egoboard settings (*.json)"));
         if (path.isEmpty())
             return;
-        QFile file(path);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        // QSaveFile commits atomically and its temp file is owner-only; the
+        // explicit chmod also tightens a pre-existing world-readable target
+        // once the rename lands.
+        QSaveFile file(path);
+        const QByteArray payload =
+            QJsonDocument(m_ctx.settings()->exportToJson()).toJson(QJsonDocument::Indented);
+        if (!file.open(QIODevice::WriteOnly)
+            || file.write(payload) != payload.size()
+            || !file.commit()) {
             QMessageBox::warning(this, tr("Export settings"),
                                  tr("Cannot write %1: %2").arg(path, file.errorString()));
             return;
         }
-        file.write(QJsonDocument(m_ctx.settings()->exportToJson()).toJson(QJsonDocument::Indented));
+        QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
         QMessageBox::information(this, tr("Export settings"),
                                  tr("Settings exported to %1.").arg(path));
     });

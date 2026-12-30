@@ -15,6 +15,7 @@ private slots:
     void rejectsUnparsableShortcut();
     void keepsFirstOfDuplicateShortcuts();
     void rejectsReservedSequences();
+    void rejectsEverydayEditingChords();
     void reservedSequencesCoverTheAppHotkeys();
     void registrationProblemSilentWhenKept();
     void registrationProblemAcceptsUserCustomizedShortcut();
@@ -149,6 +150,29 @@ void TestHotkeys::rejectsReservedSequences()
     // which is what makes the check a separate concern from parsing.
     const auto unreserved = HotkeyManager::resolveSnippetShortcuts(snippets, {});
     QVERIFY(problems(unreserved).isEmpty());
+}
+
+void TestHotkeys::rejectsEverydayEditingChords()
+{
+    // Imported/restored snippets must not grab the chords every focused app
+    // and the window manager rely on. The block is built into resolution, so
+    // it applies even with an empty reserved list.
+    const QVector<Snippet> snippets = {
+        snippet(1, QStringLiteral("paste hijack"), QStringLiteral("Ctrl+V")),
+        snippet(2, QStringLiteral("copy hijack"), QStringLiteral("Ctrl+C")),
+        snippet(3, QStringLiteral("switch hijack"), QStringLiteral("Alt+Tab")),
+        snippet(4, QStringLiteral("undo hijack"), QStringLiteral("Ctrl+Z")),
+        snippet(5, QStringLiteral("fine meta"), QStringLiteral("Meta+Shift+G")),
+        snippet(6, QStringLiteral("fine ctrl-alt"), QStringLiteral("Ctrl+Alt+V")),
+    };
+
+    const auto bindings = HotkeyManager::resolveSnippetShortcuts(snippets, {});
+    QCOMPARE(bindings.size(), 6);
+    for (int i = 0; i < 4; ++i)
+        QVERIFY2(!bindings.at(i).problem.isEmpty(),
+                 qPrintable(QStringLiteral("binding %1 should be refused").arg(i)));
+    QVERIFY(bindings.at(4).problem.isEmpty());
+    QVERIFY(bindings.at(5).problem.isEmpty());
 }
 
 void TestHotkeys::registrationProblemSilentWhenKept()

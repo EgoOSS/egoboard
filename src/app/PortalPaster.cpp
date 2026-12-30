@@ -286,8 +286,11 @@ void PortalPaster::onPortalResponse(uint response, const QVariantMap &results)
                        QStringLiteral("egoboard-%1").arg(
                            QUuid::createUuid().toString(QUuid::WithoutBraces)));
         options.insert(QStringLiteral("persist_mode"), kPersistUntilRevoked);
+        // RemoteDesktop.Start is (o session_handle, s parent_window, a{sv});
+        // an empty parent string means the portal picks the parent itself.
         callRemoteDesktop(QStringLiteral("Start"),
-                          {QVariant::fromValue(QDBusObjectPath(m_sessionPath)), options});
+                          {QVariant::fromValue(QDBusObjectPath(m_sessionPath)),
+                           QString(), options});
         return;
     }
     // Starting answered granted (response == 0 checked above): the session

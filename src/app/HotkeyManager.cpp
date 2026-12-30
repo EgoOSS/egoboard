@@ -5,8 +5,31 @@
 
 #include <QAction>
 #include <QCoreApplication>
+#include <QSet>
 
 #include <algorithm>
+
+namespace {
+
+// Bare chords that everyday applications and the desktop rely on. A global
+// snippet binding would intercept them system-wide — an imported or restored
+// snippet could otherwise hijack Ctrl+V or Alt+Tab — so resolution refuses
+// them even when the caller passes no reserved list. Chords carrying an extra
+// modifier (Meta+..., Ctrl+Alt+...) stay allowed.
+bool isDangerousGlobalChord(const QKeySequence &sequence)
+{
+    static const QSet<QString> kBlocked = {
+        QStringLiteral("Ctrl+C"), QStringLiteral("Ctrl+X"), QStringLiteral("Ctrl+V"),
+        QStringLiteral("Ctrl+Z"), QStringLiteral("Ctrl+Y"), QStringLiteral("Ctrl+A"),
+        QStringLiteral("Ctrl+S"), QStringLiteral("Ctrl+F"), QStringLiteral("Ctrl+W"),
+        QStringLiteral("Ctrl+N"), QStringLiteral("Ctrl+O"), QStringLiteral("Ctrl+P"),
+        QStringLiteral("Alt+Tab"), QStringLiteral("Alt+F4"), QStringLiteral("Alt+Space"),
+        QStringLiteral("Alt+Esc"),
+    };
+    return kBlocked.contains(sequence.toString(QKeySequence::PortableText));
+}
+
+} // namespace
 
 QList<QKeySequence> HotkeyManager::defaultToggleShortcut()
 {
@@ -93,6 +116,11 @@ HotkeyManager::resolveSnippetShortcuts(const QVector<Snippet> &snippets,
                                   .arg(snippet.name, stored);
         } else if (reservedText.contains(portable)) {
             binding.problem = tr("\"%1\": %2 is reserved for Egoboard itself.").arg(snippet.name, portable);
+        } else if (isDangerousGlobalChord(binding.sequence)) {
+            binding.problem = tr("\"%1\": %2 is an everyday application or desktop shortcut; "
+                                 "use a chord with Meta or Ctrl+Alt so the snippet does not "
+                                 "replace copy, paste, undo or window switching.")
+                                  .arg(snippet.name, portable);
         } else if (takenBy.contains(portable)) {
             binding.problem = tr("\"%1\": %2 is already used by \"%3\".")
                                   .arg(snippet.name, portable, takenBy.value(portable));
