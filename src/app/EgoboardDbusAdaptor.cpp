@@ -149,6 +149,26 @@ bool EgoboardDbusAdaptor::isTrustedControlClient(const QString &executablePath)
     return false;
 }
 
+bool EgoboardDbusAdaptor::controlMethodAllowed(const QString &methodName,
+                                               const QString &executablePath)
+{
+    if (!isTrustedControlClient(executablePath))
+        return false;
+    // KWin only needs to report the cursor position back. Its scripting
+    // interface is reachable by any same-UID process, so letting the KWin
+    // process invoke the mutating/window methods would be a confused-deputy
+    // bypass of the client allowlist.
+    if (methodName != QLatin1String("ReportCursorPos")) {
+        const QString base = QFileInfo(executablePath).fileName();
+        if (base == QLatin1String("kwin")
+            || base == QLatin1String("kwin_wayland")
+            || base == QLatin1String("kwin_x11")) {
+            return false;
+        }
+    }
+    return true;
+}
+
 QStringList EgoboardDbusAdaptor::Search(const QString &query, int limit)
 {
     QStringList out;
@@ -355,14 +375,15 @@ bool EgoboardControlAdaptor::isCallerAuthorized() const
 {
     if (!calledFromDBus())
         return true; // in-process wiring and tests
-    const QString service = message().service();
+    const QDBusMessage current = message();
+    const QString service = current.service();
     if (!sameUidCaller(service, connection()))
         return false;
     // Beyond same-UID: only the known automation clients may drive the
-    // control interface, so a random same-UID process cannot paste, copy,
-    // pin or delete entries.
-    return EgoboardDbusAdaptor::isTrustedControlClient(
-        callerExecutable(service, connection()));
+    // control interface, and each client is scoped to the methods it actually
+    // needs (KWin: cursor reports only).
+    return EgoboardDbusAdaptor::controlMethodAllowed(
+        current.member(), callerExecutable(service, connection()));
 }
 
 bool EgoboardControlAdaptor::Paste(qint64 id)

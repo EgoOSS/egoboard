@@ -58,7 +58,7 @@ private:
     CaptureGate *m_gate = nullptr; // shared self-write gate, not owned
     PortalPaster *m_portal = nullptr; // opt-in Wayland RemoteDesktop source
     SettingsManager *m_settings = nullptr; // portal opt-in flag behind it
-    bool m_xdotoolAvailable = false;
+    QString m_xdotoolPath; // resolved absolute xdotool path; empty when absent
     bool m_xdotoolChecked = false;
     // Reused X connection (XOpenDisplay is a round trip; pasting is frequent).
     // Stored as void* so Xlib stays out of this header.

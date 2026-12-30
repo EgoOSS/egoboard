@@ -152,6 +152,10 @@ void TestPackaging::appimageInputsHavePinnedDigests()
     QVERIFY(script.contains(QByteArrayLiteral("verify_sha256")));
     QVERIFY(script.contains(QByteArrayLiteral("trivy filesystem")));
     QVERIFY(script.contains(QByteArrayLiteral("grype \"dir:${APPDIR}\"")));
+    // appimagetool's --runtime-file parser rejects non-ASCII paths.
+    QVERIFY(script.contains(QByteArrayLiteral("RUNTIME_TOOL_FILE")));
+    QVERIFY(script.contains(QByteArrayLiteral("mktemp /tmp/egoboard-appimage-runtime.XXXXXX")));
+    QVERIFY(script.contains(QByteArrayLiteral("--runtime-file \"${RUNTIME_TOOL_FILE}\"")));
 }
 
 QTEST_GUILESS_MAIN(TestPackaging)

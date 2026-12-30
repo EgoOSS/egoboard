@@ -2,6 +2,7 @@
 
 #include "ColorSchemeIndex.h"
 #include "ThemeFileAccess.h"
+#include "ui/UiHelpers.h"
 
 #include <KColorScheme>
 #include <KSharedConfig>
@@ -64,16 +65,13 @@ void ThemeManager::apply(const QString &themeId, const TextAppearance::Overrides
     for (QWidget *widget : widgets)
         widget->setPalette(palette);
 
-    // Qt stylesheets can resolve `palette(role)` colors when they are first
-    // polished and retain those values after a widget palette change. Reapply
-    // existing sheets after the new palette reaches every widget so custom
-    // surfaces (including popups created before the theme switch) repaint in
-    // the active scheme.
-    for (QWidget *widget : widgets) {
-        const QString styleSheet = widget->styleSheet();
-        if (!styleSheet.isEmpty())
-            widget->setStyleSheet(styleSheet);
-    }
+    // Qt stylesheets resolve `palette(role)` colors when they are first
+    // polished and retain those values after a widget palette change, and the
+    // token-derived values in them (radii, density margins) are baked in as
+    // text. Regenerate every registered sheet and margin after the new palette
+    // reaches the widgets, so custom surfaces — popups created before the theme
+    // switch included — repaint in the active scheme at the current tokens.
+    UiHelpers::restyleAll();
 
     const QFont font =
         TextAppearance::withFontPointDelta(baseApplicationFont(), overrides.fontPointDelta);

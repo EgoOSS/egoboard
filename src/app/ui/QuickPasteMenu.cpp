@@ -65,6 +65,7 @@ public:
         opt.icon = QIcon();
         QStyle *style = opt.widget ? opt.widget->style() : QApplication::style();
         const bool selected = option.state & QStyle::State_Selected;
+        const bool active = option.state & QStyle::State_Active;
         // Selected rows use the palette-driven item surface. Unselected rows
         // stay transparent so the themed card shows through; drawing the
         // native item background here can reintroduce the platform palette.
@@ -72,12 +73,12 @@ public:
             style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, opt.widget);
         if (selected) {
             painter->setPen(Qt::NoPen);
-            painter->setBrush(DesignTokens::rowAccent(option.palette));
+            painter->setBrush(DesignTokens::rowAccent(option.palette, active));
             painter->drawRoundedRect(
                 QRect(option.rect.left(), option.rect.top() + DesignTokens::SpaceS,
                       DesignTokens::RowAccentWidth,
                       option.rect.height() - 2 * DesignTokens::SpaceS),
-                DesignTokens::RadiusS, DesignTokens::RadiusS);
+                DesignTokens::radiusS(), DesignTokens::radiusS());
         }
         const int left = option.rect.left() + DesignTokens::SpaceS;
         const int top = option.rect.top();
@@ -95,7 +96,7 @@ public:
         // The index is a quiet cue, not a heading: one point down and semibold.
         QFont numberFont = option.font;
         numberFont.setWeight(QFont::DemiBold);
-        painter->setPen(DesignTokens::metaTextColor(option.palette, selected, true));
+        painter->setPen(DesignTokens::metaTextColor(option.palette, selected, true, active));
         painter->setFont(numberFont);
         const int numberWidth = metrics.horizontalAdvance(number) + 2 * DesignTokens::SpaceXs;
         const QRect numberRect(left, top + (height - metrics.height()) / 2, numberWidth,
@@ -106,7 +107,7 @@ public:
                          DesignTokens::IconTileSize, DesignTokens::IconTileSize);
         painter->setPen(Qt::NoPen);
         painter->setBrush(DesignTokens::iconTileFill(option.palette, selected));
-        painter->drawRoundedRect(tile, DesignTokens::RadiusL, DesignTokens::RadiusL);
+        painter->drawRoundedRect(tile, DesignTokens::radiusL(), DesignTokens::radiusL());
         const QIcon icon = index.data(Qt::DecorationRole).value<QIcon>();
         if (!icon.isNull())
             icon.paint(painter,
@@ -120,14 +121,14 @@ public:
         const int textLeft = tile.right() + DesignTokens::SpaceS;
         const int textWidth = option.rect.right() - DesignTokens::SpaceS - textLeft;
         painter->setFont(titleFont);
-        painter->setPen(DesignTokens::previewTextColor(option.palette, selected, true));
+        painter->setPen(DesignTokens::previewTextColor(option.palette, selected, true, active));
         painter->drawText(QRect(textLeft, textBlockTop, textWidth, titleMetrics.height()),
                           Qt::AlignVCenter | Qt::AlignLeft,
                           titleMetrics.elidedText(firstLine, Qt::ElideRight,
                                                   qMax(0, textWidth)));
         if (lines.size() > 1) {
             painter->setFont(metaFont);
-            painter->setPen(DesignTokens::metaTextColor(option.palette, selected, true));
+            painter->setPen(DesignTokens::metaTextColor(option.palette, selected, true, active));
             painter->drawText(QRect(textLeft, textBlockTop + titleMetrics.height()
                                                + DesignTokens::SpaceXs,
                                     textWidth, metaMetrics.height()),
@@ -201,7 +202,8 @@ QuickPasteMenu::QuickPasteMenu(StorageManager *storage, int itemCount, QWidget *
     m_list->setUniformItemSizes(true);
     m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_list->setAccessibleName(tr("Quick paste entries"));
-    m_list->setAccessibleDescription(tr("Recent entries; click, press 1-9, or Enter to paste"));
+    m_list->setAccessibleDescription(
+        tr("Recent entries; click, press 1-9, or Enter to paste; Ctrl+C copies without pasting"));
     m_list->setItemDelegate(new QuickPasteDelegate(m_list));
     UiHelpers::styleItemList(m_list);
     layout->addWidget(m_list, 1);
@@ -219,7 +221,7 @@ QuickPasteMenu::QuickPasteMenu(StorageManager *storage, int itemCount, QWidget *
     // The footer is a rule plus one quiet line, not a second toolbar: it
     // marks the edge of the popup without adding chrome.
     m_footerHint = UiHelpers::makeHint(
-        tr("Click to paste · type to filter · 1–9 paste · ↑↓ move · Esc close"), card,
+        tr("Click to paste · type to filter · 1–9 paste · Ctrl+C copy · ↑↓ move · Esc close"), card,
         /*richText=*/false);
     UiHelpers::styleFooterHint(m_footerHint, DesignTokens::SpaceXs);
     layout->addWidget(m_footerHint);
@@ -556,6 +558,16 @@ bool QuickPasteMenu::eventFilter(QObject *watched, QEvent *event)
         case Qt::Key_Enter:
             activateRow(m_list ? m_list->currentRow() : 0);
             return true;
+        case Qt::Key_C:
+            // Empty filter: Ctrl+C copies the highlighted entry. With a query
+            // typed, the line edit keeps Ctrl+C for the selected search text.
+            if (keyEvent->modifiers() == Qt::ControlModifier
+                && m_search && m_search->text().isEmpty()
+                && !m_search->hasSelectedText()) {
+                copyRow(m_list ? m_list->currentRow() : 0);
+                return true;
+            }
+            break;
         case Qt::Key_Escape:
             hide();
             return true;
@@ -610,6 +622,11 @@ void QuickPasteMenu::keyPressEvent(QKeyEvent *event)
             return;
         }
     }
+    if (key == Qt::Key_C && event->modifiers() == Qt::ControlModifier
+        && m_search && m_search->text().isEmpty() && !m_search->hasSelectedText()) {
+        copyRow(m_list ? m_list->currentRow() : 0);
+        return;
+    }
     QWidget::keyPressEvent(event);
 }
 
@@ -632,6 +649,20 @@ void QuickPasteMenu::activateRow(int row)
     hide();
     if (id != 0)
         emit pasteRequested(id);
+}
+
+void QuickPasteMenu::copyRow(int row)
+{
+    if (m_activated)
+        return;
+    QListWidgetItem *item = m_list ? m_list->item(row) : nullptr;
+    if (!item)
+        return;
+    m_activated = true;
+    const qint64 id = item->data(Qt::UserRole).toLongLong();
+    hide();
+    if (id != 0)
+        emit copyRequested(id);
 }
 
 void QuickPasteMenu::hide()

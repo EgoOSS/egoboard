@@ -17,6 +17,7 @@
 #include <QDir>
 #include <QEvent>
 #include <QFileInfo>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QJsonArray>
@@ -135,8 +136,8 @@ PreviewPane::PreviewPane(QWidget *parent)
     connect(m_metaLabel, &QLabel::linkActivated, this, [this](const QString &link) {
         confirmAndOpenExternalUrl(this, QUrl(link));
     });
-    m_metaLabel->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceS,
-                                   DesignTokens::SpaceM, DesignTokens::SpaceM);
+    m_metaLabel->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceXs,
+                                   DesignTokens::SpaceM, DesignTokens::SpaceS);
     layout->addWidget(m_metaLabel);
 
     // U11 skeleton overlay: covers the stack while content loads.
@@ -173,8 +174,8 @@ void PreviewPane::buildHeaderBar()
     // and the rule is the only separator between them and the content.
     UiHelpers::styleHairlineBar(m_headerBar);
     auto *bar = new QHBoxLayout(m_headerBar);
-    bar->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceS,
-                           DesignTokens::SpaceL, DesignTokens::SpaceS);
+    bar->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceXs,
+                           DesignTokens::SpaceM, DesignTokens::SpaceXs);
     bar->setSpacing(DesignTokens::SpaceS);
 
     auto styleAction = [&](QToolButton *button) {
@@ -286,8 +287,8 @@ void PreviewPane::buildTransformBar()
     m_transformBar->setObjectName(QStringLiteral("previewTransformBar"));
     UiHelpers::styleHairlineBar(m_transformBar);
     auto *bar = new QHBoxLayout(m_transformBar);
-    bar->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceS,
-                           DesignTokens::SpaceL, DesignTokens::SpaceS);
+    bar->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceXs,
+                           DesignTokens::SpaceM, DesignTokens::SpaceXs);
     bar->setSpacing(DesignTokens::SpaceS);
 
     auto styleAction = [&](QToolButton *button) {
@@ -494,15 +495,32 @@ QWidget *PreviewPane::pageText()
     m_textEdit->setAccessibleName(tr("Preview text"));
     m_textEdit->setFrameShape(QFrame::NoFrame);
     m_textEdit->setWordWrapMode(QTextOption::WrapAnywhere);
-    // Generous side padding: the payload reads as prose, not as a flush list.
-    m_textEdit->setStyleSheet(QStringLiteral(
-        "QPlainTextEdit { border: none; background: palette(base); "
-        "padding: %1px %2px; }")
-        .arg(DesignTokens::SpacePage)
-        .arg(DesignTokens::SpaceL * 2));
+    applyTextChrome();
     m_highlighter = new CodePreviewHighlighter(m_textEdit->document());
     layout->addWidget(m_textEdit);
     return page;
+}
+
+void PreviewPane::applyTextChrome()
+{
+    if (!m_textEdit)
+        return;
+    // Side padding follows the page margin so a density change reaches an
+    // already-open preview; the previous 32 px inset wasted a readable column.
+    const int pad = DesignTokens::pageMargin();
+    m_textEdit->setStyleSheet(QStringLiteral(
+        "QPlainTextEdit { border: none; background: palette(base); "
+        "padding: %1px %1px; }")
+                                  .arg(pad));
+    if (m_settings && m_settings->previewMonospace()) {
+        // Keep the appearance text-size delta: the fixed face replaces the
+        // family, not the point size the rest of the window is using.
+        QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+        mono.setPointSizeF(QApplication::font().pointSizeF());
+        m_textEdit->setFont(mono);
+    } else {
+        m_textEdit->setFont(QFont());
+    }
 }
 
 QWidget *PreviewPane::pageHtml()
@@ -531,8 +549,8 @@ QWidget *PreviewPane::pageImage()
     m_imageBar->setObjectName(QStringLiteral("previewImageBar"));
     UiHelpers::styleHairlineBar(m_imageBar);
     auto *bar = new QHBoxLayout(m_imageBar);
-    bar->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceS,
-                           DesignTokens::SpaceL, DesignTokens::SpaceS);
+    bar->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceXs,
+                           DesignTokens::SpaceM, DesignTokens::SpaceXs);
     bar->setSpacing(DesignTokens::SpaceS);
     auto *zoomOut = new QToolButton(m_imageBar);
     zoomOut->setMinimumHeight(DesignTokens::TouchTargetCompact);
@@ -675,7 +693,9 @@ void PreviewPane::setSettingsManager(SettingsManager *mgr)
         connect(m_settings, &SettingsManager::changed, this, [this] {
             updateBlurOverlay();
             reapplyPreviewSettings();
+            applyTextChrome();
         });
+        applyTextChrome();
     }
 }
 void PreviewPane::reapplyPreviewSettings()
@@ -711,7 +731,7 @@ void PreviewPane::updateBlurOverlay()
                                    "QLabel { background: palette(window); "
                                    "border: 1px solid palette(mid); border-radius: %1px; }"
                                    "QLabel:focus { border: %2px solid palette(highlight); }")
-                                   .arg(DesignTokens::RadiusL)
+                                   .arg(DesignTokens::radiusL())
                                    .arg(DesignTokens::FocusRingWidth));
     m_blurLabel->raise();
     m_blurLabel->show();
@@ -1004,7 +1024,7 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
                         // is resolved here instead of silently doing nothing.
                         swatchesList << QStringLiteral("<span style=\"background:%1; border:1px solid %2; padding:0 %4px; margin-right:%5px; border-radius:%3px;\">%1</span>")
                                             .arg(c, borderColor)
-                                            .arg(DesignTokens::RadiusM)
+                                            .arg(DesignTokens::radiusM())
                                             .arg(DesignTokens::SpaceS)
                                             .arg(DesignTokens::SpaceXs);
                     }

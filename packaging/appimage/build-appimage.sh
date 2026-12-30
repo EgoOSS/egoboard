@@ -14,7 +14,7 @@ APPDIR="${EGOBOARD_APPIMAGE_APPDIR:-${BUILD_DIR}/AppDir}"
 OUTPUT_DIR="${EGOBOARD_APPIMAGE_OUTPUT_DIR:-${ROOT_DIR}/dist}"
 TOOLS_DIR="${ROOT_DIR}/packaging/appimage/tools"
 
-VERSION="0.3.0"
+VERSION="0.4.0"
 APPIMAGETOOL_VERSION="1.9.1"
 APPIMAGE_RUNTIME_VERSION="20251108"
 RELEASE_BUILD="${EGOBOARD_RELEASE_BUILD:-0}"
@@ -222,6 +222,15 @@ else
     RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/${APPIMAGE_RUNTIME_VERSION}/runtime-${ARCH}"
     resolve_and_verify_artifact "${RUNTIME_FILE}" "${RUNTIME_URL}" "${RUNTIME_PIN}" 0
 fi
+
+# appimagetool 1.9.1 parses --runtime-file with GLib, which rejects a path
+# containing non-ASCII bytes even when the locale is UTF-8. Keep the pinned
+# runtime in the tool cache, and hand the assembler a verified copy on an
+# ASCII temp path. Force /tmp so TMPDIR under a non-ASCII home cannot
+# reintroduce the same failure.
+RUNTIME_TOOL_FILE="$(mktemp /tmp/egoboard-appimage-runtime.XXXXXX)"
+trap 'rm -f -- "${RUNTIME_TOOL_FILE}"' EXIT
+cp -- "${RUNTIME_FILE}" "${RUNTIME_TOOL_FILE}"
 
 # ------------------------------------------------------------------------------
 # 2. Build & Install into AppDir
@@ -461,7 +470,7 @@ log_info "Assembling AppImage with appimagetool..."
 
 export ARCH
 export APPIMAGE_EXTRACT_AND_RUN=1
-"${APPIMAGETOOL}" --no-appstream --runtime-file "${RUNTIME_FILE}" \
+"${APPIMAGETOOL}" --no-appstream --runtime-file "${RUNTIME_TOOL_FILE}" \
     "${APPDIR}" "${OUTPUT_APPIMAGE}"
 chmod +x "${OUTPUT_APPIMAGE}"
 

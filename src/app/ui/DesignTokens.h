@@ -17,20 +17,60 @@
 // the widgets' call sites, only their home changes.
 namespace DesignTokens {
 
-// Spacing scale. The step is a 4 px grid with roomier section/page spacing.
+// Spacing scale. Small steps stay on a fixed 4 px grid; the roomier chrome
+// values (window margins, section gaps, control heights) follow the interface
+// density setting through the accessors declared below.
 inline constexpr int SpaceXs = 4;
 inline constexpr int SpaceS = 8;
 inline constexpr int SpaceM = 12;
 inline constexpr int SpaceL = 16;
-inline constexpr int SpaceXl = 16;
-inline constexpr int SpacePage = 20;
-inline constexpr int SpaceSection = 24;
+
+// --- tunable chrome ------------------------------------------------------------
+// Two appearance settings move the chrome at runtime: the corner radius (px)
+// and the interface density. Both are set only by the shared appearance apply
+// path (ApplicationContext → ThemeManager), and read through the accessors
+// below, so every window paints from the same values. UiHelpers::restyleAll()
+// regenerates the stylesheets and margins that were built from them.
+
+enum class Density { Compact, Comfortable, Spacious };
+
+// "compact" | "comfortable" | "spacious" (the stored setting); anything else
+// is Comfortable.
+Density densityFromString(const QString &density);
+void setDensity(Density density);
+Density density();
+
+// Base radius in px (SettingsManager::cornerRadius, 0..12). The smaller steps
+// are derived so a single knob keeps the hierarchy: S < M <= L, XL = L (no
+// surface grows into a pill).
+void setCornerRadius(int px);
+int cornerRadius();
+int radiusS();
+int radiusM();
+int radiusL();
+int radiusXl();
+int searchRadius();
+
+// Outer margin of the main window shell and the gap between its sections.
+int shellMargin();
+int shellSectionGap();
+// Outer margin of a dialog's top layout and the gap between its sections.
+int windowMargin();
+int sectionSpacing();
+// Margin of a scrollable settings page and the gap between its groups.
+int pageMargin();
+int pageSpacing();
+// Padding inside a framed card / empty-state panel.
+int cardPadding();
+// Header controls: the search field and the command bar share one rhythm.
+int searchFieldHeight();
+int commandBarHeight();
+int sidebarRowHeight();
 
 // Quiet-chrome rhythm: the command bar and search row breathe on the same 4 px
 // grid, and the header field is a touch taller than a plain control so search
-// reads as the primary action rather than one more button.
-inline constexpr int CommandBarHeight = 36;
-inline constexpr int SearchFieldHeight = 40;
+// reads as the primary action rather than one more button. The concrete
+// heights are density-dependent: searchFieldHeight() / commandBarHeight().
 
 // The quick-paste panel keeps its hit targets readable while trimming the
 // card's outer whitespace and using compact, font-aware result rows.
@@ -40,10 +80,6 @@ inline constexpr int QuickPasteCardPaddingV = SpaceXs;
 inline constexpr int QuickPasteSpacing = SpaceXs;
 inline constexpr int QuickPasteRowPaddingV = SpaceXs;
 inline constexpr int QuickPasteSearchHeight = 36;
-
-// Settings sidebar rows: a roomier hit area than the 24 px list default, so
-// the navigation stays comfortable without a second styling language.
-inline constexpr int SidebarRowHeight = 36;
 
 // Vertical pad on list, tree and sidebar items. 6 px keeps a 32 px row
 // without jumping to the next 4 px step, which would grow every nav row.
@@ -97,24 +133,21 @@ inline QColor tintFill(const QPalette &palette)
     return color;
 }
 
-// Shell spacing: one outer margin and one gap between the window sections.
-inline constexpr int WindowMargin = SpaceM;
-inline constexpr int SectionSpacing = SpaceM;
+// Focus ring width (drawn with the Highlight color).
+// Keyboard focus ring width (drawn with the Highlight color).
+inline constexpr int FocusRingWidth = 2;
 
-// The app shell gives the window more air than the dialogs: a 20 px outer
-// margin and a 20 px section gap. Dialogs keep the compact 12 px rhythm so
-// modal pages stay dense; the two never share a constant.
-inline constexpr int ShellMargin = 20;
-inline constexpr int ShellSectionGap = 20;
-inline constexpr int HeaderRuleAlpha = 28; // hairline between list rows
+// Single-line rows: the largest share (percent) of the text width the inline
+// details line may take, so the preview stays the primary text of the row.
+inline constexpr int InlineMetaMaxShare = 40;
 
-// Corner radii stay subtle from small controls through cards. XL remains an
-// alias for the shared card radius so no surface grows into a pill or bubble.
-inline constexpr int RadiusS = 2;
-inline constexpr int RadiusM = 3;
-inline constexpr int RadiusL = 4;
-inline constexpr int RadiusXl = RadiusL;
-inline constexpr int SearchRadius = RadiusL;
+// History-row accents: the tile behind the type icon and the bar on the
+// selected row. The tile is larger than the icon so the glyph sits in a
+// calm rounded surface; the bar is narrower than the smallest spacing step.
+inline constexpr int IconTileSize = 30;
+inline constexpr int RowAccentWidth = 3;
+// Hairline between list rows (alpha of the Mid role).
+inline constexpr int HeaderRuleAlpha = 28;
 
 // Icon sizes.
 inline constexpr int IconS = 16;
@@ -128,21 +161,12 @@ inline constexpr int PreviewMinWidth = 260;
 inline constexpr int AppFilterWideMinWidth = 140;
 inline constexpr int EmptyStateMaxTextWidth = 420;
 
-// History-row accents: the tile behind the type icon and the bar on the
-// selected row. The tile is larger than the icon so the glyph sits in a
-// calm rounded surface; the bar is narrower than the smallest spacing step.
-inline constexpr int IconTileSize = 30;
-inline constexpr int RowAccentWidth = 3;
-
 // Minimum interactive target (touch/mouse). Compact keeps 32 px, the WCAG
 // "pointer target spacing" floor (2.5.8) stays at 24 px, and the full
 // touch-friendly target is 44 px.
 inline constexpr int TouchTargetCompact = 32;
 inline constexpr int TouchTargetMin = 24;
 inline constexpr int TouchTargetFull = 44;
-
-// Keyboard focus ring width (drawn with the Highlight color).
-inline constexpr int FocusRingWidth = 2;
 
 // Elevation: shadow blur/offset per card level (popups, drawers, toasts).
 inline constexpr int ElevationFlat = 0;
@@ -182,6 +206,15 @@ inline int rowPaddingForDensity(const QString &density)
     return RowPaddingComfortable;
 }
 
+inline QString rowPaddingForDensityInverse(int padding)
+{
+    if (padding <= RowPaddingCompact)
+        return QStringLiteral("compact");
+    if (padding >= RowPaddingSpacious)
+        return QStringLiteral("spacious");
+    return QStringLiteral("comfortable");
+}
+
 // Minimum row height per density: breathing room must never shrink the hit
 // target below the touch floor (U5).
 inline int rowMinHeightForDensity(const QString &density)
@@ -191,6 +224,13 @@ inline int rowMinHeightForDensity(const QString &density)
     if (density == QLatin1String("compact"))
         return TouchTargetCompact;
     return 40;
+}
+
+// The same floor keyed by the row padding the delegate already holds, so the
+// delegate can apply it without knowing the density string.
+inline int rowMinHeightForPadding(int padding)
+{
+    return rowMinHeightForDensity(rowPaddingForDensityInverse(padding));
 }
 
 // Responsive breakpoints (U1): window width decides the shell mode.
@@ -264,6 +304,20 @@ inline int groupDrawerWidth(int parentWidth)
                   qMax(GroupDrawerMinWidth, ceiling));
 }
 
+// History row layout (SettingsManager::rowStyle): how many lines the preview
+// takes and where the details line goes. Double is the classic row.
+enum class RowStyle { Single, Double, Extended };
+
+// "single" | "double" | "extended" (the stored setting); anything else is Double.
+inline RowStyle rowStyleFromString(const QString &style)
+{
+    if (style == QLatin1String("single"))
+        return RowStyle::Single;
+    if (style == QLatin1String("extended"))
+        return RowStyle::Extended;
+    return RowStyle::Double;
+}
+
 // Geometry of one history row: shared by the delegate that paints it, the
 // settings preview that imitates it and the tests that pin it.
 struct RowMetrics {
@@ -275,6 +329,11 @@ struct RowMetrics {
     int badgeSpacing = SpaceXs; // separation between adjacent right-hand badges
     int dotDiameter = 8; // group color dot
     int dotSpacing = SpaceXs; // gap between two dots
+    RowStyle style = RowStyle::Double;
+    int minHeight = 0; // density touch floor (0 = none)
+
+    int previewLines() const { return style == RowStyle::Extended ? 2 : 1; }
+    bool inlineMeta() const { return style == RowStyle::Single; }
 
     // Group dots and badges are spaced, never overlapped.
     int dotAdvance() const { return dotDiameter + dotSpacing; }
@@ -288,16 +347,22 @@ struct RowMetrics {
         return QSize(width, sizeHintHeight(metrics.height()));
     }
 
+    // One line for the preview (two when extended), one for the details line
+    // unless it shares the preview line, plus the row padding around them.
     int sizeHintHeight(int lineHeight) const
     {
-        return lineHeight * 2 + 2 * padding + SpaceXs;
+        const int lines = previewLines() + (inlineMeta() ? 0 : 1);
+        const int gaps = (lines - 1) * SpaceXs;
+        return qMax(lineHeight * lines + 2 * padding + gaps, minHeight);
     }
 };
 
-inline RowMetrics rowMetrics(int rowPadding)
+inline RowMetrics rowMetrics(int rowPadding, RowStyle style = RowStyle::Double, int minHeight = 0)
 {
     RowMetrics metrics;
     metrics.padding = rowPadding;
+    metrics.style = style;
+    metrics.minHeight = minHeight;
     return metrics;
 }
 
@@ -325,6 +390,16 @@ inline QColor skeletonBase(const QPalette &palette)
     return color;
 }
 
+// Item views keep the option palette on the Active group even when the view is
+// not active. The style still paints the Inactive highlight in that state, so
+// selected-row colors have to follow State_Active rather than the palette group.
+inline QPalette::ColorGroup rowColorGroup(bool enabled, bool active)
+{
+    if (!enabled)
+        return QPalette::Disabled;
+    return active ? QPalette::Active : QPalette::Inactive;
+}
+
 // Group row count pill (U10): the hover wash keeps the fill quiet on every
 // scheme, and the number keeps the text contrast floor on idle and selected
 // rows while preserving the scheme's colors whenever they already pass.
@@ -345,11 +420,12 @@ inline QColor groupCountSurface(const QColor &base, const QColor &fill)
     return surface;
 }
 
-inline QColor groupCountTextColor(const QPalette &palette, bool selected)
+inline QColor groupCountTextColor(const QPalette &palette, bool selected, bool active = true)
 {
     if (selected) {
+        const QPalette::ColorGroup group = rowColorGroup(true, active);
         return TextAppearance::ensureContrast(
-            palette.color(QPalette::HighlightedText), palette.color(QPalette::Highlight),
+            palette.color(group, QPalette::HighlightedText), palette.color(group, QPalette::Highlight),
             TextAppearance::kTextContrastRatio);
     }
 
@@ -391,10 +467,11 @@ inline QColor iconTileFill(const QPalette &palette, bool selected)
 // Selected-row accent bar: drawn on the highlight fill, so it uses the
 // highlighted-text color held to the text contrast floor against that fill
 // (the same derivation as selected row text).
-inline QColor rowAccent(const QPalette &palette)
+inline QColor rowAccent(const QPalette &palette, bool active = true)
 {
+    const QPalette::ColorGroup group = rowColorGroup(true, active);
     return TextAppearance::ensureContrast(
-        palette.color(QPalette::HighlightedText), palette.color(QPalette::Highlight),
+        palette.color(group, QPalette::HighlightedText), palette.color(group, QPalette::Highlight),
         TextAppearance::kTextContrastRatio);
 }
 
@@ -412,9 +489,10 @@ inline constexpr int DashboardChartMinHeight = 110;
 
 // --- row colors --------------------------------------------------------------
 
-inline QColor previewTextColor(const QPalette &palette, bool selected, bool enabled)
+inline QColor previewTextColor(const QPalette &palette, bool selected, bool enabled,
+                               bool active = true)
 {
-    const QPalette::ColorGroup group = enabled ? QPalette::Normal : QPalette::Disabled;
+    const QPalette::ColorGroup group = rowColorGroup(enabled, active);
     const QColor color = palette.color(group, selected ? QPalette::HighlightedText : QPalette::Text);
     if (!selected || !enabled)
         return color;
@@ -422,10 +500,11 @@ inline QColor previewTextColor(const QPalette &palette, bool selected, bool enab
                                           TextAppearance::kTextContrastRatio);
 }
 
-inline QColor metaTextColor(const QPalette &palette, bool selected, bool enabled)
+inline QColor metaTextColor(const QPalette &palette, bool selected, bool enabled,
+                            bool active = true)
 {
     if (selected)
-        return previewTextColor(palette, true, enabled);
+        return previewTextColor(palette, true, enabled, active);
     if (!enabled)
         // Disabled stays exactly as dim as the scheme drew it: dimmed is the point.
         return palette.color(QPalette::Disabled, QPalette::Mid);

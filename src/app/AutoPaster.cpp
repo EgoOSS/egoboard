@@ -243,13 +243,15 @@ bool AutoPaster::xtestPaste()
 bool AutoPaster::xdotoolPaste()
 {
     if (!m_xdotoolChecked) {
-        m_xdotoolAvailable =
-            QStandardPaths::findExecutable(QStringLiteral("xdotool")) != QString();
+        // Resolve once and launch the absolute path: a bare name would be
+        // re-resolved through PATH at spawn and could pick a planted binary
+        // from a user-writable PATH directory.
+        m_xdotoolPath = QStandardPaths::findExecutable(QStringLiteral("xdotool"));
         m_xdotoolChecked = true;
     }
-    if (!m_xdotoolAvailable)
+    if (m_xdotoolPath.isEmpty())
         return false;
-    return QProcess::startDetached(QStringLiteral("xdotool"),
+    return QProcess::startDetached(m_xdotoolPath,
                                    {QStringLiteral("key"), QStringLiteral("--clearmodifiers"),
                                     QStringLiteral("ctrl+v")});
 }

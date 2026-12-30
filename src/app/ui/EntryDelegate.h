@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DesignTokens.h"
+
 #include <QFontMetrics>
 #include <QHash>
 #include <QStyledItemDelegate>
@@ -24,6 +26,11 @@ public:
 
     // Vertical breathing room per row in pixels (list density).
     void setRowPadding(int padding) { m_rowPadding = padding; }
+    // Row layout (SettingsManager::rowStyle): single line with the details
+    // inline, the classic two-line row, or a two-line preview plus details.
+    // The row height changes with it, so the view must re-layout afterwards.
+    void setRowStyle(DesignTokens::RowStyle style) { m_rowStyle = style; }
+    DesignTokens::RowStyle rowStyle() const { return m_rowStyle; }
 
     // Words/phrases from the active search, highlighted in the preview line.
     // Match checking runs per painted row, so the lowercased needles are
@@ -42,12 +49,17 @@ public:
     void setShowUseCountBadge(bool show) { m_showUseCountBadge = show; }
     bool showEntryIndex() const { return m_showEntryIndex; }
     bool showUseCountBadge() const { return m_showUseCountBadge; }
+    void setShowSourceApp(bool show) { m_showSourceApp = show; }
+    void setShowPayloadSize(bool show) { m_showPayloadSize = show; }
+    bool showSourceApp() const { return m_showSourceApp; }
+    bool showPayloadSize() const { return m_showPayloadSize; }
     // Compact one-line header text for group-by-day mode ("Monday, Sep 20").
     static QString dayHeaderText(qint64 timestampMs);
 
-    // Row height for a given density; shared with the settings preview and the
-    // metrics test so the sample cannot drift from the list.
-    static QSize rowSizeHint(const QFontMetrics &metrics, int rowPadding, int width);
+    // Row height for a given density and row layout; shared with the settings
+    // preview and the metrics test so the sample cannot drift from the list.
+    static QSize rowSizeHint(const QFontMetrics &metrics, int rowPadding,
+                             DesignTokens::RowStyle style, int width);
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option,
                const QModelIndex &index) const override;
@@ -71,6 +83,9 @@ private:
     void drawHighlightedText(QPainter *painter, const QRect &rect, const QString &text,
                              const QPalette &palette, const QColor &textColor,
                              bool selected) const;
+    // One preview line: elided to its rect, with the search matches marked.
+    void drawPreviewLine(QPainter *painter, const QRect &rect, const QString &text,
+                         const QPalette &palette, const QColor &textColor, bool selected) const;
 
     BookmarkManager *m_bookmarks = nullptr;
     SettingsManager *m_settings = nullptr;
@@ -82,7 +97,10 @@ private:
     QString m_dateTimeFormat = QStringLiteral("yyyy-MM-dd HH:mm");
     bool m_showEntryIndex = false;
     bool m_showUseCountBadge = false;
+    bool m_showSourceApp = true;
+    bool m_showPayloadSize = true;
     int m_rowPadding = 8;
+    DesignTokens::RowStyle m_rowStyle = DesignTokens::RowStyle::Double;
     bool m_absoluteTimestamps = false;
     bool m_ampmClock = false;
 };

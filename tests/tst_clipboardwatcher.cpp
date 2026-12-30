@@ -45,6 +45,8 @@ private slots:
     void gateForgetsSelfWritesAfterTheirWindow();
     void ignoresPrimarySelectionWhenDisabled();
     void pausedWatcherSkipsCapturesUntilResumed();
+    void longOrdinaryTextIsNotSensitiveWithoutCustomPatterns();
+    void longTextWithCustomPatternFailsClosed();
 
 private:
     class Tracker final : public IActiveWindowTracker
@@ -649,6 +651,52 @@ void TestClipboardWatcher::pausedWatcherSkipsCapturesUntilResumed()
     watcher.setPaused(true);
     setClipboardText(watcher, QStringLiteral("paused again"));
     QCOMPARE(capturedSpy.count(), 1);
+}
+
+void TestClipboardWatcher::longOrdinaryTextIsNotSensitiveWithoutCustomPatterns()
+{
+    SettingsManager settings;
+    settings.setSensitiveMode(SettingsManager::SensitiveMode::Exclude);
+    settings.setCustomSensitivePatterns({});
+    settings.setIgnoredSourceApps({});
+    settings.setMaxItemBytes(5 * 1024 * 1024);
+    settings.setDebounceMs(50);
+    Tracker tracker;
+    ClipboardWatcher watcher(QGuiApplication::clipboard(), &settings, &tracker);
+    QSignalSpy capturedSpy(&watcher, &ClipboardWatcher::captured);
+    QSignalSpy excludedSpy(&watcher, &ClipboardWatcher::excludedSensitive);
+
+    // 30k chars of ordinary text: past the 20k custom-regex head budget but
+    // with no custom patterns and no built-in secret, it must still be stored.
+    const QString text(30000, QLatin1Char('x'));
+    setClipboardText(watcher, text);
+    QCOMPARE(excludedSpy.count(), 0);
+    QVERIFY(capturedSpy.count() >= 1);
+    const ClipboardRecord record = capturedSpy.last().at(0).value<ClipboardRecord>();
+    QCOMPARE(record.textData, text);
+}
+
+void TestClipboardWatcher::longTextWithCustomPatternFailsClosed()
+{
+    SettingsManager settings;
+    settings.setSensitiveMode(SettingsManager::SensitiveMode::Exclude);
+    settings.setCustomSensitivePatterns({QStringLiteral("never-matches-.*")});
+    settings.setIgnoredSourceApps({});
+    settings.setMaxItemBytes(5 * 1024 * 1024);
+    settings.setDebounceMs(50);
+    Tracker tracker;
+    ClipboardWatcher watcher(QGuiApplication::clipboard(), &settings, &tracker);
+    QSignalSpy capturedSpy(&watcher, &ClipboardWatcher::captured);
+    QSignalSpy excludedSpy(&watcher, &ClipboardWatcher::excludedSensitive);
+
+    // With a custom pattern configured, the unscanned tail past 20k fails
+    // closed (P9-27): the item is excluded even though nothing matched.
+    const QString text(30000, QLatin1Char('y'));
+    setClipboardText(watcher, text);
+    QCOMPARE(capturedSpy.count(), 0);
+    QVERIFY(excludedSpy.count() >= 1);
+
+    settings.setCustomSensitivePatterns({});
 }
 
 QTEST_MAIN(TestClipboardWatcher)

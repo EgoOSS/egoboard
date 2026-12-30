@@ -55,17 +55,18 @@ public:
         style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, opt.widget);
 
         const bool selected = option.state & QStyle::State_Selected;
+        const bool active = option.state & QStyle::State_Active;
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing, true);
         // Same selected-row accent as the history list, so the current entry
         // reads the same way in both surfaces.
         if (selected) {
             painter->setPen(Qt::NoPen);
-            painter->setBrush(DesignTokens::rowAccent(option.palette));
+            painter->setBrush(DesignTokens::rowAccent(option.palette, active));
             painter->drawRoundedRect(
                 QRect(option.rect.left(), option.rect.top() + DesignTokens::SpaceS,
                       DesignTokens::RowAccentWidth, option.rect.height() - 2 * DesignTokens::SpaceS),
-                DesignTokens::RadiusS, DesignTokens::RadiusS);
+                DesignTokens::radiusS(), DesignTokens::radiusS());
         }
         const int left = option.rect.left() + DesignTokens::SpaceM;
         const int top = option.rect.top();
@@ -86,7 +87,7 @@ public:
                          DesignTokens::IconTileSize, DesignTokens::IconTileSize);
         painter->setPen(Qt::NoPen);
         painter->setBrush(DesignTokens::iconTileFill(option.palette, selected));
-        painter->drawRoundedRect(tile, DesignTokens::RadiusL, DesignTokens::RadiusL);
+        painter->drawRoundedRect(tile, DesignTokens::radiusL(), DesignTokens::radiusL());
         QIcon::fromTheme(iconName).paint(
             painter,
             QRect(tile.center().x() - DesignTokens::IconM / 2,
@@ -96,8 +97,8 @@ public:
 
         const int textLeft = left + DesignTokens::IconTileSize + DesignTokens::SpaceM;
         const int textWidth = option.rect.right() - DesignTokens::SpaceM - textLeft;
-        const QColor titleColor = DesignTokens::previewTextColor(option.palette, selected, true);
-        const QColor metaColor = DesignTokens::metaTextColor(option.palette, selected, true);
+        const QColor titleColor = DesignTokens::previewTextColor(option.palette, selected, true, active);
+        const QColor metaColor = DesignTokens::metaTextColor(option.palette, selected, true, active);
 
         // The text block centers vertically like the icon tile, so title,
         // meta and glyph read as one row (the same rule as the quick-paste
@@ -296,16 +297,14 @@ CommandPalette::CommandPalette(IClipboardStorage *storage, QWidget *parent)
     resize(640, 420);
 
     auto *outer = new QVBoxLayout(this);
-    outer->setContentsMargins(DesignTokens::SpaceM, DesignTokens::SpaceM, DesignTokens::SpaceM,
-                              DesignTokens::SpaceM);
+    UiHelpers::setOuterMargins(outer, &DesignTokens::windowMargin);
 
     m_card = UiHelpers::makePopupPanel(this);
     m_card->setObjectName(QStringLiteral("paletteCard"));
     outer->addWidget(m_card);
 
     auto *layout = new QVBoxLayout(m_card);
-    layout->setContentsMargins(DesignTokens::SpaceL, DesignTokens::SpaceL,
-                              DesignTokens::SpaceL, DesignTokens::SpaceL);
+    UiHelpers::setOuterMargins(layout, &DesignTokens::cardPadding);
     layout->setSpacing(DesignTokens::SpaceM);
 
     // Input + ghost completion hint (U9): the dim suffix below the input

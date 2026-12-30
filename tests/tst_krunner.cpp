@@ -35,6 +35,7 @@ private slots:
     void interfaceXmlMatchesExportedAdaptors();
     void controlClientAllowlistMatchesKnownAutomation();
     void controlClientRefusesLocalSpoofs();
+    void controlMethodScopeLimitsKwinToCursorReport();
 
 private:
     static qint64 addEntry(StorageManager &storage, const QString &text, const QString &hash,
@@ -533,6 +534,40 @@ void TestKRunner::controlClientRefusesLocalSpoofs()
         QStringLiteral("egoboard")));
     QVERIFY(!EgoboardDbusAdaptor::isTrustedControlClient(
         QStringLiteral("/usr/bin/krunner (deleted)")));
+}
+
+void TestKRunner::controlMethodScopeLimitsKwinToCursorReport()
+{
+    // KWin's scripting bridge is reachable by any same-UID process, so the
+    // KWin executable is scoped to the one method Egoboard asks it for.
+    QVERIFY(EgoboardDbusAdaptor::controlMethodAllowed(
+        QStringLiteral("ReportCursorPos"), QStringLiteral("/usr/bin/kwin_wayland")));
+    QVERIFY(EgoboardDbusAdaptor::controlMethodAllowed(
+        QStringLiteral("ReportCursorPos"), QStringLiteral("/usr/bin/kwin_x11")));
+    QVERIFY(EgoboardDbusAdaptor::controlMethodAllowed(
+        QStringLiteral("ReportCursorPos"),
+        QStringLiteral("/usr/lib/libexec/kf6/kwin_wayland")));
+
+    QVERIFY(!EgoboardDbusAdaptor::controlMethodAllowed(
+        QStringLiteral("Paste"), QStringLiteral("/usr/bin/kwin_wayland")));
+    QVERIFY(!EgoboardDbusAdaptor::controlMethodAllowed(
+        QStringLiteral("Delete"), QStringLiteral("/usr/bin/kwin_x11")));
+    QVERIFY(!EgoboardDbusAdaptor::controlMethodAllowed(
+        QStringLiteral("ShowQuickPaste"), QStringLiteral("/usr/bin/kwin")));
+    QVERIFY(!EgoboardDbusAdaptor::controlMethodAllowed(
+        QStringLiteral("ShowWindow"), QStringLiteral("/usr/bin/kwin_wayland")));
+
+    // The automation clients that actually drive these methods keep access.
+    QVERIFY(EgoboardDbusAdaptor::controlMethodAllowed(
+        QStringLiteral("Paste"), QStringLiteral("/usr/bin/krunner")));
+    QVERIFY(EgoboardDbusAdaptor::controlMethodAllowed(
+        QStringLiteral("Delete"), QStringLiteral("/usr/bin/egoboard")));
+
+    // An untrusted path is refused for every method, cursor reports included.
+    QVERIFY(!EgoboardDbusAdaptor::controlMethodAllowed(
+        QStringLiteral("ReportCursorPos"), QStringLiteral("/tmp/kwin_wayland")));
+    QVERIFY(!EgoboardDbusAdaptor::controlMethodAllowed(
+        QStringLiteral("Paste"), QStringLiteral("/usr/bin/python3")));
 }
 
 QTEST_GUILESS_MAIN(TestKRunner)

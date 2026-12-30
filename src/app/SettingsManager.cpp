@@ -11,12 +11,15 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QStandardPaths>
 
 #include <cmath>
+
+#include <unistd.h>
 namespace {
 const QString kGroupCapture = QStringLiteral("Capture");
 const QString kGroupGeneral = QStringLiteral("General");
@@ -36,6 +39,19 @@ constexpr int kMaxBackupKeep = 100;
 // carefully sized list rows and toolbar.
 constexpr int kMinFontPointDelta = -2;
 constexpr int kMaxFontPointDelta = 6;
+// Corner radius: 0 is square, 12 keeps even the largest card short of a pill.
+constexpr int kMinCornerRadius = 0;
+constexpr int kMaxCornerRadius = 12;
+constexpr int kDefaultCornerRadius = 4;
+// Window opacity floor: below 60 % text stops being readable on a busy
+// desktop, so the slider cannot go there (100 % = fully opaque, the default).
+constexpr int kMinWindowOpacityPercent = 60;
+constexpr int kMaxWindowOpacityPercent = 100;
+// History row layouts (SettingsManager::rowStyle). "double" is the classic
+// preview + details row; anything unrecognized normalizes to it.
+constexpr auto kRowStyleSingle = "single";
+constexpr auto kRowStyleDouble = "double";
+constexpr auto kRowStyleExtended = "extended";
 constexpr qint64 kDefaultMaxItemBytes = 5 * 1024 * 1024; // 5 MiB
 constexpr qint64 kDefaultMaxImageBytes = 8 * 1024 * 1024; // 8 MiB
 constexpr qint64 kDefaultDiskCapBytes = 0; // unlimited
@@ -74,6 +90,32 @@ bool hasControlChars(const QString &path)
             return true;
     }
     return false;
+}
+
+// An imported or restored autostart command becomes an Exec= line the session
+// launches at the next login. The interactive file picker is an explicit local
+// choice and is not routed here; a settings file or backup can arrive from
+// elsewhere, so its command must already be a binary this account trusts: an
+// existing executable owned by the current user or root and not group/other
+// writable. This blocks a crafted file pointing the victim's session at another
+// local account's planted executable (e.g. an attacker-owned /tmp binary).
+bool isImportableAutostartCommand(const QString &path)
+{
+    if (path.isEmpty() || hasControlChars(path) || !QDir::isAbsolutePath(path))
+        return false;
+    const QFileInfo info(path);
+    if (!info.exists() || !info.isFile() || !info.isExecutable())
+        return false;
+    const QString canonical = info.canonicalFilePath();
+    if (canonical.isEmpty())
+        return false;
+    const QFileInfo canonicalInfo(canonical);
+    const uint owner = canonicalInfo.ownerId();
+    if (owner != uint(::getuid()) && owner != 0)
+        return false;
+    if (canonicalInfo.permissions() & (QFile::WriteGroup | QFile::WriteOther))
+        return false;
+    return true;
 }
 
 // OCR language codes are traineddata names, not paths: keep the same alphabet
@@ -967,7 +1009,49 @@ TextAppearance::Overrides SettingsManager::textAppearance() const
     overrides.customText = overrides.textColor.isValid();
     overrides.dimTextColor = QColor::fromString(dimTextColor());
     overrides.customDimText = overrides.dimTextColor.isValid();
+    overrides.accentColor = QColor::fromString(accentColor());
+    overrides.customAccent = overrides.accentColor.isValid();
     return overrides;
+}
+
+QString SettingsManager::accentColor() const
+{
+    return normalizedColor(m_config->group(kGroupUi).readEntry("AccentColor", QString()));
+}
+
+void SettingsManager::setAccentColor(const QString &color)
+{
+    m_config->group(kGroupUi).writeEntry("AccentColor", normalizedColor(color));
+    save();
+}
+
+int SettingsManager::cornerRadius() const
+{
+    return qBound(kMinCornerRadius,
+                  m_config->group(kGroupUi).readEntry("CornerRadius", kDefaultCornerRadius),
+                  kMaxCornerRadius);
+}
+
+void SettingsManager::setCornerRadius(int px)
+{
+    m_config->group(kGroupUi).writeEntry("CornerRadius",
+                                         qBound(kMinCornerRadius, px, kMaxCornerRadius));
+    save();
+}
+
+int SettingsManager::windowOpacityPercent() const
+{
+    return qBound(kMinWindowOpacityPercent,
+                  m_config->group(kGroupUi).readEntry("WindowOpacity", kMaxWindowOpacityPercent),
+                  kMaxWindowOpacityPercent);
+}
+
+void SettingsManager::setWindowOpacityPercent(int percent)
+{
+    m_config->group(kGroupUi).writeEntry(
+        "WindowOpacity",
+        qBound(kMinWindowOpacityPercent, percent, kMaxWindowOpacityPercent));
+    save();
 }
 
 bool SettingsManager::toolbarIconOnly() const
@@ -1036,6 +1120,39 @@ void SettingsManager::setShowUseCountBadge(bool show)
     save();
 }
 
+bool SettingsManager::showSourceApp() const
+{
+    return m_config->group(kGroupUi).readEntry("ShowSourceApp", true);
+}
+
+void SettingsManager::setShowSourceApp(bool show)
+{
+    m_config->group(kGroupUi).writeEntry("ShowSourceApp", show);
+    save();
+}
+
+bool SettingsManager::showPayloadSize() const
+{
+    return m_config->group(kGroupUi).readEntry("ShowPayloadSize", true);
+}
+
+void SettingsManager::setShowPayloadSize(bool show)
+{
+    m_config->group(kGroupUi).writeEntry("ShowPayloadSize", show);
+    save();
+}
+
+bool SettingsManager::alternateRowColors() const
+{
+    return m_config->group(kGroupUi).readEntry("AlternateRowColors", false);
+}
+
+void SettingsManager::setAlternateRowColors(bool on)
+{
+    m_config->group(kGroupUi).writeEntry("AlternateRowColors", on);
+    save();
+}
+
 bool SettingsManager::privacyBlur() const
 {
     return m_config->group(kGroupUi).readEntry("PrivacyBlur", false);
@@ -1055,6 +1172,17 @@ bool SettingsManager::previewPlainTextOnly() const
 void SettingsManager::setPreviewPlainTextOnly(bool on)
 {
     m_config->group(kGroupUi).writeEntry("PreviewPlainTextOnly", on);
+    save();
+}
+
+bool SettingsManager::previewMonospace() const
+{
+    return m_config->group(kGroupUi).readEntry("PreviewMonospace", false);
+}
+
+void SettingsManager::setPreviewMonospace(bool on)
+{
+    m_config->group(kGroupUi).writeEntry("PreviewMonospace", on);
     save();
 }
 
@@ -1118,6 +1246,23 @@ void SettingsManager::setListDensity(const QString &density)
     if (v != QLatin1String("compact") && v != QLatin1String("spacious"))
         v = QStringLiteral("comfortable");
     m_config->group(kGroupUi).writeEntry("ListDensity", v);
+    save();
+}
+
+QString SettingsManager::rowStyle() const
+{
+    const QString v = m_config->group(kGroupUi).readEntry("RowStyle", QString::fromLatin1(kRowStyleDouble));
+    if (v == QLatin1String(kRowStyleSingle) || v == QLatin1String(kRowStyleExtended))
+        return v;
+    return QString::fromLatin1(kRowStyleDouble);
+}
+
+void SettingsManager::setRowStyle(const QString &style)
+{
+    QString v = style;
+    if (v != QLatin1String(kRowStyleSingle) && v != QLatin1String(kRowStyleExtended))
+        v = QString::fromLatin1(kRowStyleDouble);
+    m_config->group(kGroupUi).writeEntry("RowStyle", v);
     save();
 }
 
@@ -1404,7 +1549,11 @@ void SettingsManager::resetPageToDefaults(SettingsPage page)
         setFontPointDelta(0);
         setTextColor(QString());
         setDimTextColor(QString());
+        setAccentColor(QString());
+        setCornerRadius(kDefaultCornerRadius);
+        setWindowOpacityPercent(kMaxWindowOpacityPercent);
         setListDensity(QStringLiteral("comfortable"));
+        setRowStyle(QString::fromLatin1(kRowStyleDouble));
         setTimestampStyle(QStringLiteral("relative"));
         setClock24h(true);
         setToolbarIconOnly(false);
@@ -1412,7 +1561,13 @@ void SettingsManager::resetPageToDefaults(SettingsPage page)
         setGroupByDay(false);
         setShowEntryIndex(false);
         setShowUseCountBadge(false);
+        setShowSourceApp(true);
+        setShowPayloadSize(true);
+        setAlternateRowColors(false);
+        setPreviewMonospace(false);
         setPrivacyBlur(false);
+        setTimelineEnabled(true);
+        setQuickPasteTwoLine(false);
         break;
     case SettingsPage::Capture:
         setMonitorPrimarySelection(false);
@@ -1425,7 +1580,6 @@ void SettingsManager::resetPageToDefaults(SettingsPage page)
         setMaxItemBytes(kDefaultMaxItemBytes);
         setMaxImageBytes(kDefaultMaxImageBytes);
         setQuickPasteCount(kDefaultQuickPasteCount);
-        setQuickPasteTwoLine(false);
         setIgnoredSourceApps(QStringList());
         break;
     case SettingsPage::Privacy:
@@ -1445,7 +1599,6 @@ void SettingsManager::resetPageToDefaults(SettingsPage page)
         setPreviewLinkify(true);
         setPreviewColorSwatches(true);
         setPreviewPlainTextOnly(true);
-        setTimelineEnabled(true);
         setOcrEnabled(true);
         setOcrLanguage(QStringLiteral("eng"));
         setOcrMaxChars(kDefaultOcrMaxChars);
@@ -1725,18 +1878,26 @@ QJsonObject SettingsManager::exportToJson() const
     root.insert(QStringLiteral("fontPointDelta"), fontPointDelta());
     root.insert(QStringLiteral("textColor"), textColor());
     root.insert(QStringLiteral("dimTextColor"), dimTextColor());
+    root.insert(QStringLiteral("accentColor"), accentColor());
+    root.insert(QStringLiteral("cornerRadius"), cornerRadius());
+    root.insert(QStringLiteral("windowOpacityPercent"), windowOpacityPercent());
     root.insert(QStringLiteral("toolbarIconOnly"), toolbarIconOnly());
     root.insert(QStringLiteral("reduceMotion"), reduceMotion());
     root.insert(QStringLiteral("timelineEnabled"), timelineEnabled());
     root.insert(QStringLiteral("groupByDay"), groupByDay());
     root.insert(QStringLiteral("showEntryIndex"), showEntryIndex());
     root.insert(QStringLiteral("showUseCountBadge"), showUseCountBadge());
+    root.insert(QStringLiteral("showSourceApp"), showSourceApp());
+    root.insert(QStringLiteral("showPayloadSize"), showPayloadSize());
+    root.insert(QStringLiteral("alternateRowColors"), alternateRowColors());
+    root.insert(QStringLiteral("previewMonospace"), previewMonospace());
     root.insert(QStringLiteral("privacyBlur"), privacyBlur());
     root.insert(QStringLiteral("closeAfterPaste"), closeAfterPaste());
     root.insert(QStringLiteral("bumpOnPaste"), bumpOnPaste());
     root.insert(QStringLiteral("pasteAsPlainText"), pasteAsPlainText());
     root.insert(QStringLiteral("portalPasteEnabled"), portalPasteEnabled());
     root.insert(QStringLiteral("listDensity"), listDensity());
+    root.insert(QStringLiteral("rowStyle"), rowStyle());
     root.insert(QStringLiteral("sortMode"), sortMode());
     root.insert(QStringLiteral("searchScope"), searchScope());
     root.insert(QStringLiteral("recentSearches"), stringListToJson(recentSearches()));
@@ -1852,10 +2013,23 @@ bool SettingsManager::importFromJson(const QJsonObject &root, QString *error)
             ++imported;
         }
     }
-    if (has("autostartEnabled"))
-        setAutostartEnabled(getBool("autostartEnabled"));
-    if (has("autostartCommand"))
-        setAutostartCommand(getString("autostartCommand"));
+    // Autostart is login-time code execution. When an imported/restored command
+    // is present it must pass the local trust check; an untrusted command fails
+    // closed for the whole autostart pair, so a crafted file can neither install
+    // its own Exec= path nor silently flip the toggle around the running-binary
+    // fallback. A missing command key leaves the enabled flag untouched.
+    const bool autostartCommandPresent = has("autostartCommand");
+    const QString importedAutostartCommand =
+        autostartCommandPresent ? getString("autostartCommand") : QString();
+    const bool autostartCommandTrusted =
+        !autostartCommandPresent || importedAutostartCommand.isEmpty()
+        || isImportableAutostartCommand(importedAutostartCommand);
+    if (autostartCommandTrusted) {
+        if (has("autostartEnabled"))
+            setAutostartEnabled(getBool("autostartEnabled"));
+        if (autostartCommandPresent)
+            setAutostartCommand(importedAutostartCommand);
+    }
     // History / privacy
     if (has("debounceMs"))
         setDebounceMs(getInt("debounceMs"));
@@ -1918,6 +2092,12 @@ bool SettingsManager::importFromJson(const QJsonObject &root, QString *error)
         setTextColor(getString("textColor"));
     if (has("dimTextColor"))
         setDimTextColor(getString("dimTextColor"));
+    if (has("accentColor"))
+        setAccentColor(getString("accentColor"));
+    if (has("cornerRadius"))
+        setCornerRadius(getInt("cornerRadius"));
+    if (has("windowOpacityPercent"))
+        setWindowOpacityPercent(getInt("windowOpacityPercent"));
     if (has("toolbarIconOnly"))
         setToolbarIconOnly(getBool("toolbarIconOnly"));
     if (has("reduceMotion"))
@@ -1930,6 +2110,14 @@ bool SettingsManager::importFromJson(const QJsonObject &root, QString *error)
         setShowEntryIndex(getBool("showEntryIndex"));
     if (has("showUseCountBadge"))
         setShowUseCountBadge(getBool("showUseCountBadge"));
+    if (has("showSourceApp"))
+        setShowSourceApp(getBool("showSourceApp"));
+    if (has("showPayloadSize"))
+        setShowPayloadSize(getBool("showPayloadSize"));
+    if (has("alternateRowColors"))
+        setAlternateRowColors(getBool("alternateRowColors"));
+    if (has("previewMonospace"))
+        setPreviewMonospace(getBool("previewMonospace"));
     if (has("privacyBlur"))
         setPrivacyBlur(getBool("privacyBlur"));
     if (has("previewPlainTextOnly"))
@@ -1944,6 +2132,8 @@ bool SettingsManager::importFromJson(const QJsonObject &root, QString *error)
         setPortalPasteEnabled(getBool("portalPasteEnabled"));
     if (has("listDensity"))
         setListDensity(getString("listDensity"));
+    if (has("rowStyle"))
+        setRowStyle(getString("rowStyle"));
     if (has("sortMode"))
         setSortMode(getInt("sortMode"));
     if (has("searchScope"))

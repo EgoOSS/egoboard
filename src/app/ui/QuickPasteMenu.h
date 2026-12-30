@@ -38,6 +38,7 @@ public:
 
 signals:
     void pasteRequested(qint64 entryId);
+    void copyRequested(qint64 entryId);
     void hidden();
 
 protected:
@@ -52,6 +53,7 @@ private:
     void refreshList(); // re-filter without touching the search text
     void applyPanelFonts();
     void activateRow(int row);
+    void copyRow(int row);
     void moveSelection(int delta);
     static QString metaLine(const ClipboardRecord &record);
     static QString screenNameFor(const QPoint &cursorPos);

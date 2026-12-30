@@ -80,6 +80,14 @@ public:
     // code with direct file access can already read the database itself.
     static bool isTrustedControlClient(const QString &executablePath);
 
+    // Method-level control authorization. Beyond the client allowlist, KWin
+    // is trusted only for ReportCursorPos: its scripting bridge can be driven
+    // by any same-UID process, so granting it Paste/Delete/... is a confused
+    // deputy. methodName is the D-Bus member name; executablePath is the
+    // resolved /proc/<pid>/exe target.
+    static bool controlMethodAllowed(const QString &methodName,
+                                     const QString &executablePath);
+
 signals:
     void pasteRequested(qint64 id);
     void copyRequested(qint64 id);

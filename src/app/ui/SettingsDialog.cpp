@@ -32,6 +32,7 @@
 #include <QGuiApplication>
 #include <QApplication>
 #include <QAbstractButton>
+#include <QAbstractSpinBox>
 #include <QIcon>
 #include <QInputDialog>
 #include <QJsonDocument>
@@ -97,13 +98,12 @@ using UiHelpers::makeStatusPanel;
 // stack), so no page needs a horizontal scrollbar at any supported width.
 QWidget *makeScrollable(QWidget *page)
 {
-    // Shared page chrome: the dialog already carries the page margin, so the
-    // page itself only insets far enough to clear the scrollbar gutter. One
-    // margin rhythm: chrome (title, search, sidebar) at the dialog edge,
-    // page content one small inset in.
+    // Shared page chrome: the dialog carries the window margin, so the page
+    // itself only insets far enough to clear the scrollbar gutter. One margin
+    // rhythm: chrome (search, sidebar) at the dialog edge, page content one
+    // small inset in — 16 px in total, where the page used to sit 28 px in.
     if (auto *pageLayout = page->layout()) {
-        pageLayout->setContentsMargins(DesignTokens::SpaceS, DesignTokens::SpaceS,
-                                       DesignTokens::SpaceS, DesignTokens::SpaceS);
+        UiHelpers::setOuterMargins(pageLayout, &DesignTokens::windowMargin);
         UiHelpers::setPageSpacing(pageLayout);
     }
     // One tappable height for the controls in the rows (combos, spins, edits,
@@ -115,14 +115,27 @@ QWidget *makeScrollable(QWidget *page)
         UiHelpers::ensureControlHeight(combo);
     for (QSpinBox *spin : page->findChildren<QSpinBox *>())
         UiHelpers::ensureControlHeight(spin);
-    for (QLineEdit *edit : page->findChildren<QLineEdit *>())
+    for (QLineEdit *edit : page->findChildren<QLineEdit *>()) {
+        // QSpinBox and an editable QComboBox place their own editor in the
+        // style's edit-field rect. A touch-target minimum on that child makes
+        // the editor taller than the field, so the value text drops below the
+        // arrows and the form label. The outer control already carries the floor.
+        QWidget *owner = edit->parentWidget();
+        if (qobject_cast<QAbstractSpinBox *>(owner) || qobject_cast<QComboBox *>(owner))
+            continue;
         UiHelpers::ensureControlHeight(edit);
+    }
     for (QFormLayout *form : page->findChildren<QFormLayout *>())
-        form->setSpacing(DesignTokens::SectionSpacing);
+        form->setSpacing(DesignTokens::sectionSpacing());
     auto *scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
     scroll->setWidget(page);
     scroll->setFrameShape(QFrame::NoFrame);
+    // The page scroll area is a real Tab stop (a scrollable region must be
+    // reachable by keyboard), so it says what it is and how to scroll.
+    scroll->setAccessibleName(QCoreApplication::translate("SettingsDialog", "Settings page"));
+    scroll->setAccessibleDescription(QCoreApplication::translate(
+        "SettingsDialog", "Scroll with the arrow keys, Page Up, Page Down or Home and End."));
     SettingsStructure::installResponsiveReflow(page);
     return scroll;
 }
@@ -222,31 +235,11 @@ SettingsDialog::SettingsDialog(ApplicationContext &context, QWidget *parent)
     setMinimumSize(560, 420); // narrow windows compress instead of clipping (R1)
 
     auto *layout = new QVBoxLayout(this);
-    UiHelpers::applyPageMargins(layout);
-    UiHelpers::setPageSpacing(layout);
+    UiHelpers::styleDialog(this);
 
-    // A quiet heading gives the modal a place to start; the search stays
-    // immediately below it so a long settings page is never more than one
-    // glance away.
-    auto *header = new QWidget(this);
-    auto *headerLayout = new QVBoxLayout(header);
-    headerLayout->setContentsMargins(0, 0, 0, 0);
-    headerLayout->setSpacing(DesignTokens::SpaceXs);
-    auto *title = UiHelpers::makeTitleLabel(tr("Settings"), header);
-    title->setFont(DesignTokens::displayFont(title->font()));
-    headerLayout->addWidget(title);
-    // Honest about the mixed save model: most knobs commit on Apply/OK, but
-    // appearance text options, global shortcuts and automation toggles apply
-    // the moment you change them (and stay applied after Cancel).
-    headerLayout->addWidget(UiHelpers::makeHint(
-        tr("Changes are saved when you click Apply or OK. Text size and colors, "
-           "global shortcuts and automation toggles apply immediately."),
-        header, /*richText=*/false));
-    layout->addWidget(header);
-    auto *rule = new QFrame(this);
-    rule->setFrameShape(QFrame::HLine);
-    rule->setFrameShadow(QFrame::Plain);
-    layout->addWidget(rule);
+    // The window title already names the dialog, so the page starts with the
+    // search field — no second title inside the frame (KDE configuration
+    // dialogs open straight onto their pages).
 
     // U14 search box: filters the sidebar pages below; matching knobs on the
     // visible page are bolded. Same search-field look as the main window.
@@ -346,18 +339,30 @@ SettingsDialog::SettingsDialog(ApplicationContext &context, QWidget *parent)
             &SettingsDialog::save);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     UiHelpers::styleDialogButtons(buttons);
-    layout->addWidget(buttons);
+    // Honest about the mixed save model, next to the buttons it describes: most
+    // knobs commit on Apply/OK, appearance and the other instant options apply
+    // the moment they change (and stay applied after Cancel).
+    auto *footer = new QHBoxLayout();
+    footer->setContentsMargins(0, 0, 0, 0);
+    footer->setSpacing(DesignTokens::SpaceS);
+    auto *saveModelHint = UiHelpers::makeHint(
+        tr("Appearance, global shortcuts and automation toggles apply immediately; "
+           "everything else is saved with Apply or OK."),
+        this, /*richText=*/false);
+    saveModelHint->setWordWrap(true);
+    footer->addWidget(saveModelHint, 1);
+    footer->addWidget(buttons, 0);
+    layout->addLayout(footer);
 
     load();
-    // Live preview for the appearance combos; connected after load() so filling
-    // them does not fire a preview. Cancel restores the stored combination.
-    connect(m_themeCombo, &QComboBox::currentIndexChanged, this, [this](int) { previewThemes(); });
-    connect(m_iconThemeCombo, &QComboBox::currentIndexChanged, this, [this](int) { previewThemes(); });
-    connect(this, &QDialog::rejected, this, [this] {
-        // Cancel: put the stored theme pair back (the text controls save as they
-        // are changed, so only the combos need restoring).
-        m_ctx.applyThemes(m_ctx.settings()->theme(), m_ctx.settings()->iconTheme(),
-                          m_ctx.settings()->textAppearance(), /*force=*/true);
+    // Theme and icon theme apply the moment they change, like every other
+    // appearance knob: the settings store owns the value and the single
+    // appearance apply path (SettingsManager::changed) repaints everything.
+    connect(m_themeCombo, &QComboBox::currentIndexChanged, this, [this](int index) {
+        m_ctx.settings()->setTheme(m_themeCombo->itemData(index).toString());
+    });
+    connect(m_iconThemeCombo, &QComboBox::currentIndexChanged, this, [this](int index) {
+        m_ctx.settings()->setIconTheme(m_iconThemeCombo->itemData(index).toString());
     });
     // Defer heavy work — constructor must not block UI (tesseract/kwin probes + DB)
     QTimer::singleShot(0, this, &SettingsDialog::refreshDiagnostics);
@@ -537,133 +542,298 @@ QWidget *SettingsDialog::buildGeneralPage()
 // --- Capture (what gets recorded, limits, per-app rules) ---------------------
 QWidget *SettingsDialog::buildAppearancePage()
 {
+    // Every knob on this page applies the moment it changes and is stored at
+    // once (SettingsManager::changed → ApplicationContext::applyAppearance),
+    // so there is no preview path and nothing for Cancel to put back. The
+    // groups follow the questions a user asks: colors, text, layout, windows,
+    // then the history list itself.
     auto *page = new QWidget(this);
     auto *layout = new QVBoxLayout(page);
 
-    auto *appearanceBox = new QGroupBox(tr("Appearance"), page);
-    auto *appearanceLayout = new QVBoxLayout(appearanceBox);
-    auto *appearanceForm = new QFormLayout();
-    appearanceForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    m_themeCombo = new QComboBox(appearanceBox);
-    m_themeCombo->setToolTip(tr("Colors for lists, controls and accents, read from the KDE color "
-                                "schemes installed on this system. Previews live."));
-    m_themeCombo->setAccessibleName(tr("Color theme"));
-    m_themeCombo->addItem(tr("System (follow desktop)"), QStringLiteral("system"));
-    const QVector<ColorSchemeIndex::Entry> schemes = ColorSchemeIndex::scan();
-    for (const ColorSchemeIndex::Entry &scheme : schemes)
-        m_themeCombo->addItem(scheme.name, scheme.id);
-    appearanceForm->addRow(tr("Color theme:"), m_themeCombo);
-    m_iconThemeCombo = new QComboBox(appearanceBox);
-    m_iconThemeCombo->addItem(tr("System (follow desktop)"), QStringLiteral("system"));
-    const QVector<IconThemeIndex::Entry> iconThemes = IconThemeIndex::scan();
-    for (const IconThemeIndex::Entry &iconTheme : iconThemes)
-        m_iconThemeCombo->addItem(iconTheme.name, iconTheme.id);
-    m_iconThemeCombo->setToolTip(tr("Icons are drawn from this KDE icon theme — toolbar, menus, list entries and dialogs all follow it."));
-    appearanceForm->addRow(tr("Icon theme:"), m_iconThemeCombo);
+    // One live sample at the top: the rows, hint and placeholder as the app
+    // draws them right now, so every knob below shows its effect immediately.
+    auto *previewBox = new QGroupBox(tr("Preview"), page);
+    auto *previewLayout = new QVBoxLayout(previewBox);
+    m_appearancePreview = new AppearancePreview(previewBox);
+    previewLayout->addWidget(m_appearancePreview);
+    previewLayout->addWidget(makeHint(
+        tr("Updates instantly as you change the options below."), previewBox,
+        /*richText=*/false));
+    layout->addWidget(previewBox);
 
-    m_fontSize = new QSpinBox(appearanceBox);
-    m_fontSize->setRange(-2, 6);
-    m_fontSize->setSuffix(tr(" pt"));
-    m_fontSize->setSpecialValueText(tr("Default"));
-    m_fontSize->setToolTip(tr("Shifts the whole UI font size — useful when a theme renders text too small to read."));
-    appearanceForm->addRow(tr("Text size:"), m_fontSize);
-
-    const auto makeColorRow = [&](QComboBox **combo, KColorButton **button, const QString &tooltip) {
-        auto *row = new QWidget(appearanceBox);
+    const auto group = [&](const QString &title) {
+        auto *box = new QGroupBox(title, page);
+        auto *boxLayout = new QVBoxLayout(box);
+        layout->addWidget(box);
+        return qMakePair(box, boxLayout);
+    };
+    const auto form = [](QVBoxLayout *boxLayout) {
+        auto *rows = new QFormLayout();
+        rows->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        rows->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        boxLayout->addLayout(rows);
+        return rows;
+    };
+    // "Theme" (follow the color scheme) or a custom color next to a swatch
+    // button; the swatch shows the scheme's own color while "Theme" is chosen.
+    const auto makeColorRow = [&](QComboBox **combo, KColorButton **button, const QString &name,
+                                  const QString &tooltip) {
+        auto *row = new QWidget(page);
         auto *l = new QHBoxLayout(row);
         l->setContentsMargins(0, 0, 0, 0);
         *combo = new QComboBox(row);
-        (*combo)->addItem(tr("Theme (contrast-checked)"), QStringLiteral("theme"));
+        (*combo)->addItem(tr("Theme (follow color scheme)"), QStringLiteral("theme"));
         (*combo)->addItem(tr("Custom…"), QStringLiteral("custom"));
         (*combo)->setToolTip(tooltip);
         *button = new KColorButton(row);
         (*button)->setToolTip(tooltip);
+        // The swatch is the color picker for the row; the combo next to it
+        // chooses between the scheme and the custom color.
+        (*combo)->setAccessibleName(name);
+        (*button)->setAccessibleName(tr("Choose %1").arg(name));
+        UiHelpers::ensureControlHeight(*button);
         l->addWidget(*combo, 1);
         l->addWidget(*button);
         return row;
     };
-    appearanceForm->addRow(tr("Text color:"), makeColorRow(&m_textColorCombo, &m_textColorButton,
-        tr("Main text in lists, labels and buttons. \\\"Theme\\\" keeps the scheme's color but raises it until it is readable.")));
-    appearanceForm->addRow(tr("Secondary text:"), makeColorRow(&m_dimTextColorCombo, &m_dimTextColorButton,
-        tr("Timestamps, source apps, hints and placeholders — the small print.")));
 
-    connect(m_fontSize, &QSpinBox::valueChanged, this, [this](int delta) {
-        m_ctx.settings()->setFontPointDelta(delta);
-    });
-    connect(m_textColorCombo, &QComboBox::currentIndexChanged, this, [this](int) {
-        const bool custom = m_textColorCombo->currentData().toString() == QLatin1String("custom");
-        m_textColorButton->setEnabled(custom);
-        m_ctx.settings()->setTextColor(custom ? m_textColorButton->color().name() : QString());
-    });
-    connect(m_textColorButton, &KColorButton::changed, this, [this](const QColor &color) {
-        if (m_textColorCombo->currentData().toString() == QLatin1String("custom"))
-            m_ctx.settings()->setTextColor(color.name());
-    });
-    connect(m_dimTextColorCombo, &QComboBox::currentIndexChanged, this, [this](int) {
-        const bool custom = m_dimTextColorCombo->currentData().toString() == QLatin1String("custom");
-        m_dimTextColorButton->setEnabled(custom);
-        m_ctx.settings()->setDimTextColor(custom ? m_dimTextColorButton->color().name() : QString());
-    });
-    connect(m_dimTextColorButton, &KColorButton::changed, this, [this](const QColor &color) {
-        if (m_dimTextColorCombo->currentData().toString() == QLatin1String("custom"))
-            m_ctx.settings()->setDimTextColor(color.name());
-    });
+    // --- Theme ---------------------------------------------------------------
+    {
+        auto [box, boxLayout] = group(tr("Theme"));
+        auto *rows = form(boxLayout);
+        m_themeCombo = new QComboBox(box);
+        m_themeCombo->setToolTip(tr("Colors for lists, controls and accents, read from the KDE color "
+                                    "schemes installed on this system."));
+        m_themeCombo->setAccessibleName(tr("Color theme"));
+        m_themeCombo->addItem(tr("System (follow desktop)"), QStringLiteral("system"));
+        const QVector<ColorSchemeIndex::Entry> schemes = ColorSchemeIndex::scan();
+        for (const ColorSchemeIndex::Entry &scheme : schemes)
+            m_themeCombo->addItem(scheme.name, scheme.id);
+        UiHelpers::ensureControlHeight(m_themeCombo);
+        rows->addRow(tr("Color theme:"), m_themeCombo);
+        connect(m_themeCombo, &QComboBox::currentIndexChanged, this, [this](int index) {
+            m_ctx.settings()->setTheme(m_themeCombo->itemData(index).toString());
+        });
 
-    m_densityCombo = new QComboBox(appearanceBox);
-    m_densityCombo->addItem(tr("Compact"), QStringLiteral("compact"));
-    m_densityCombo->addItem(tr("Comfortable"), QStringLiteral("comfortable"));
-    m_densityCombo->addItem(tr("Spacious"), QStringLiteral("spacious"));
-    m_densityCombo->setToolTip(tr("Vertical breathing room of the history list rows."));
-    appearanceForm->addRow(tr("List density:"), m_densityCombo);
-    m_timestampCombo = new QComboBox(appearanceBox);
-    m_timestampCombo->addItem(tr("Relative (2 h ago)"), QStringLiteral("relative"));
-    m_timestampCombo->addItem(tr("Absolute (2026-09-09 14:30)"), QStringLiteral("absolute"));
-    m_timestampCombo->setToolTip(tr("How the time of each capture is shown in the history list."));
-    appearanceForm->addRow(tr("Timestamps:"), m_timestampCombo);
-    // A sub-option of the Timestamps row above it, indented into the field
-    // column so it reads as belonging to that row, not as a stray checkbox.
-    m_clock24h = new QCheckBox(tr("Use 24-hour clock"), appearanceBox);
-    appearanceForm->addRow(QString(), m_clock24h);
-    appearanceLayout->addLayout(appearanceForm);
+        m_iconThemeCombo = new QComboBox(box);
+        m_iconThemeCombo->addItem(tr("System (follow desktop)"), QStringLiteral("system"));
+        const QVector<IconThemeIndex::Entry> iconThemes = IconThemeIndex::scan();
+        for (const IconThemeIndex::Entry &iconTheme : iconThemes)
+            m_iconThemeCombo->addItem(iconTheme.name, iconTheme.id);
+        m_iconThemeCombo->setToolTip(tr("Icons are drawn from this KDE icon theme — toolbar, menus, list entries and dialogs all follow it."));
+        m_iconThemeCombo->setAccessibleName(tr("Icon theme"));
+        rows->addRow(tr("Icon theme:"), m_iconThemeCombo);
+        connect(m_iconThemeCombo, &QComboBox::currentIndexChanged, this, [this](int index) {
+            m_ctx.settings()->setIconTheme(m_iconThemeCombo->itemData(index).toString());
+        });
 
-    // The knobs first, the live rendering after them: the preview mirrors
-    // the rows the form above just set.
-    appearanceLayout->addWidget(makeHint(
-        tr("Preview — the rows, hint and placeholder text as the app draws them:"), appearanceBox));
-    appearanceLayout->addWidget(new AppearancePreview(appearanceBox));
-    m_toolbarIconOnly = new QCheckBox(tr("Show toolbar buttons as icons only (compact)"), appearanceBox);
-    m_toolbarIconOnly->setToolTip(tr("Toolbar buttons appear as logos only — hover for the label. Text+icon otherwise. Takes effect immediately, also while the window is open."));
-    appearanceLayout->addWidget(m_toolbarIconOnly);
-    m_reduceMotion = new QCheckBox(tr("Reduce motion (no popup fades or timeline hover transition)"), appearanceBox);
-    m_reduceMotion->setToolTip(tr("Animations are capped at ~120 ms; turning this on removes them entirely."));
-    appearanceLayout->addWidget(m_reduceMotion);
-    m_groupByDay = new QCheckBox(tr("Group history list by day (sticky date headers)"), appearanceBox);
-    m_groupByDay->setToolTip(tr("Shows one header row per day above the entries. Off = plain chronological list."));
-    appearanceLayout->addWidget(m_groupByDay);
-    m_showEntryIndex = new QCheckBox(tr("Show entry index in rows (#1, #2, …)"), appearanceBox);
-    appearanceLayout->addWidget(m_showEntryIndex);
-    m_showUseCountBadge = new QCheckBox(tr("Show use-count badge in rows (0 pastes)"), appearanceBox);
-    appearanceLayout->addWidget(m_showUseCountBadge);
-    // Quick-paste rows are a presentation concern like the row extras above,
-    // so the toggle lives with them (the count itself stays in Capture limits).
-    m_quickPasteTwoLine = new QCheckBox(
-        tr("Two-line rows in quick paste (preview + type · app · age)"), appearanceBox);
-    m_quickPasteTwoLine->setToolTip(tr("Shows a second meta line per row. Off = single-line rows."));
-    appearanceLayout->addWidget(m_quickPasteTwoLine);
-    m_privacyBlur = new QCheckBox(tr("Blur sensitive previews until hovered"), appearanceBox);
-    m_privacyBlur->setToolTip(tr("Sensitive entries stay blurred in the preview until hovered or focused."));
-    appearanceLayout->addWidget(m_privacyBlur);
-    appearanceLayout->addWidget(makeHint(tr("Color themes are the KDE color schemes (<code>color-schemes</code> dirs) and icon themes installed on this system; System follows whichever Plasma has active. Themes preview live and apply on OK/Apply; text size and colors take effect as you change them. Text colors marked \"contrast-checked\" keep the scheme's color but raise it until it is readable."), appearanceBox));
-    layout->addWidget(appearanceBox);
+        // Accent color: the selection, focus ring, icon tiles and timeline bars
+        // all read the Highlight role, so one color moves every accent at once.
+        const QString accentTip = tr("Selection, focus rings, icon tiles and timeline bars. "
+                                     "\"Theme\" keeps the color scheme's own accent.");
+        rows->addRow(tr("Accent color:"),
+                     makeColorRow(&m_accentColorCombo, &m_accentColorButton, tr("Accent color"), accentTip));
+        connect(m_accentColorCombo, &QComboBox::currentIndexChanged, this, [this](int) {
+            const bool custom = m_accentColorCombo->currentData().toString() == QLatin1String("custom");
+            m_accentColorButton->setEnabled(custom);
+            m_ctx.settings()->setAccentColor(custom ? m_accentColorButton->color().name() : QString());
+        });
+        connect(m_accentColorButton, &KColorButton::changed, this, [this](const QColor &color) {
+            if (m_accentColorCombo->currentData().toString() == QLatin1String("custom"))
+                m_ctx.settings()->setAccentColor(color.name());
+        });
+    }
+
+    // --- Text ----------------------------------------------------------------
+    {
+        auto [box, boxLayout] = group(tr("Text"));
+        auto *rows = form(boxLayout);
+        m_fontSize = new QSpinBox(box);
+        m_fontSize->setRange(-2, 6);
+        m_fontSize->setSuffix(tr(" pt"));
+        m_fontSize->setSpecialValueText(tr("Default"));
+        m_fontSize->setToolTip(tr("Shifts the whole UI font size — useful when a theme renders text too small to read."));
+        m_fontSize->setAccessibleName(tr("Text size"));
+        rows->addRow(tr("Text size:"), m_fontSize);
+        connect(m_fontSize, &QSpinBox::valueChanged, this, [this](int delta) {
+            m_ctx.settings()->setFontPointDelta(delta);
+        });
+
+        const QString textTip = tr("Main text in lists, labels and buttons. \"Theme\" keeps the scheme's color but raises it until it is readable.");
+        const QString dimTip = tr("Timestamps, source apps, hints and placeholders — the small print.");
+        rows->addRow(tr("Text color:"), makeColorRow(&m_textColorCombo, &m_textColorButton, tr("Text color"), textTip));
+        rows->addRow(tr("Secondary text:"), makeColorRow(&m_dimTextColorCombo, &m_dimTextColorButton, tr("Secondary text"), dimTip));
+        connect(m_textColorCombo, &QComboBox::currentIndexChanged, this, [this](int) {
+            const bool custom = m_textColorCombo->currentData().toString() == QLatin1String("custom");
+            m_textColorButton->setEnabled(custom);
+            m_ctx.settings()->setTextColor(custom ? m_textColorButton->color().name() : QString());
+        });
+        connect(m_textColorButton, &KColorButton::changed, this, [this](const QColor &color) {
+            if (m_textColorCombo->currentData().toString() == QLatin1String("custom"))
+                m_ctx.settings()->setTextColor(color.name());
+        });
+        connect(m_dimTextColorCombo, &QComboBox::currentIndexChanged, this, [this](int) {
+            const bool custom = m_dimTextColorCombo->currentData().toString() == QLatin1String("custom");
+            m_dimTextColorButton->setEnabled(custom);
+            m_ctx.settings()->setDimTextColor(custom ? m_dimTextColorButton->color().name() : QString());
+        });
+        connect(m_dimTextColorButton, &KColorButton::changed, this, [this](const QColor &color) {
+            if (m_dimTextColorCombo->currentData().toString() == QLatin1String("custom"))
+                m_ctx.settings()->setDimTextColor(color.name());
+        });
+    }
+
+    // --- Layout --------------------------------------------------------------
+    {
+        auto [box, boxLayout] = group(tr("Layout"));
+        auto *rows = form(boxLayout);
+        m_densityCombo = new QComboBox(box);
+        m_densityCombo->addItem(tr("Compact"), QStringLiteral("compact"));
+        m_densityCombo->addItem(tr("Comfortable"), QStringLiteral("comfortable"));
+        m_densityCombo->addItem(tr("Spacious"), QStringLiteral("spacious"));
+        m_densityCombo->setToolTip(tr("Margins, control heights and history rows throughout the interface."));
+        m_densityCombo->setAccessibleName(tr("Layout density"));
+        rows->addRow(tr("Density:"), m_densityCombo);
+        connect(m_densityCombo, &QComboBox::currentIndexChanged, this, [this](int index) {
+            m_ctx.settings()->setListDensity(m_densityCombo->itemData(index).toString());
+        });
+
+        m_radiusSpin = new QSpinBox(box);
+        m_radiusSpin->setRange(0, 12);
+        m_radiusSpin->setSuffix(tr(" px"));
+        m_radiusSpin->setSpecialValueText(tr("Square"));
+        m_radiusSpin->setToolTip(tr("Corner roundness of fields, cards, buttons and list selections."));
+        m_radiusSpin->setAccessibleName(tr("Corner radius"));
+        rows->addRow(tr("Corner radius:"), m_radiusSpin);
+        connect(m_radiusSpin, &QSpinBox::valueChanged, this, [this](int px) {
+            m_ctx.settings()->setCornerRadius(px);
+        });
+
+        m_rowStyleCombo = new QComboBox(box);
+        m_rowStyleCombo->addItem(tr("Two lines (preview, then details)"), QStringLiteral("double"));
+        m_rowStyleCombo->addItem(tr("Single line (details inline)"), QStringLiteral("single"));
+        m_rowStyleCombo->addItem(tr("Extended (two-line preview, then details)"), QStringLiteral("extended"));
+        m_rowStyleCombo->setToolTip(tr("How each entry is laid out in the history list."));
+        m_rowStyleCombo->setAccessibleName(tr("Item preview style"));
+        rows->addRow(tr("Item preview:"), m_rowStyleCombo);
+        connect(m_rowStyleCombo, &QComboBox::currentIndexChanged, this, [this](int index) {
+            m_ctx.settings()->setRowStyle(m_rowStyleCombo->itemData(index).toString());
+        });
+    }
+
+    // --- Windows -------------------------------------------------------------
+    {
+        auto [box, boxLayout] = group(tr("Windows"));
+        auto *rows = form(boxLayout);
+        m_opacitySpin = new QSpinBox(box);
+        m_opacitySpin->setRange(60, 100);
+        m_opacitySpin->setSuffix(tr(" %"));
+        m_opacitySpin->setToolTip(tr("Opacity of the history window, quick paste and dialogs. "
+                                     "On Wayland the result depends on the compositor."));
+        m_opacitySpin->setAccessibleName(tr("Window opacity"));
+        rows->addRow(tr("Window opacity:"), m_opacitySpin);
+        connect(m_opacitySpin, &QSpinBox::valueChanged, this, [this](int percent) {
+            m_ctx.settings()->setWindowOpacityPercent(percent);
+        });
+
+        m_toolbarIconOnly = new QCheckBox(tr("Show toolbar buttons as icons only"), box);
+        m_toolbarIconOnly->setToolTip(tr("Command bar buttons appear as icons only — hover for the label. Text and icon otherwise."));
+        boxLayout->addWidget(m_toolbarIconOnly);
+        connect(m_toolbarIconOnly, &QCheckBox::toggled, this, [this](bool on) {
+            m_ctx.settings()->setToolbarIconOnly(on);
+        });
+        m_reduceMotion = new QCheckBox(tr("Reduce motion"), box);
+        m_reduceMotion->setToolTip(tr("Animations are capped at ~120 ms; turning this on removes the popup fades and the timeline hover transition."));
+        boxLayout->addWidget(m_reduceMotion);
+        connect(m_reduceMotion, &QCheckBox::toggled, this, [this](bool on) {
+            m_ctx.settings()->setReduceMotion(on);
+        });
+    }
+
+    // --- History list --------------------------------------------------------
+    {
+        auto [box, boxLayout] = group(tr("History list"));
+        auto *rows = form(boxLayout);
+        m_timestampCombo = new QComboBox(box);
+        m_timestampCombo->addItem(tr("Relative (2 h ago)"), QStringLiteral("relative"));
+        m_timestampCombo->addItem(tr("Absolute (2026-09-09 14:30)"), QStringLiteral("absolute"));
+        m_timestampCombo->setToolTip(tr("How the time of each capture is shown in the history list."));
+        m_timestampCombo->setAccessibleName(tr("Timestamps"));
+        rows->addRow(tr("Timestamps:"), m_timestampCombo);
+        // A sub-option of the Timestamps row above it, indented into the field
+        // column so it reads as belonging to that row, not as a stray checkbox.
+        m_clock24h = new QCheckBox(tr("Use 24-hour clock"), box);
+        rows->addRow(QString(), m_clock24h);
+        connect(m_timestampCombo, &QComboBox::currentIndexChanged, this, [this](int index) {
+            m_ctx.settings()->setTimestampStyle(m_timestampCombo->itemData(index).toString());
+        });
+        connect(m_clock24h, &QCheckBox::toggled, m_ctx.settings(), &SettingsManager::setClock24h);
+
+        m_groupByDay = new QCheckBox(tr("Group by day (sticky date headers)"), box);
+        m_groupByDay->setToolTip(tr("Shows one header row per day above the entries. Off = plain chronological list."));
+        boxLayout->addWidget(m_groupByDay);
+        connect(m_groupByDay, &QCheckBox::toggled, m_ctx.settings(), &SettingsManager::setGroupByDay);
+        m_showEntryIndex = new QCheckBox(tr("Show entry index (#1, #2, …)"), box);
+        boxLayout->addWidget(m_showEntryIndex);
+        connect(m_showEntryIndex, &QCheckBox::toggled, m_ctx.settings(), &SettingsManager::setShowEntryIndex);
+        m_showUseCountBadge = new QCheckBox(tr("Show use count (0 pastes)"), box);
+        boxLayout->addWidget(m_showUseCountBadge);
+        connect(m_showUseCountBadge, &QCheckBox::toggled,
+                m_ctx.settings(), &SettingsManager::setShowUseCountBadge);
+        m_showSourceApp = new QCheckBox(tr("Show source application"), box);
+        m_showSourceApp->setToolTip(tr("Adds the app that copied the entry to the details line."));
+        boxLayout->addWidget(m_showSourceApp);
+        connect(m_showSourceApp, &QCheckBox::toggled, m_ctx.settings(),
+                &SettingsManager::setShowSourceApp);
+        m_showPayloadSize = new QCheckBox(tr("Show payload size"), box);
+        m_showPayloadSize->setToolTip(tr("Adds the stored size of the entry to the details line."));
+        boxLayout->addWidget(m_showPayloadSize);
+        connect(m_showPayloadSize, &QCheckBox::toggled, m_ctx.settings(),
+                &SettingsManager::setShowPayloadSize);
+        m_alternateRowColors = new QCheckBox(tr("Alternate row colors"), box);
+        m_alternateRowColors->setToolTip(tr("Tints every other row so long lists stay easier to scan."));
+        boxLayout->addWidget(m_alternateRowColors);
+        connect(m_alternateRowColors, &QCheckBox::toggled, m_ctx.settings(),
+                &SettingsManager::setAlternateRowColors);
+        m_timelineEnabled = new QCheckBox(tr("Show timeline strip (14-day histogram above the list)"), box);
+        m_timelineEnabled->setToolTip(tr("Thin histogram above the list — click a bar to filter that day. Hiding it leaves more room for the list."));
+        boxLayout->addWidget(m_timelineEnabled);
+        connect(m_timelineEnabled, &QCheckBox::toggled, m_ctx.settings(),
+                &SettingsManager::setTimelineEnabled);
+        // Quick-paste rows are a presentation concern like the row extras
+        // above, so the toggle lives with them (the count itself stays in
+        // Capture limits).
+        m_quickPasteTwoLine = new QCheckBox(tr("Two-line rows in quick paste (preview + details)"), box);
+        m_quickPasteTwoLine->setToolTip(tr("Shows a second meta line per row in the quick paste popup. Off = single-line rows."));
+        boxLayout->addWidget(m_quickPasteTwoLine);
+        connect(m_quickPasteTwoLine, &QCheckBox::toggled,
+                m_ctx.settings(), &SettingsManager::setQuickPasteTwoLine);
+    }
+
+    // --- Preview -------------------------------------------------------------
+    {
+        auto [box, boxLayout] = group(tr("Preview"));
+        m_previewMonospace = new QCheckBox(tr("Monospace preview text"), box);
+        m_previewMonospace->setToolTip(tr("Uses the system fixed-width font in the text preview, which keeps code and columns aligned."));
+        boxLayout->addWidget(m_previewMonospace);
+        connect(m_previewMonospace, &QCheckBox::toggled, m_ctx.settings(),
+                &SettingsManager::setPreviewMonospace);
+        m_privacyBlur = new QCheckBox(tr("Blur sensitive previews until hovered"), box);
+        m_privacyBlur->setToolTip(tr("Sensitive entries stay blurred in the preview until hovered or focused."));
+        boxLayout->addWidget(m_privacyBlur);
+        connect(m_privacyBlur, &QCheckBox::toggled, m_ctx.settings(), &SettingsManager::setPrivacyBlur);
+    }
 
     layout->addLayout(makeResetRow(
         page, SettingsManager::SettingsPage::Appearance, tr("Reset Appearance page to defaults"),
-        tr("Restores theme, text size, text colors, density, timestamps and row options to their defaults. History data is kept.")));
+        tr("Restores theme, text, layout, window, list, timeline and quick-paste row options to their defaults. History data is kept.")));
 
     layout->addStretch(1);
     return makeScrollable(page);
 }
 
+// --- Capture (what gets recorded, limits, per-app rules) ---------------------
+// --- Capture (what gets recorded, limits, per-app rules) ---------------------
 QWidget *SettingsDialog::buildCapturePage()
 {
     auto *page = new QWidget(this);
@@ -1147,13 +1317,10 @@ QWidget *SettingsDialog::buildSearchPreviewPage()
     m_previewColors = new QCheckBox(tr("Show color swatches for #RRGGBB (🎨)"), previewBox);
     m_previewPlainTextOnly = new QCheckBox(tr("Plain-text-only previews (default)"), previewBox);
     m_previewPlainTextOnly->setToolTip(tr("Text and HTML entries render as plain text, images as an OCR or size summary, and files as a text list. Use “Show formatted” on an HTML entry to reveal it. Stored data and paste output never change."));
-    m_timelineEnabled = new QCheckBox(tr("Show timeline strip (14-day histogram above the list)"), previewBox);
-    m_timelineEnabled->setToolTip(tr("Thin histogram above the list — click a bar to filter that day. Hiding it leaves more room for the list."));
     previewLayout->addWidget(m_previewCode);
     previewLayout->addWidget(m_previewLinks);
     previewLayout->addWidget(m_previewColors);
     previewLayout->addWidget(m_previewPlainTextOnly);
-    previewLayout->addWidget(m_timelineEnabled);
     // The sample swatch uses the scheme's own accent instead of a fixed red,
     // so it demonstrates the palette on whatever theme is loaded.
     m_previewSample = makeStatusPanel(QString(), previewBox);
@@ -1166,7 +1333,7 @@ QWidget *SettingsDialog::buildSearchPreviewPage()
                "<span style=\"background:%1; color:%2; padding:0 %4px; border-radius:%3px;\">%1</span> "
                "→ 🎨. Toggle above to disable.")
                 .arg(accent.name(), onAccent.name())
-                .arg(DesignTokens::RadiusM)
+                .arg(DesignTokens::radiusM())
                 .arg(DesignTokens::ItemPaddingV));
     }
     previewLayout->addWidget(m_previewSample);
@@ -1362,13 +1529,20 @@ QWidget *SettingsDialog::buildStoragePage()
             tr("Egoboard settings (*.json)"));
         if (path.isEmpty())
             return;
-        QFile file(path);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        // QSaveFile commits atomically and its temp file is owner-only; the
+        // explicit chmod also tightens a pre-existing world-readable target
+        // once the rename lands.
+        QSaveFile file(path);
+        const QByteArray payload =
+            QJsonDocument(m_ctx.settings()->exportToJson()).toJson(QJsonDocument::Indented);
+        if (!file.open(QIODevice::WriteOnly)
+            || file.write(payload) != payload.size()
+            || !file.commit()) {
             QMessageBox::warning(this, tr("Export settings"),
                                  tr("Cannot write %1: %2").arg(path, file.errorString()));
             return;
         }
-        file.write(QJsonDocument(m_ctx.settings()->exportToJson()).toJson(QJsonDocument::Indented));
+        QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
         QMessageBox::information(this, tr("Export settings"),
                                  tr("Settings exported to %1.").arg(path));
     });
@@ -1461,7 +1635,6 @@ QWidget *SettingsDialog::buildStoragePage()
             return;
         }
         load(); // re-read every page from the applied values
-        previewThemes(); // the applied set may carry another theme pair
         populateTransformList();
         populateSnippetList();
         populateScriptList();
@@ -1538,7 +1711,6 @@ QWidget *SettingsDialog::buildStoragePage()
                     m_backupNowBtn->setEnabled(true);
                     if (ok) {
                         load();
-                        previewThemes();
                         refreshDiagnostics();
                         m_backupStatus->setText(
                             tr("Restored %1 — %2 added, %3 merged, %4 skipped.")
@@ -2701,6 +2873,18 @@ void SettingsDialog::refreshDiagnostics()
                          m_ctx.settings()->textColor().isEmpty() ? QStringLiteral("theme") : m_ctx.settings()->textColor(),
                          m_ctx.settings()->dimTextColor().isEmpty() ? QStringLiteral("theme") : m_ctx.settings()->dimTextColor())
                     .arg(m_ctx.settings()->fontPointDelta());
+        diag += QStringLiteral("Appearance: accent=%1 radius=%2px density=%3 rows=%4 opacity=%5%%6 source=%7 size=%8 alternate=%9 mono=%10 timeline=%11\n")
+                    .arg(m_ctx.settings()->accentColor().isEmpty() ? QStringLiteral("theme") : m_ctx.settings()->accentColor())
+                    .arg(m_ctx.settings()->cornerRadius())
+                    .arg(m_ctx.settings()->listDensity())
+                    .arg(m_ctx.settings()->rowStyle())
+                    .arg(m_ctx.settings()->windowOpacityPercent())
+                    .arg(m_ctx.settings()->windowOpacityPercent() == 100 ? QStringLiteral(" (opaque)") : QString())
+                    .arg(m_ctx.settings()->showSourceApp() ? QStringLiteral("on") : QStringLiteral("off"))
+                    .arg(m_ctx.settings()->showPayloadSize() ? QStringLiteral("on") : QStringLiteral("off"))
+                    .arg(m_ctx.settings()->alternateRowColors() ? QStringLiteral("on") : QStringLiteral("off"))
+                    .arg(m_ctx.settings()->previewMonospace() ? QStringLiteral("on") : QStringLiteral("off"))
+                    .arg(m_ctx.settings()->timelineEnabled() ? QStringLiteral("on") : QStringLiteral("off"));
         diag += QStringLiteral("Platform: %1\n").arg(LayerShellHelper::diagnostics().remove(QRegularExpression(QStringLiteral("<[^>]*>"))));
         diag += QStringLiteral("DataControl: %1\n").arg(m_ctx.dataControl() ? m_ctx.dataControl()->diagnostics().remove(QRegularExpression(QStringLiteral("<[^>]*>"))) : QStringLiteral("n/a"));
         diag += QStringLiteral("Settings: debounce=%1 quickPaste=%2 maxItem=%3 maxImage=%4 diskCap=%5 maxEntries=%6\n")
@@ -2879,8 +3063,10 @@ void SettingsDialog::load()
     m_primarySelection->setChecked(m_ctx.settings()->monitorPrimarySelection());
     if (m_pauseOnLock) m_pauseOnLock->setChecked(m_ctx.settings()->pauseOnLock());
     m_quickPasteCount->setValue(m_ctx.settings()->quickPasteCount());
-    if (m_quickPasteTwoLine)
+    if (m_quickPasteTwoLine) {
+        const QSignalBlocker blocker(m_quickPasteTwoLine); // saves on change
         m_quickPasteTwoLine->setChecked(m_ctx.settings()->quickPasteTwoLine());
+    }
     m_autostart->setChecked(m_ctx.settings()->autostartEnabled());
     if (m_autostartCommand) {
         m_autostartCommand->setText(m_ctx.settings()->effectiveAutostartCommand());
@@ -2970,11 +3156,42 @@ void SettingsDialog::load()
     if (m_previewCode) m_previewCode->setChecked(m_ctx.settings()->previewCodeHighlight());
     if (m_previewLinks) m_previewLinks->setChecked(m_ctx.settings()->previewLinkify());
     if (m_previewColors) m_previewColors->setChecked(m_ctx.settings()->previewColorSwatches());
-    if (m_timelineEnabled) m_timelineEnabled->setChecked(m_ctx.settings()->timelineEnabled());
-    if (m_densityCombo) {
-        const int idx = m_densityCombo->findData(m_ctx.settings()->listDensity());
-        if (idx >= 0) m_densityCombo->setCurrentIndex(idx);
+    if (m_timelineEnabled) {
+        const QSignalBlocker timelineBlocker(m_timelineEnabled); // saves on change
+        m_timelineEnabled->setChecked(m_ctx.settings()->timelineEnabled());
     }
+    // --- appearance: every knob here saves on change, so loading must not emit
+    {
+        const QSignalBlocker densityBlocker(m_densityCombo);
+        const QSignalBlocker radiusBlocker(m_radiusSpin);
+        const QSignalBlocker opacityBlocker(m_opacitySpin);
+        const QSignalBlocker rowStyleBlocker(m_rowStyleCombo);
+        const QSignalBlocker timestampBlocker(m_timestampCombo);
+        const QSignalBlocker clockBlocker(m_clock24h);
+        const QSignalBlocker accentComboBlocker(m_accentColorCombo);
+        const QSignalBlocker accentButtonBlocker(m_accentColorButton);
+        const QSignalBlocker toolbarBlocker(m_toolbarIconOnly);
+        const QSignalBlocker motionBlocker(m_reduceMotion);
+        const QSignalBlocker groupByDayBlocker(m_groupByDay);
+        const QSignalBlocker entryIndexBlocker(m_showEntryIndex);
+        const QSignalBlocker useCountBlocker(m_showUseCountBadge);
+        const QSignalBlocker sourceAppBlocker(m_showSourceApp);
+        const QSignalBlocker payloadSizeBlocker(m_showPayloadSize);
+        const QSignalBlocker alternateBlocker(m_alternateRowColors);
+        const QSignalBlocker monoBlocker(m_previewMonospace);
+        const QSignalBlocker blurBlocker(m_privacyBlur);
+        if (m_densityCombo) {
+            const int idx = m_densityCombo->findData(m_ctx.settings()->listDensity());
+            if (idx >= 0) m_densityCombo->setCurrentIndex(idx);
+        }
+        if (m_radiusSpin)
+            m_radiusSpin->setValue(m_ctx.settings()->cornerRadius());
+        if (m_opacitySpin)
+            m_opacitySpin->setValue(m_ctx.settings()->windowOpacityPercent());
+        if (m_rowStyleCombo) {
+            const int idx = m_rowStyleCombo->findData(m_ctx.settings()->rowStyle());
+            if (idx >= 0) m_rowStyleCombo->setCurrentIndex(idx);
+        }
     if (m_closeAfterPaste) m_closeAfterPaste->setChecked(m_ctx.settings()->closeAfterPaste());
     if (m_bumpOnPaste) m_bumpOnPaste->setChecked(m_ctx.settings()->bumpOnPaste());
     if (m_pasteAsPlainText) m_pasteAsPlainText->setChecked(m_ctx.settings()->pasteAsPlainText());
@@ -2988,6 +3205,7 @@ void SettingsDialog::load()
         if (idx >= 0) m_timestampCombo->setCurrentIndex(idx);
     }
     if (m_clock24h) m_clock24h->setChecked(m_ctx.settings()->clock24h());
+    }
     if (m_themeCombo) {
         // A stored legacy "light"/"dark" id has no combo entry; preselect the
         // scheme it resolves to so the combo shows what is actually applied.
@@ -2995,11 +3213,17 @@ void SettingsDialog::load()
         int idx = m_themeCombo->findData(stored);
         if (idx < 0)
             idx = m_themeCombo->findData(ColorSchemeIndex::resolvedId(stored));
+        // Theme and icon theme save on change (see the constructor), so loading
+        // them must not emit.
+        m_themeCombo->blockSignals(true);
         if (idx >= 0) m_themeCombo->setCurrentIndex(idx);
+        m_themeCombo->blockSignals(false);
     }
     if (m_iconThemeCombo) {
         const int idx = m_iconThemeCombo->findData(m_ctx.settings()->iconTheme());
+        m_iconThemeCombo->blockSignals(true);
         if (idx >= 0) m_iconThemeCombo->setCurrentIndex(idx);
+        m_iconThemeCombo->blockSignals(false);
     }
     // Text readability controls save on change, so loading them must not emit.
     if (m_fontSize) {
@@ -3023,6 +3247,8 @@ void SettingsDialog::load()
     loadColorRow(m_textColorCombo, m_textColorButton, m_ctx.settings()->textColor(), QPalette::Text);
     loadColorRow(m_dimTextColorCombo, m_dimTextColorButton, m_ctx.settings()->dimTextColor(),
                  QPalette::Mid);
+    loadColorRow(m_accentColorCombo, m_accentColorButton, m_ctx.settings()->accentColor(),
+                 QPalette::Highlight);
     if (m_toolbarIconOnly)
         m_toolbarIconOnly->setChecked(m_ctx.settings()->toolbarIconOnly());
     if (m_reduceMotion)
@@ -3033,6 +3259,14 @@ void SettingsDialog::load()
         m_showEntryIndex->setChecked(m_ctx.settings()->showEntryIndex());
     if (m_showUseCountBadge)
         m_showUseCountBadge->setChecked(m_ctx.settings()->showUseCountBadge());
+    if (m_showSourceApp)
+        m_showSourceApp->setChecked(m_ctx.settings()->showSourceApp());
+    if (m_showPayloadSize)
+        m_showPayloadSize->setChecked(m_ctx.settings()->showPayloadSize());
+    if (m_alternateRowColors)
+        m_alternateRowColors->setChecked(m_ctx.settings()->alternateRowColors());
+    if (m_previewMonospace)
+        m_previewMonospace->setChecked(m_ctx.settings()->previewMonospace());
     if (m_privacyBlur)
         m_privacyBlur->setChecked(m_ctx.settings()->privacyBlur());
     if (m_previewPlainTextOnly)
@@ -3106,9 +3340,6 @@ void SettingsDialog::save()
     if (m_previewCode) m_ctx.settings()->setPreviewCodeHighlight(m_previewCode->isChecked());
     if (m_previewLinks) m_ctx.settings()->setPreviewLinkify(m_previewLinks->isChecked());
     if (m_previewColors) m_ctx.settings()->setPreviewColorSwatches(m_previewColors->isChecked());
-    if (m_timelineEnabled) m_ctx.settings()->setTimelineEnabled(m_timelineEnabled->isChecked());
-    if (m_densityCombo)
-        m_ctx.settings()->setListDensity(m_densityCombo->currentData().toString());
     if (m_closeAfterPaste) m_ctx.settings()->setCloseAfterPaste(m_closeAfterPaste->isChecked());
     if (m_bumpOnPaste) m_ctx.settings()->setBumpOnPaste(m_bumpOnPaste->isChecked());
     if (m_pasteAsPlainText) m_ctx.settings()->setPasteAsPlainText(m_pasteAsPlainText->isChecked());
@@ -3117,25 +3348,8 @@ void SettingsDialog::save()
         m_ctx.settings()->setRememberWindowGeometry(m_rememberGeometry->isChecked());
     if (m_restoreFilter)
         m_ctx.settings()->setRestoreLastFilter(m_restoreFilter->isChecked());
-    if (m_timestampCombo)
-        m_ctx.settings()->setTimestampStyle(m_timestampCombo->currentData().toString());
-    if (m_clock24h) m_ctx.settings()->setClock24h(m_clock24h->isChecked());
-    if (m_themeCombo)
-        m_ctx.settings()->setTheme(m_themeCombo->currentData().toString());
-    if (m_iconThemeCombo)
-        m_ctx.settings()->setIconTheme(m_iconThemeCombo->currentData().toString());
-    if (m_toolbarIconOnly)
-        m_ctx.settings()->setToolbarIconOnly(m_toolbarIconOnly->isChecked());
-    if (m_reduceMotion)
-        m_ctx.settings()->setReduceMotion(m_reduceMotion->isChecked());
-    if (m_groupByDay)
-        m_ctx.settings()->setGroupByDay(m_groupByDay->isChecked());
-    if (m_showEntryIndex)
-        m_ctx.settings()->setShowEntryIndex(m_showEntryIndex->isChecked());
-    if (m_showUseCountBadge)
-        m_ctx.settings()->setShowUseCountBadge(m_showUseCountBadge->isChecked());
-    if (m_privacyBlur)
-        m_ctx.settings()->setPrivacyBlur(m_privacyBlur->isChecked());
+    // Appearance keys (theme, text, layout, windows, history list) save the
+    // moment they change; nothing on that page is left for Apply/OK.
     if (m_previewPlainTextOnly)
         m_ctx.settings()->setPreviewPlainTextOnly(m_previewPlainTextOnly->isChecked());
     // transform/script hidden/disabled are saved immediately on toggle, but also save here
@@ -3164,8 +3378,6 @@ void SettingsDialog::resetPageToDefaults(SettingsManager::SettingsPage page)
     clearSettingsSearchHighlight();
     m_ctx.settings()->resetPageToDefaults(page);
     load();
-    if (page == SettingsManager::SettingsPage::General)
-        previewThemes(); // combos reloaded: re-apply the stored pair live
     if (page == SettingsManager::SettingsPage::Automation) {
         populateTransformList();
         populateSnippetList();
@@ -3319,17 +3531,6 @@ void SettingsDialog::rotateEncryptionKey()
     QMessageBox::information(this, tr("Encryption"),
                              tr("The database key was rotated; the new key is stored in KWallet."));
     refreshDiagnostics();
-}
-
-void SettingsDialog::previewThemes()
-{
-    if (!m_themeCombo || !m_iconThemeCombo)
-        return;
-    // Applied but not saved: OK/Apply persists through save(), Cancel puts the
-    // stored pair back (see the rejected handler in the constructor).
-    m_ctx.applyThemes(m_themeCombo->currentData().toString(),
-                      m_iconThemeCombo->currentData().toString(),
-                      m_ctx.settings()->textAppearance());
 }
 
 void SettingsDialog::updateRedactUi()

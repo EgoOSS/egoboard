@@ -201,10 +201,16 @@ QByteArray hashPayloadLocal(ContentType t, const QByteArray &p) {
 bool isSensitiveWithCustom(const QString &text, SettingsManager *settings) {
     if (SensitiveDataDetector::isSensitive(text)) return true;
     if (!settings) return false;
-    if (text.size() > 20000) return true;
-    const QString subject = text.size() > 20000 ? text.left(20000) : text;
-    for (const auto &entry : settings->compiledCustomSensitivePatterns()) {
-        if (entry.second.match(subject).hasMatch()) return true;
+    const auto patterns = settings->compiledCustomSensitivePatterns();
+    // Mirror of ClipboardWatcher: no custom regex means no bounded custom
+    // scan, so the size gate must not flag ordinary long text on its own.
+    if (patterns.isEmpty()) return false;
+    // Custom patterns present: only the first 20k chars are matched per
+    // pattern, so a longer payload has an unscanned tail and fails closed.
+    constexpr int kCustomPatternScanChars = 20000;
+    if (text.size() > kCustomPatternScanChars) return true;
+    for (const auto &entry : patterns) {
+        if (entry.second.match(text).hasMatch()) return true;
     }
     return false;
 }
@@ -828,6 +834,11 @@ void WlrDataControlHelper::fetchMimesAsync(
         int pipefd[2];
         if (pipe(pipefd) != 0)
             continue;
+        // Do not leak the offer fds into a helper spawned while a read is in
+        // flight (xdotool/OCR): a child holding the read end open delays EOF
+        // for the clipboard source.
+        fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
+        fcntl(pipefd[1], F_SETFD, FD_CLOEXEC);
         fcntl(pipefd[0], F_SETFL, O_NONBLOCK);
         receive(mime, pipefd[1]);
         close(pipefd[1]);

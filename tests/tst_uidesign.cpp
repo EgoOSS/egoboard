@@ -14,6 +14,8 @@
 #include "CodePreviewHighlighter.h"
 #include "ColorSchemeIndex.h"
 #include "DesignTokens.h"
+#include "ClipboardListModel.h"
+#include "ContentType.h"
 #include "EntryDelegate.h"
 #include "FirstRunTour.h"
 #include "GroupTreeModel.h"
@@ -45,6 +47,8 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QImage>
+#include <QPainter>
+#include <QStandardItemModel>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
@@ -126,6 +130,7 @@ class TestUiDesign : public QObject
 private slots:
     void delegateTextRolesKeepTheirContrastFloor();
     void selectedTextColorsRecoverFromLowContrastHighlights();
+    void inactiveSelectionKeepsTextReadableOnThePaintedFill();
     void groupCountColorsMeetContrastFloors();
     void paletteHintStaysReadableOnEveryScheme();
     void hintLabelColorComesFromTheContrastCheckedPath();
@@ -136,12 +141,15 @@ private slots:
     void hoverWashIsDerivedFromTheSelectionColor();
     void rowHeightFollowsTheDensityScale();
     void rowHeightStaysOnTheDelegateFormula();
+    void rowStylesChangeTheRowHeight();
     void timelineGeometryFitsAndHitTests();
     void shellModesFollowTheBreakpoints();
     void snippetEditorStacksUnderNarrowWidth();
     void densityFloorsKeepTouchTargets();
     void modernShellSpacingAndTappableControls();
     void typeScaleAndSurfacesStayCoherent();
+    void densityAndRadiusScaleTheChrome();
+    void restylePassRegeneratesSheetsAndMarginsAndForgetsDeadOwners();
     void commandButtonMirrorsItsAction();
     void commandPillUsesMoreButtonPresentation();
     void rowTileAndAccentFollowTheTokens();
@@ -263,6 +271,41 @@ void TestUiDesign::selectedTextColorsRecoverFromLowContrastHighlights()
              palette.color(QPalette::Disabled, QPalette::HighlightedText));
     QCOMPARE(DesignTokens::metaTextColor(palette, true, false),
              palette.color(QPalette::Disabled, QPalette::HighlightedText));
+}
+
+void TestUiDesign::inactiveSelectionKeepsTextReadableOnThePaintedFill()
+{
+    // The style paints the Inactive highlight when the view is not active, but
+    // the option palette still reports the Active roles. White text fails on a
+    // light Active highlight and gets pushed dark; that dark text then lands on
+    // the dark Inactive fill and disappears. Selected text has to be checked
+    // against the fill the inactive state actually paints.
+    QPalette palette;
+    palette.setColor(QPalette::Active, QPalette::Highlight, QColor(203, 166, 247));
+    palette.setColor(QPalette::Active, QPalette::HighlightedText, Qt::white);
+    palette.setColor(QPalette::Inactive, QPalette::Highlight, QColor(74, 57, 97));
+    palette.setColor(QPalette::Inactive, QPalette::HighlightedText, QColor(210, 210, 224));
+
+    const QColor inactiveFill = palette.color(QPalette::Inactive, QPalette::Highlight);
+    const QColor activeText = DesignTokens::previewTextColor(palette, true, true, true);
+    const QColor inactiveText = DesignTokens::previewTextColor(palette, true, true, false);
+    const QColor inactiveMeta = DesignTokens::metaTextColor(palette, true, true, false);
+    const QColor inactiveAccent = DesignTokens::rowAccent(palette, false);
+    const QColor inactiveCount = DesignTokens::groupCountTextColor(palette, true, false);
+
+    QVERIFY(TextAppearance::contrastRatio(activeText, palette.color(QPalette::Active, QPalette::Highlight))
+            >= TextAppearance::kTextContrastRatio);
+    QVERIFY2(TextAppearance::contrastRatio(inactiveText, inactiveFill)
+                 >= TextAppearance::kTextContrastRatio,
+             qPrintable(inactiveText.name()));
+    QVERIFY(TextAppearance::contrastRatio(inactiveMeta, inactiveFill)
+            >= TextAppearance::kTextContrastRatio);
+    QVERIFY(TextAppearance::contrastRatio(inactiveAccent, inactiveFill)
+            >= TextAppearance::kTextContrastRatio);
+    QVERIFY(TextAppearance::contrastRatio(inactiveCount, inactiveFill)
+            >= TextAppearance::kTextContrastRatio);
+    // The inactive pair already clears the floor, so the scheme color stays.
+    QCOMPARE(inactiveText, palette.color(QPalette::Inactive, QPalette::HighlightedText));
 }
 
 void TestUiDesign::groupCountColorsMeetContrastFloors()
@@ -474,11 +517,11 @@ void TestUiDesign::rowHeightFollowsTheDensityScale()
     QCOMPARE(DesignTokens::rowPaddingForDensity(QString()), DesignTokens::RowPaddingComfortable);
 
     const QFontMetrics metrics(QApplication::font());
-    const QSize compact = EntryDelegate::rowSizeHint(metrics, DesignTokens::RowPaddingCompact, 300);
+    const QSize compact = EntryDelegate::rowSizeHint(metrics, DesignTokens::RowPaddingCompact, DesignTokens::RowStyle::Double, 300);
     const QSize comfortable =
-        EntryDelegate::rowSizeHint(metrics, DesignTokens::RowPaddingComfortable, 300);
+        EntryDelegate::rowSizeHint(metrics, DesignTokens::RowPaddingComfortable, DesignTokens::RowStyle::Double, 300);
     const QSize spacious =
-        EntryDelegate::rowSizeHint(metrics, DesignTokens::RowPaddingSpacious, 300);
+        EntryDelegate::rowSizeHint(metrics, DesignTokens::RowPaddingSpacious, DesignTokens::RowStyle::Double, 300);
     QVERIFY(compact.height() < comfortable.height());
     QVERIFY(comfortable.height() < spacious.height());
     QCOMPARE(compact.height() + 2 * (DesignTokens::RowPaddingComfortable
@@ -490,6 +533,102 @@ void TestUiDesign::rowHeightFollowsTheDensityScale()
     QCOMPARE(compact.width(), 300);
 }
 
+void TestUiDesign::restylePassRegeneratesSheetsAndMarginsAndForgetsDeadOwners()
+{
+    // Sheets and margins are built from tokens at construction; the restyle
+    // pass rebuilds them from the current values.
+    QLineEdit field;
+    UiHelpers::styleSearchField(&field);
+    QVERIFY(field.styleSheet().contains(QStringLiteral("border-radius: 4px")));
+    QWidget page;
+    auto *layout = new QVBoxLayout(&page);
+    UiHelpers::applyPageMargins(layout);
+    QCOMPARE(layout->contentsMargins().left(), DesignTokens::pageMargin());
+
+    DesignTokens::setCornerRadius(9);
+    DesignTokens::setDensity(DesignTokens::Density::Compact);
+    UiHelpers::restyleAll();
+    QVERIFY(field.styleSheet().contains(QStringLiteral("border-radius: 9px")));
+    QCOMPARE(layout->contentsMargins().left(), DesignTokens::pageMargin());
+    QCOMPARE(layout->contentsMargins().left(), DesignTokens::SpaceS);
+
+    // Owners that were destroyed leave the registry: the pass over the
+    // remaining entries must not touch them.
+    {
+        QLineEdit transient;
+        UiHelpers::styleSearchField(&transient);
+        QWidget transientPage;
+        UiHelpers::applyPageMargins(new QVBoxLayout(&transientPage));
+    }
+    DesignTokens::setCornerRadius(4);
+    DesignTokens::setDensity(DesignTokens::Density::Comfortable);
+    UiHelpers::restyleAll();
+    QVERIFY(field.styleSheet().contains(QStringLiteral("border-radius: 4px")));
+    QCOMPARE(layout->contentsMargins().left(), DesignTokens::SpaceM);
+
+    // The shared token state is back where the other cases expect it.
+    QCOMPARE(DesignTokens::cornerRadius(), 4);
+    QCOMPARE(DesignTokens::density(), DesignTokens::Density::Comfortable);
+}
+
+void TestUiDesign::rowStylesChangeTheRowHeight()
+{
+    // Single-line rows are the shortest, the extended preview the tallest, and
+    // the classic two-line row stays exactly what rowHeightStaysOnTheDelegateFormula
+    // pins.
+    const QFontMetrics metrics(QApplication::font());
+    const int padding = DesignTokens::RowPaddingComfortable;
+    const int single = EntryDelegate::rowSizeHint(metrics, padding, DesignTokens::RowStyle::Single, 300).height();
+    const int dual = EntryDelegate::rowSizeHint(metrics, padding, DesignTokens::RowStyle::Double, 300).height();
+    const int extended = EntryDelegate::rowSizeHint(metrics, padding, DesignTokens::RowStyle::Extended, 300).height();
+    // A one-line row is held at the density's touch floor (40 px comfortable).
+    QCOMPARE(single, qMax(metrics.height() + 2 * padding,
+                          DesignTokens::rowMinHeightForPadding(padding)));
+    QCOMPARE(DesignTokens::rowMinHeightForPadding(DesignTokens::RowPaddingCompact),
+             DesignTokens::TouchTargetCompact);
+    QCOMPARE(dual, metrics.height() * 2 + 2 * padding + DesignTokens::SpaceXs);
+    QCOMPARE(extended, metrics.height() * 3 + 2 * padding + 2 * DesignTokens::SpaceXs);
+    QVERIFY(single < dual);
+    QVERIFY(dual < extended);
+
+    // Stored ids normalize to the three layouts.
+    QCOMPARE(DesignTokens::rowStyleFromString(QStringLiteral("single")), DesignTokens::RowStyle::Single);
+    QCOMPARE(DesignTokens::rowStyleFromString(QStringLiteral("extended")), DesignTokens::RowStyle::Extended);
+    QCOMPARE(DesignTokens::rowStyleFromString(QStringLiteral("double")), DesignTokens::RowStyle::Double);
+    QCOMPARE(DesignTokens::rowStyleFromString(QStringLiteral("nope")), DesignTokens::RowStyle::Double);
+
+    // Each layout paints without a fuss: a row with badges, a long preview and
+    // a search match exercises the single-line, wrapped and highlighted paths.
+    QImage image(360, 140, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    QStyleOptionViewItem option;
+    option.rect = QRect(0, 0, image.width(), image.height());
+    option.palette = QApplication::palette();
+    option.state = QStyle::State_Enabled | QStyle::State_Selected;
+    QStandardItemModel model;
+    QStandardItem *item = new QStandardItem(
+        QStringLiteral("const QString preview = layoutPreview(metrics, text, width, maxLines);"));
+    item->setData(qint64(QDateTime::currentMSecsSinceEpoch()), ClipboardListModel::TimestampRole);
+    item->setData(QStringLiteral("kate"), ClipboardListModel::SourceAppRole);
+    item->setData(qint64(4096), ClipboardListModel::SizeRole);
+    item->setData(int(ContentType::Text), ClipboardListModel::TypeRole);
+    item->setData(true, ClipboardListModel::PinnedRole);
+    model.appendRow(item);
+    EntryDelegate delegate(nullptr, nullptr);
+    delegate.setSearchTerms({QStringLiteral("preview")});
+    for (const DesignTokens::RowStyle style : {DesignTokens::RowStyle::Single,
+                                               DesignTokens::RowStyle::Double,
+                                               DesignTokens::RowStyle::Extended}) {
+        delegate.setRowStyle(style);
+        QCOMPARE(delegate.rowStyle(), style);
+        option.rect.setHeight(EntryDelegate::rowSizeHint(metrics, padding, style, 300).height());
+        painter.translate(0, 44);
+        delegate.paint(&painter, option, model.index(0, 0));
+        painter.translate(0, -44);
+    }
+}
+
 void TestUiDesign::rowHeightStaysOnTheDelegateFormula()
 {
     // The two text lines, the density padding and the small trailing gap: the
@@ -498,7 +637,7 @@ void TestUiDesign::rowHeightStaysOnTheDelegateFormula()
     for (const int padding : {DesignTokens::RowPaddingCompact, DesignTokens::RowPaddingComfortable,
                               DesignTokens::RowPaddingSpacious}) {
         const int expected = metrics.height() * 2 + 2 * padding + 4;
-        QCOMPARE(EntryDelegate::rowSizeHint(metrics, padding, 250).height(), expected);
+        QCOMPARE(EntryDelegate::rowSizeHint(metrics, padding, DesignTokens::RowStyle::Double, 250).height(), expected);
     }
 
     // Row metrics the delegate paints with (badge strip, group dots).
@@ -584,14 +723,17 @@ void TestUiDesign::shellModesFollowTheBreakpoints()
 
 void TestUiDesign::modernShellSpacingAndTappableControls()
 {
-    // Modern shell pass: one outer margin and one section gap, and every
-    // header control reaches the compact touch target.
-    QCOMPARE(DesignTokens::WindowMargin, DesignTokens::SpaceM);
-    QCOMPARE(DesignTokens::SectionSpacing, DesignTokens::SpaceM);
-    QVERIFY(DesignTokens::RadiusS < DesignTokens::RadiusM);
-    QVERIFY(DesignTokens::RadiusM < DesignTokens::RadiusL);
-    QCOMPARE(DesignTokens::RadiusXl, DesignTokens::RadiusL);
-    QVERIFY(DesignTokens::RadiusL <= 4);
+    // KDE-native shell: one 8 px outer margin and one 8 px section gap (the
+    // roomy 12-20 px values pushed the content away from the window edge), and
+    // every header control reaches the compact touch target.
+    QCOMPARE(DesignTokens::windowMargin(), DesignTokens::SpaceS);
+    QCOMPARE(DesignTokens::sectionSpacing(), DesignTokens::SpaceS);
+    QCOMPARE(DesignTokens::shellMargin(), DesignTokens::SpaceS);
+    QCOMPARE(DesignTokens::pageMargin(), DesignTokens::SpaceM);
+    QVERIFY(DesignTokens::radiusS() < DesignTokens::radiusM());
+    QVERIFY(DesignTokens::radiusM() < DesignTokens::radiusL());
+    QCOMPARE(DesignTokens::radiusXl(), DesignTokens::radiusL());
+    QVERIFY(DesignTokens::radiusL() <= 4);
     QVERIFY(DesignTokens::IconXl > DesignTokens::IconL);
 
     QLineEdit field;
@@ -638,7 +780,7 @@ void TestUiDesign::typeScaleAndSurfacesStayCoherent()
     // icon-only toggle is the toolbar setting's whole visual effect.
     QToolButton button;
     UiHelpers::styleCommandButton(&button, false);
-    QCOMPARE(button.minimumHeight(), DesignTokens::CommandBarHeight);
+    QCOMPARE(button.minimumHeight(), DesignTokens::commandBarHeight());
     QCOMPARE(button.iconSize(), QSize(DesignTokens::IconM, DesignTokens::IconM));
     QCOMPARE(button.toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
     QCOMPARE(button.autoRaise(), true);
@@ -646,9 +788,50 @@ void TestUiDesign::typeScaleAndSurfacesStayCoherent()
     QCOMPARE(button.toolButtonStyle(), Qt::ToolButtonIconOnly);
 
     // Header rhythm is pinned so the taller search field cannot silently
-    // collapse back to a 32 px control.
-    QCOMPARE(DesignTokens::CommandBarHeight, 36);
-    QCOMPARE(DesignTokens::SearchFieldHeight, 40);
+    // collapse back to a plain control, and never below the touch target.
+    QCOMPARE(DesignTokens::commandBarHeight(), 32);
+    QCOMPARE(DesignTokens::searchFieldHeight(), 34);
+    QVERIFY(DesignTokens::searchFieldHeight() >= DesignTokens::TouchTargetCompact);
+}
+
+void TestUiDesign::densityAndRadiusScaleTheChrome()
+{
+    // Every token starts from the comfortable default; the test restores it so
+    // the global state cannot leak into the other cases.
+    QCOMPARE(DesignTokens::density(), DesignTokens::Density::Comfortable);
+    QCOMPARE(DesignTokens::cornerRadius(), 4);
+    const int shell = DesignTokens::shellMargin();
+    const int page = DesignTokens::pageMargin();
+    const int bar = DesignTokens::commandBarHeight();
+
+    DesignTokens::setDensity(DesignTokens::Density::Compact);
+    QVERIFY(DesignTokens::shellMargin() < shell);
+    QVERIFY(DesignTokens::pageMargin() < page);
+    QVERIFY(DesignTokens::commandBarHeight() < bar);
+    QVERIFY(DesignTokens::commandBarHeight() >= DesignTokens::TouchTargetCompact - 4);
+    DesignTokens::setDensity(DesignTokens::Density::Spacious);
+    QVERIFY(DesignTokens::shellMargin() > shell);
+    QVERIFY(DesignTokens::pageMargin() > page);
+    QVERIFY(DesignTokens::commandBarHeight() > bar);
+    DesignTokens::setDensity(DesignTokens::densityFromString(QStringLiteral("nonsense")));
+    QCOMPARE(DesignTokens::density(), DesignTokens::Density::Comfortable);
+    QCOMPARE(DesignTokens::densityFromString(QStringLiteral("compact")), DesignTokens::Density::Compact);
+
+    // One knob moves every step and keeps the ordering: square at 0, the
+    // hierarchy at the default, capped before surfaces turn into pills.
+    DesignTokens::setCornerRadius(0);
+    QCOMPARE(DesignTokens::radiusL(), 0);
+    QCOMPARE(DesignTokens::radiusM(), 0);
+    QCOMPARE(DesignTokens::radiusS(), 0);
+    DesignTokens::setCornerRadius(4);
+    QCOMPARE(DesignTokens::radiusS(), 2);
+    QCOMPARE(DesignTokens::radiusM(), 3);
+    QCOMPARE(DesignTokens::radiusL(), 4);
+    QCOMPARE(DesignTokens::radiusXl(), DesignTokens::radiusL());
+    DesignTokens::setCornerRadius(99);
+    QCOMPARE(DesignTokens::cornerRadius(), 12);
+    QVERIFY(DesignTokens::radiusS() < DesignTokens::radiusM());
+    DesignTokens::setCornerRadius(4);
 }
 
 void TestUiDesign::rowTileAndAccentFollowTheTokens()
@@ -690,9 +873,9 @@ void TestUiDesign::dialogHelpersApplySharedSpacingAndHeights()
     UiHelpers::ensureControlHeight(combo);
     UiHelpers::ensureControlHeight(spin);
     QCOMPARE(dialog.layout()->contentsMargins(),
-             QMargins(DesignTokens::WindowMargin, DesignTokens::WindowMargin,
-                      DesignTokens::WindowMargin, DesignTokens::WindowMargin));
-    QCOMPARE(static_cast<QBoxLayout *>(dialog.layout())->spacing(), DesignTokens::SectionSpacing);
+             QMargins(DesignTokens::windowMargin(), DesignTokens::windowMargin(),
+                      DesignTokens::windowMargin(), DesignTokens::windowMargin()));
+    QCOMPARE(static_cast<QBoxLayout *>(dialog.layout())->spacing(), DesignTokens::sectionSpacing());
     QVERIFY(combo->minimumHeight() >= DesignTokens::TouchTargetCompact);
     QVERIFY(spin->minimumHeight() >= DesignTokens::TouchTargetCompact);
     for (QAbstractButton *button : buttons->buttons())
@@ -737,7 +920,7 @@ void TestUiDesign::dialogPolishReachesGroupsSettingsAndPreviewDialogs()
                 QVERIFY2(button->minimumHeight() >= DesignTokens::TouchTargetCompact,
                          qPrintable(button->text()));
         }
-        QVERIFY(dialog.layout()->contentsMargins().left() == DesignTokens::WindowMargin);
+        QVERIFY(dialog.layout()->contentsMargins().left() == DesignTokens::windowMargin());
     }
     // Export: path, folder and combo controls reach the floor; the
     // long-form notes wrap instead of pushing the dialog wide.
@@ -837,10 +1020,10 @@ void TestUiDesign::polishedDialogsConstructAndPaintOffscreen()
         QVERIFY(dialog.layout());
         // The dashboard is a shell surface: it shares the window's 20 px
         // outer margin, unlike the compact dialog default.
-        QCOMPARE(dialog.layout()->contentsMargins().left(), DesignTokens::ShellMargin);
+        QCOMPARE(dialog.layout()->contentsMargins().left(), DesignTokens::shellMargin());
         auto *box = qobject_cast<QBoxLayout *>(dialog.layout());
         QVERIFY(box);
-        QCOMPARE(box->spacing(), DesignTokens::SectionSpacing);
+        QCOMPARE(box->spacing(), DesignTokens::sectionSpacing());
         for (QPushButton *button : dialog.findChildren<QPushButton *>())
             QVERIFY2(button->minimumHeight() >= DesignTokens::TouchTargetCompact,
                      qPrintable(button->text()));
@@ -857,10 +1040,10 @@ void TestUiDesign::polishedDialogsConstructAndPaintOffscreen()
         dialog.show();
         QTest::qWait(20);
         QVERIFY(dialog.layout());
-        QCOMPARE(dialog.layout()->contentsMargins().left(), DesignTokens::WindowMargin);
+        QCOMPARE(dialog.layout()->contentsMargins().left(), DesignTokens::windowMargin());
         auto *box = qobject_cast<QBoxLayout *>(dialog.layout());
         QVERIFY(box);
-        QCOMPARE(box->spacing(), DesignTokens::SectionSpacing);
+        QCOMPARE(box->spacing(), DesignTokens::sectionSpacing());
         for (QPushButton *button : dialog.findChildren<QPushButton *>()) {
             // The capture button inside the shortcut field is part of that
             // field, whose own height the snippet-suite check covers.
@@ -1011,7 +1194,7 @@ void TestUiDesign::helpersBuildWithoutFixedPixels()
     QCOMPARE(DesignTokens::AppFilterWideMinWidth, 140);
     QCOMPARE(DesignTokens::IconS, 16);
     QCOMPARE(DesignTokens::SpaceS, 8);
-    QCOMPARE(DesignTokens::RadiusS, 2);
+    QCOMPARE(DesignTokens::radiusS(), 2);
     QWidget parent;
     bool closed = false;
     QWidget *chip = UiHelpers::makeChip(QStringLiteral("type:text"), QStringLiteral("Type filter"),
@@ -2553,7 +2736,7 @@ void TestUiDesign::commandButtonMirrorsItsAction()
     QCOMPARE(button.text(), QStringLiteral("Paste"));
     QCOMPARE(button.icon().isNull(), false);
     QCOMPARE(button.isCheckable(), true);
-    QCOMPARE(button.minimumHeight(), DesignTokens::CommandBarHeight);
+    QCOMPARE(button.minimumHeight(), DesignTokens::commandBarHeight());
 
     action.setChecked(true);
     QCOMPARE(button.isChecked(), true);
@@ -2579,15 +2762,14 @@ void TestUiDesign::commandPillUsesMoreButtonPresentation()
     button.setDefaultAction(&action);
     UiHelpers::styleCommandPillButton(&button, false);
 
-    QCOMPARE(button.minimumHeight(), DesignTokens::CommandBarHeight);
+    QCOMPARE(button.minimumHeight(), DesignTokens::commandBarHeight());
     QCOMPARE(button.iconSize(), QSize(DesignTokens::IconM, DesignTokens::IconM));
     QCOMPARE(button.toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
-    QCOMPARE(button.autoRaise(), false);
-    QCOMPARE(button.cursor().shape(), Qt::PointingHandCursor);
+    // Flat and native: the platform style (Breeze on Plasma) paints hover,
+    // checked and focus itself, so the button carries no stylesheet.
+    QCOMPARE(button.autoRaise(), true);
     QCOMPARE(button.focusPolicy(), Qt::StrongFocus);
-    QVERIFY(button.styleSheet().contains(QStringLiteral("border-radius")));
-    QVERIFY(button.styleSheet().contains(QStringLiteral("QToolButton:hover")));
-    QVERIFY(button.styleSheet().contains(QStringLiteral("QToolButton:checked")));
+    QVERIFY(button.styleSheet().isEmpty());
 
     action.setChecked(true);
     QVERIFY(button.isChecked());

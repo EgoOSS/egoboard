@@ -105,7 +105,7 @@ protected:
                                   badgeHeight);
                 painter->setPen(Qt::NoPen);
                 painter->setBrush(palette().color(QPalette::Highlight));
-                painter->drawRoundedRect(badge, DesignTokens::RadiusM, DesignTokens::RadiusM);
+                painter->drawRoundedRect(badge, DesignTokens::radiusM(), DesignTokens::radiusM());
                 painter->setPen(palette().color(QPalette::HighlightedText));
                 painter->drawText(badge, Qt::AlignCenter, text);
             }
@@ -159,13 +159,14 @@ public:
 
         const bool selected = opt.state & QStyle::State_Selected;
         const bool enabled = opt.state & QStyle::State_Enabled;
+        const bool active = opt.state & QStyle::State_Active;
 
         QRect nameRect = textRect;
         nameRect.setRight(pill.left() - DesignTokens::SpaceS);
 
         painter->save();
         painter->setFont(opt.font);
-        painter->setPen(DesignTokens::previewTextColor(opt.palette, selected, enabled));
+        painter->setPen(DesignTokens::previewTextColor(opt.palette, selected, enabled, active));
         painter->drawText(
             nameRect, Qt::AlignLeft | Qt::AlignVCenter,
             metrics.elidedText(index.data(GroupTreeModel::NameRole).toString(), Qt::ElideRight,
@@ -175,8 +176,8 @@ public:
         else
             painter->setBrush(DesignTokens::groupCountFill(opt.palette));
         painter->setPen(Qt::NoPen);
-        painter->drawRoundedRect(pill, DesignTokens::RadiusL, DesignTokens::RadiusL);
-        painter->setPen(DesignTokens::groupCountTextColor(opt.palette, selected));
+        painter->drawRoundedRect(pill, DesignTokens::radiusL(), DesignTokens::radiusL());
+        painter->setPen(DesignTokens::groupCountTextColor(opt.palette, selected, active));
         painter->drawText(pill, Qt::AlignCenter, countText);
         painter->restore();
     }
@@ -297,9 +298,8 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
 
     auto *container = new QWidget(this);
     auto *layout = new QVBoxLayout(container);
-    layout->setContentsMargins(DesignTokens::WindowMargin, DesignTokens::WindowMargin,
-                               DesignTokens::WindowMargin, DesignTokens::WindowMargin);
-    layout->setSpacing(DesignTokens::SectionSpacing);
+    UiHelpers::setOuterMargins(layout, &DesignTokens::windowMargin);
+    UiHelpers::setTokenSpacing(layout, &DesignTokens::sectionSpacing);
 
     auto *toolbar = new QToolBar(container);
     toolbar->setMovable(false);
@@ -313,7 +313,7 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
                                "QToolButton { padding: %1px %2px; border-radius: %3px; }")
                                .arg(DesignTokens::SpaceXs)
                                .arg(DesignTokens::SpaceS)
-                               .arg(DesignTokens::RadiusM));
+                               .arg(DesignTokens::radiusM()));
     QAction *newAction = toolbar->addAction(QIcon::fromTheme(QStringLiteral("list-add")),
                                             tr("New group"));
     connect(newAction, &QAction::triggered, this, &GroupsDock::newGroup);
@@ -365,7 +365,7 @@ GroupsDock::GroupsDock(BookmarkManager *bookmarks, QWidget *parent,
     m_showAllButton = new QPushButton(tr("Show all entries"), container);
     UiHelpers::ensureControlHeight(m_showAllButton);
     m_showAllButton->setFlat(true);
-    m_showAllButton->setMinimumHeight(DesignTokens::CommandBarHeight);
+    m_showAllButton->setMinimumHeight(DesignTokens::commandBarHeight());
     m_showAllButton->setObjectName(QStringLiteral("showAllEntriesButton"));
     connect(m_showAllButton, &QPushButton::clicked, this, [this] { emit groupSelected(0); });
     layout->addWidget(m_showAllButton);

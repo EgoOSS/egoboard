@@ -713,7 +713,10 @@ bool write(StorageManager *storage, ExportImportManager *io, const QString &fold
     const QString stem = backupStem();
     QString finalPath;
 #ifdef EGOBOARD_HAVE_ZIP_BACKUPS
-    QTemporaryFile archiveTemp(directory.filePath(QStringLiteral(".egoboard-backup-XXXXXX.zip")));
+    // Create the ZIP temp inside the private 0700 staging dir, not the final
+    // folder: closing and reopening a random temp name in a shared destination
+    // leaves a symlink-swap window before libzip opens/truncates that path.
+    QTemporaryFile archiveTemp(staging.filePath(QStringLiteral(".egoboard-backup-XXXXXX.zip")));
     if (!archiveTemp.open()) {
         if (error)
             *error = QObject::tr("Cannot create a temporary ZIP backup in %1: %2")

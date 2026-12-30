@@ -5,7 +5,9 @@ offscreen coverage. Plasma Wayland light/dark/high-contrast eye review remains
 an open manual row in `docs/release-checklist.md`.
 
 The 2026-12-14–17 UI passes already landed `DesignTokens`, tiles, accents,
-dialog polish and command-bar pills. This item records the remaining component
+dialog polish and command-bar pills (the 2026-12-30 KDE-native overhaul replaced the
+stylesheet pills with flat auto-raise tool buttons painted by the widget style, and made the
+radius and density values runtime tokens restyled by `UiHelpers::restyleAll()`). This item records the remaining component
 and state map, folds leftover duplicate chrome into `UiHelpers`, and keeps
 every painted color on `QPalette` / `TextAppearance`. It does not introduce a
 new visual language.
@@ -18,9 +20,12 @@ substitute for a compositor-backed Plasma Wayland visual review.
 ## Shared apply path
 
 Appearance changes (startup, `SettingsManager::changed`, Plasma
-`SystemThemeWatcher`, settings live preview) go through
-`ApplicationContext::applyThemes`. That path memoizes unchanged color/icon/text
-tuples and force-reapplies when the scheme files change behind the process.
+`SystemThemeWatcher`) go through `ApplicationContext::applyAppearance`, the single
+entry path: it sets the corner-radius and density tokens, then installs the
+palette, font and icon theme, and `ThemeManager::apply` ends with
+`UiHelpers::restyleAll()` so every token-derived sheet and margin is regenerated.
+That path memoizes unchanged color/icon/text/radius/density tuples and
+force-reapplies when the scheme files change behind the process.
 `ThemeManager::apply` builds the palette from an installed `*.colors` file (or
 the style palette when the id resolves to nothing), runs `TextAppearance`, and
 repaints live widgets. `IconThemeManager::apply` resolves icons through

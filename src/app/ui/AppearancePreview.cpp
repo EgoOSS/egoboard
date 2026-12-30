@@ -72,8 +72,8 @@ void AppearancePreview::paintEvent(QPaintEvent *)
     // The list surface, drawn the way QListView paints it.
     painter.setPen(pal.color(QPalette::Mid));
     painter.setBrush(pal.color(QPalette::Base));
-    painter.drawRoundedRect(rect().adjusted(0, 0, -1, -1), DesignTokens::RadiusL,
-                            DesignTokens::RadiusL);
+    painter.drawRoundedRect(rect().adjusted(0, 0, -1, -1), DesignTokens::radiusL(),
+                            DesignTokens::radiusL());
 
     const DesignTokens::RowMetrics metrics =
         DesignTokens::rowMetrics(DesignTokens::RowPaddingComfortable);
@@ -91,7 +91,7 @@ void AppearancePreview::paintEvent(QPaintEvent *)
             painter.drawRoundedRect(
                 QRect(1, top + DesignTokens::SpaceS, DesignTokens::RowAccentWidth,
                       rowHeight - 2 * DesignTokens::SpaceS),
-                DesignTokens::RadiusS, DesignTokens::RadiusS);
+                DesignTokens::radiusS(), DesignTokens::radiusS());
         } else if (hovered) {
             painter.setPen(Qt::NoPen);
             painter.setBrush(DesignTokens::hoverBackground(pal));
@@ -105,7 +105,7 @@ void AppearancePreview::paintEvent(QPaintEvent *)
                           metrics.tileSize, metrics.tileSize);
         painter.setPen(Qt::NoPen);
         painter.setBrush(DesignTokens::iconTileFill(pal, selected));
-        painter.drawRoundedRect(tile, DesignTokens::RadiusL, DesignTokens::RadiusL);
+        painter.drawRoundedRect(tile, DesignTokens::radiusL(), DesignTokens::radiusL());
         const QIcon icon = QIcon::fromTheme(iconName);
         icon.paint(&painter,
                    QRect(tile.center().x() - metrics.iconSize / 2,

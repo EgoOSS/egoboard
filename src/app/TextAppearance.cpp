@@ -106,6 +106,28 @@ QPalette TextAppearance::applyOverrides(const QPalette &palette, const Overrides
     };
     applyDim(QPalette::Mid, {window, base, alternateBase});
     applyDim(QPalette::PlaceholderText, {base, alternateBase});
+
+    if (overrides.customAccent && overrides.accentColor.isValid())
+        result = applyAccent(result, overrides.accentColor);
+    return result;
+}
+
+QPalette TextAppearance::applyAccent(const QPalette &palette, const QColor &accent)
+{
+    QPalette result = palette;
+    // Selected text keeps the scheme's own on-selection color whenever it stays
+    // readable on the accent; otherwise it is pushed to black or white.
+    const QColor onAccent = ensureContrast(palette.color(QPalette::HighlightedText), accent,
+                                           kTextContrastRatio);
+    for (const QPalette::ColorGroup group : {QPalette::Active, QPalette::Inactive}) {
+        result.setColor(group, QPalette::Highlight, accent);
+        result.setColor(group, QPalette::HighlightedText, onAccent);
+        // Links are body text, so they owe the body-text floor on both surfaces.
+        result.setColor(group, QPalette::Link,
+                        readableOn(accent, {palette.color(group, QPalette::Base),
+                                            palette.color(group, QPalette::Window)},
+                                   kTextContrastRatio));
+    }
     return result;
 }
 

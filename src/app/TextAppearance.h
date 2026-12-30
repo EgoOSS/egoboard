@@ -27,6 +27,8 @@ struct Overrides {
     QColor textColor; // used when customText is set
     bool customDimText = false;
     QColor dimTextColor; // secondary/small print, used when customDimText is set
+    bool customAccent = false;
+    QColor accentColor; // selection, focus rings and accents, used when customAccent is set
 
     bool operator==(const Overrides &other) const = default;
 };
@@ -43,6 +45,12 @@ QColor ensureContrast(const QColor &color, const QColor &background, qreal minRa
 // timestamps and placeholders (Mid/PlaceholderText). The Disabled group is left
 // alone - dimmed is what "disabled" is supposed to look like.
 QPalette applyOverrides(const QPalette &palette, const Overrides &overrides);
+
+// Re-roles the accent: Highlight becomes accent in the Active and Inactive
+// groups, and the roles that must stay legible on top of it (HighlightedText)
+// or that read as "the accent" in prose (Link) follow it. Disabled keeps the
+// scheme's own muted selection, so a disabled control still looks disabled.
+QPalette applyAccent(const QPalette &palette, const QColor &accent);
 
 // Point-size delta applied to a font; fonts sized in pixels (pointSizeF() < 0)
 // are returned unchanged.

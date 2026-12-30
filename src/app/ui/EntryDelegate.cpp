@@ -16,6 +16,8 @@
 #include <QPainter>
 #include <QPen>
 #include <QStyle>
+#include <QTextLayout>
+#include <QTextOption>
 #include <QToolTip>
 
 #include <algorithm>
@@ -55,6 +57,49 @@ QString relativeTime(qint64 timestampMs, const QString &dateTimeFormat, bool abs
     if (seconds < 7 * 24 * 3600)
         return EntryDelegate::tr("%1 d ago").arg((seconds + 43200) / 86400);
     return QDateTime::fromMSecsSinceEpoch(timestampMs).toString(dateTimeFormat);
+}
+
+// The preview text broken into at most maxLines word-wrapped lines that fit
+// width. A single line is elided; when several are allowed, the last kept line
+// carries the ellipsis instead so the reader sees that the text continues.
+QStringList layoutPreview(const QFont &font, const QString &text, int width, int maxLines)
+{
+    const QFontMetrics metrics(font);
+    if (width <= 0 || text.isEmpty())
+        return {QString()};
+    if (maxLines <= 1)
+        return {metrics.elidedText(text, Qt::ElideRight, width)};
+
+    QTextOption option;
+    option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    QTextLayout layout(text, font);
+    layout.setTextOption(option);
+    layout.beginLayout();
+    QVector<QTextLine> lines;
+    forever {
+        QTextLine line = layout.createLine();
+        if (!line.isValid())
+            break;
+        line.setLineWidth(width);
+        lines.append(line);
+        if (lines.size() > maxLines)
+            break; // one line past the limit is enough to know it overflows
+    }
+    layout.endLayout();
+
+    QStringList result;
+    const int kept = qMin(lines.size(), maxLines);
+    for (int i = 0; i < kept; ++i) {
+        const QTextLine &line = lines.at(i);
+        QString piece = text.mid(line.textStart(), line.textLength());
+        if (i == kept - 1 && lines.size() > maxLines) {
+            // Elide from the start of the last kept line to the end of the text
+            // so the ellipsis stands for everything that no longer fits.
+            piece = metrics.elidedText(text.mid(line.textStart()), Qt::ElideRight, width);
+        }
+        result.append(piece);
+    }
+    return result;
 }
 
 // One painted marker on the right-hand side of a row. The rect is shared by
@@ -140,6 +185,8 @@ void EntryDelegate::refreshTimeFormats()
     m_dateTimeFormat = QStringLiteral("yyyy-MM-dd ") + timeFormat;
     m_showEntryIndex = m_settings && m_settings->showEntryIndex();
     m_showUseCountBadge = m_settings && m_settings->showUseCountBadge();
+    m_showSourceApp = !m_settings || m_settings->showSourceApp();
+    m_showPayloadSize = !m_settings || m_settings->showPayloadSize();
     m_groupCache.clear();
 }
 
@@ -208,6 +255,7 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
 
     const bool selected = option.state & QStyle::State_Selected;
     const bool enabled = option.state & QStyle::State_Enabled;
+    const bool active = option.state & QStyle::State_Active;
     const bool hovered = option.state & QStyle::State_MouseOver;
 
     painter->save();
@@ -222,26 +270,30 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     // entry without relying on the selection fill alone.
     if (selected && enabled) {
         painter->setPen(Qt::NoPen);
-        painter->setBrush(DesignTokens::rowAccent(option.palette));
+        painter->setBrush(DesignTokens::rowAccent(option.palette, active));
         painter->drawRoundedRect(QRect(option.rect.left(), option.rect.top() + DesignTokens::SpaceS,
                                        DesignTokens::RowAccentWidth,
                                        option.rect.height() - 2 * DesignTokens::SpaceS),
-                                 DesignTokens::RadiusS, DesignTokens::RadiusS);
+                                 DesignTokens::radiusS(), DesignTokens::radiusS());
     }
 
-    const DesignTokens::RowMetrics metrics = DesignTokens::rowMetrics(m_rowPadding);
+    DesignTokens::RowMetrics metrics = DesignTokens::rowMetrics(m_rowPadding, m_rowStyle);
     const int left = option.rect.left();
     const int top = option.rect.top();
+    // A single-line or compact row is shorter than the default tile; the tile
+    // (and its glyph) shrink with it instead of spilling into the next row.
+    metrics.tileSize = qMin(metrics.tileSize, option.rect.height() - 2 * DesignTokens::SpaceXs);
+    metrics.iconSize = qMin(metrics.iconSize, metrics.tileSize - 2 * DesignTokens::SpaceXs);
 
     // Type icon, in a quiet tile so the glyph reads as one unit with the row.
     const QIcon icon =
         QIcon::fromTheme(typeIconName(index.data(ClipboardListModel::TypeRole).toInt()));
     const QRect tile(left + metrics.margin,
-                     top + (option.rect.height() - DesignTokens::IconTileSize) / 2,
-                     DesignTokens::IconTileSize, DesignTokens::IconTileSize);
+                     top + (option.rect.height() - metrics.tileSize) / 2,
+                     metrics.tileSize, metrics.tileSize);
     painter->setPen(Qt::NoPen);
     painter->setBrush(DesignTokens::iconTileFill(option.palette, selected));
-    painter->drawRoundedRect(tile, DesignTokens::RadiusL, DesignTokens::RadiusL);
+    painter->drawRoundedRect(tile, DesignTokens::radiusL(), DesignTokens::radiusL());
     icon.paint(painter,
                QRect(tile.center().x() - metrics.iconSize / 2,
                      tile.center().y() - metrics.iconSize / 2, metrics.iconSize, metrics.iconSize),
@@ -284,37 +336,22 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     // One clear level: the preview is semibold, the metadata line sits one
     // point down so the hierarchy reads without changing the row height.
     QFont previewFont = DesignTokens::semibold(originalFont);
-    painter->setFont(previewFont);
-    const QFontMetrics previewMetrics = painter->fontMetrics();
     QString previewSource = index.data().toString();
     // R2 row extra: 1-based entry index prefix ("12 · text…").
     if (m_showEntryIndex)
         previewSource = tr("%1 · %2").arg(index.row() + 1).arg(previewSource);
-    const QString preview =
-        previewMetrics.elidedText(previewSource, Qt::ElideRight, textWidth);
-    const QRect previewRect(textLeft, top + metrics.padding, textWidth,
-                            previewMetrics.height());
-    const QColor previewColor =
-        DesignTokens::previewTextColor(option.palette, selected, enabled);
-    if (m_searchTerms.isEmpty()) {
-        painter->setPen(previewColor);
-        painter->drawText(previewRect, Qt::AlignVCenter | Qt::AlignLeft, preview);
-    } else {
-        drawHighlightedText(painter, previewRect, preview, option.palette, previewColor, selected);
-    }
 
-    painter->setFont(DesignTokens::captionFont(originalFont));
-    const QFontMetrics metaMetrics = painter->fontMetrics();
-    painter->setPen(DesignTokens::metaTextColor(option.palette, selected, enabled));
+    const QFont metaFont = DesignTokens::captionFont(originalFont);
+    const QFontMetrics metaMetrics(metaFont);
     QStringList metaParts;
     metaParts << relativeTime(index.data(ClipboardListModel::TimestampRole).toLongLong(),
                                m_dateTimeFormat, m_absoluteTimestamps);
     const QString app = index.data(ClipboardListModel::SourceAppRole).toString();
-    if (!app.isEmpty())
+    if (m_showSourceApp && !app.isEmpty())
         metaParts << app;
     const qint64 sizeBytes = index.data(ClipboardListModel::SizeRole).toLongLong();
     const QString sizeText = UiHelpers::humanSize(sizeBytes);
-    if (!sizeText.isEmpty())
+    if (m_showPayloadSize && !sizeText.isEmpty())
         metaParts << sizeText;
     // use_count counts re-copies/pastes after the initial capture, so the
     // badge shows the stored value rather than fudging it by one.
@@ -324,23 +361,73 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     // R2 row extra: explicit use-count badge even at zero ("0 pastes").
     if (m_showUseCountBadge && useCount == 0)
         metaParts << tr("0 pastes");
-    const QString meta = metaMetrics.elidedText(metaParts.join(QStringLiteral(" · ")),
-                                                Qt::ElideRight, textWidth);
-    painter->drawText(QRect(textLeft, top + metrics.padding + metaMetrics.height() + DesignTokens::SpaceXs,
-                            textWidth, metaMetrics.height()),
-                      Qt::AlignVCenter | Qt::AlignLeft, meta);
+    const QString meta = metaParts.join(QStringLiteral(" · "));
+    const QColor metaColor = DesignTokens::metaTextColor(option.palette, selected, enabled, active);
+    const QColor previewColor =
+        DesignTokens::previewTextColor(option.palette, selected, enabled, active);
+
+    if (metrics.inlineMeta()) {
+        // Single line: the details sit right-aligned on the preview line, and
+        // never take more than a share of the row so the preview stays primary.
+        const QString inlineMeta = metaMetrics.elidedText(
+            meta, Qt::ElideRight, qMax(0, textWidth * DesignTokens::InlineMetaMaxShare / 100));
+        const int metaWidth = metaMetrics.horizontalAdvance(inlineMeta);
+        const int metaGap = metaWidth > 0 ? DesignTokens::SpaceS : 0;
+        const int previewWidth = qMax(0, textWidth - metaWidth - metaGap);
+        const QFontMetrics previewMetrics(previewFont);
+        const QRect lineRect(textLeft, top + (option.rect.height() - previewMetrics.height()) / 2,
+                             previewWidth, previewMetrics.height());
+        drawPreviewLine(painter, lineRect, previewSource, option.palette, previewColor, selected);
+        if (metaWidth > 0) {
+            painter->setFont(metaFont);
+            painter->setPen(metaColor);
+            painter->drawText(QRect(textRight - metaWidth, lineRect.top(), metaWidth,
+                                    lineRect.height()),
+                              Qt::AlignVCenter | Qt::AlignRight, inlineMeta);
+        }
+        painter->restore();
+        return;
+    }
+
+    painter->setFont(previewFont);
+    const int lineHeight = painter->fontMetrics().height();
+    // Preview: one elided line, or a word-wrapped pair in the extended row.
+    const QStringList previewLines = layoutPreview(
+        previewFont, previewSource, textWidth, metrics.previewLines());
+    // The block (preview lines + details) is centered in the row, so an
+    // extended row whose preview fits on one line has no gap above the
+    // details; rows keep one height because the view sizes them uniformly.
+    const int blockHeight =
+        previewLines.size() * (lineHeight + DesignTokens::SpaceXs) + metaMetrics.height();
+    int blockTop = top + (option.rect.height() - blockHeight) / 2;
+    blockTop = qMax(blockTop, top + metrics.padding);
+    for (int i = 0; i < previewLines.size(); ++i) {
+        const QRect lineRect(textLeft, blockTop + i * (lineHeight + DesignTokens::SpaceXs),
+                             textWidth, lineHeight);
+        drawPreviewLine(painter, lineRect, previewLines.at(i), option.palette, previewColor,
+                        selected);
+    }
+    painter->setFont(metaFont);
+    painter->setPen(metaColor);
+    const QRect metaRect(textLeft, blockTop + previewLines.size() * (lineHeight + DesignTokens::SpaceXs),
+                         textWidth, metaMetrics.height());
+    painter->drawText(metaRect, Qt::AlignVCenter | Qt::AlignLeft,
+                      metaMetrics.elidedText(meta, Qt::ElideRight, textWidth));
 
     painter->restore();
 }
 
 QSize EntryDelegate::sizeHint(const QStyleOptionViewItem &option, const QModelIndex &) const
 {
-    return rowSizeHint(QFontMetrics(option.font), m_rowPadding, option.rect.width());
+    return rowSizeHint(QFontMetrics(option.font), m_rowPadding, m_rowStyle, option.rect.width());
 }
 
-QSize EntryDelegate::rowSizeHint(const QFontMetrics &metrics, int rowPadding, int width)
+QSize EntryDelegate::rowSizeHint(const QFontMetrics &metrics, int rowPadding,
+                                 DesignTokens::RowStyle style, int width)
 {
-    return DesignTokens::rowMetrics(rowPadding).sizeHint(metrics, width);
+    const DesignTokens::RowMetrics row =
+        DesignTokens::rowMetrics(rowPadding, style, DesignTokens::rowMinHeightForPadding(rowPadding));
+    return row.sizeHint(metrics, width);
 }
 
 bool EntryDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,
@@ -362,6 +449,18 @@ bool EntryDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,
         return true;
     }
     return QStyledItemDelegate::helpEvent(event, view, option, index);
+}
+
+void EntryDelegate::drawPreviewLine(QPainter *painter, const QRect &rect, const QString &text,
+                                   const QPalette &palette, const QColor &textColor,
+                                   bool selected) const
+{
+    if (m_searchTerms.isEmpty()) {
+        painter->setPen(textColor);
+        painter->drawText(rect, Qt::AlignVCenter | Qt::AlignLeft, text);
+        return;
+    }
+    drawHighlightedText(painter, rect, text, palette, textColor, selected);
 }
 
 void EntryDelegate::drawHighlightedText(QPainter *painter, const QRect &rect, const QString &text,

@@ -7,6 +7,7 @@
 #include "TextAppearance.h"
 #include "ThemeFileAccess.h"
 #include "ThemeManager.h"
+#include "UiHelpers.h"
 
 #include <KColorScheme>
 #include <KConfigGroup>
@@ -85,6 +86,7 @@ private slots:
     void detectsPreviewModes();
     void plainModeLeavesTextUnformatted();
     void activeThemeReachesExistingTopLevelWindows();
+    void windowOpacityFollowsTheSettingAndTheFades();
     void jsonModeFormatsKeysStringsNumbersAndBooleans();
     void xmlModeFormatsTagsAndAttributes();
     void codeModeFormatsKeywordsCommentsAndStrings();
@@ -166,6 +168,50 @@ void TestUiLogic::activeThemeReachesExistingTopLevelWindows()
         QVERIFY(!trayMenu.grab().toImage().isNull());
         trayMenu.hide();
     }
+}
+
+void TestUiLogic::windowOpacityFollowsTheSettingAndTheFades()
+{
+    // Default: opaque, and the helper ignores child widgets.
+    QCOMPARE(UiHelpers::windowOpacityPercent(), 100);
+    QWidget parent;
+    QWidget child(&parent);
+    UiHelpers::applyWindowOpacity(&child);
+    QCOMPARE(child.windowOpacity(), 1.0);
+
+    QWidget window;
+    UiHelpers::setWindowOpacityPercent(80);
+    UiHelpers::applyWindowOpacity(&window);
+    QCOMPARE(window.windowOpacity(), 0.8);
+    // Out-of-range values clamp to the readable range the setting allows.
+    UiHelpers::setWindowOpacityPercent(10);
+    QCOMPARE(UiHelpers::windowOpacityPercent(), 60);
+    UiHelpers::setWindowOpacityPercent(500);
+    QCOMPARE(UiHelpers::windowOpacityPercent(), 100);
+
+    // Reduce motion: the fade lands on the configured opacity at once and
+    // leaves no fading flag behind.
+    UiHelpers::setWindowOpacityPercent(75);
+    UiHelpers::setReduceMotion(true);
+    UiHelpers::fadeIn(&window);
+    QVERIFY(qAbs(window.windowOpacity() - 0.75) < 0.01);
+    QVERIFY(!window.property("egoFading").toBool());
+
+    // With motion on, the fade starts transparent, flags the window while it
+    // runs, and ends on the configured opacity.
+    UiHelpers::setReduceMotion(false);
+    UiHelpers::fadeIn(&window);
+    QVERIFY(window.property("egoFading").toBool());
+    QVERIFY(window.windowOpacity() < 0.75);
+    // Opacity is stored in 8-bit steps (75 % → 191/255), hence the tolerance.
+    QTRY_VERIFY(qAbs(window.windowOpacity() - 0.75) < 0.01);
+    QVERIFY(!window.property("egoFading").toBool());
+
+    UiHelpers::setWindowOpacityPercent(100);
+    UiHelpers::applyWindowOpacity(&window);
+    QCOMPARE(window.windowOpacity(), 1.0);
+    // Restore the shared switch the other cases expect.
+    UiHelpers::setReduceMotion(false);
 }
 
 void TestUiLogic::jsonModeFormatsKeysStringsNumbersAndBooleans()

@@ -4,6 +4,7 @@
 #include "IconThemeIndex.h"
 #include "SensitiveDataDetector.h"
 #include "SettingsManager.h"
+#include "TextAppearance.h"
 #include "SystemThemeWatcher.h"
 
 #include <KConfig>
@@ -11,6 +12,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -55,8 +57,11 @@ private slots:
     void themeFingerprintKnownLimitPastFirstWindow();
     void themeIgnoresSiblingConfigChurn();
     void textReadabilitySettings();
+    void appearanceKnobsPersistAndNormalize();
+    void accentOverridesHighlightAndKeepsTextReadable();
     void autostartEntryPointsAtThisBinary();
     void autostartCommandCanPointAtAnAppImage();
+    void importRejectsUnsafeAutostartCommand();
     void persistsAcrossInstances();
     void searchScopeAndRecentsPersist();
     void recentPaletteCommandsPersist();
@@ -553,6 +558,113 @@ void TestSettings::textReadabilitySettings()
     QVERIFY(!settings.textAppearance().customText);
 }
 
+void TestSettings::appearanceKnobsPersistAndNormalize()
+{
+    SettingsManager settings;
+
+    // Defaults keep the KDE-native look: scheme accent, subtle radius, opaque
+    // windows and the classic two-line row.
+    QCOMPARE(settings.accentColor(), QString());
+    QCOMPARE(settings.cornerRadius(), 4);
+    QCOMPARE(settings.windowOpacityPercent(), 100);
+    QCOMPARE(settings.rowStyle(), QStringLiteral("double"));
+    QVERIFY(!settings.textAppearance().customAccent);
+
+    settings.setAccentColor(QStringLiteral("#1d99f3"));
+    settings.setCornerRadius(9);
+    settings.setWindowOpacityPercent(85);
+    settings.setRowStyle(QStringLiteral("single"));
+    QCOMPARE(settings.accentColor(), QStringLiteral("#1d99f3"));
+    QCOMPARE(settings.cornerRadius(), 9);
+    QCOMPARE(settings.windowOpacityPercent(), 85);
+    QCOMPARE(settings.rowStyle(), QStringLiteral("single"));
+    const TextAppearance::Overrides overrides = settings.textAppearance();
+    QVERIFY(overrides.customAccent);
+    QCOMPARE(overrides.accentColor, QColor(0x1d, 0x99, 0xf3));
+
+    // Out-of-range and garbage values collapse to the accepted range/default,
+    // never to something that could hide the UI.
+    settings.setCornerRadius(-5);
+    QCOMPARE(settings.cornerRadius(), 0);
+    settings.setCornerRadius(99);
+    QCOMPARE(settings.cornerRadius(), 12);
+    settings.setWindowOpacityPercent(1);
+    QCOMPARE(settings.windowOpacityPercent(), 60);
+    settings.setWindowOpacityPercent(140);
+    QCOMPARE(settings.windowOpacityPercent(), 100);
+    settings.setRowStyle(QStringLiteral("sideways"));
+    QCOMPARE(settings.rowStyle(), QStringLiteral("double"));
+    settings.setAccentColor(QStringLiteral("blue-ish"));
+    QCOMPARE(settings.accentColor(), QString());
+    QVERIFY(!settings.textAppearance().customAccent);
+
+    // Persisted across instances (the config file is the source of truth).
+    settings.setCornerRadius(7);
+    settings.setRowStyle(QStringLiteral("extended"));
+    settings.setWindowOpacityPercent(90);
+    {
+        SettingsManager reloaded;
+        QCOMPARE(reloaded.cornerRadius(), 7);
+        QCOMPARE(reloaded.rowStyle(), QStringLiteral("extended"));
+        QCOMPARE(reloaded.windowOpacityPercent(), 90);
+    }
+
+    // Export/import carries them along, unknown keys stay ignored.
+    const QJsonObject exported = settings.exportToJson();
+    QCOMPARE(exported.value(QStringLiteral("cornerRadius")).toInt(), 7);
+    QCOMPARE(exported.value(QStringLiteral("rowStyle")).toString(), QStringLiteral("extended"));
+    QCOMPARE(exported.value(QStringLiteral("windowOpacityPercent")).toInt(), 90);
+    SettingsManager target;
+    target.setCornerRadius(2);
+    QJsonObject partial;
+    partial.insert(QStringLiteral("format"), SettingsManager::settingsFormatTag());
+    partial.insert(QStringLiteral("version"), SettingsManager::settingsFormatVersion());
+    partial.insert(QStringLiteral("accentColor"), QStringLiteral("#abcdef"));
+    QSignalSpy spy(&target, &SettingsManager::changed);
+    QVERIFY(target.importFromJson(partial));
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(target.accentColor(), QStringLiteral("#abcdef"));
+    QCOMPARE(target.cornerRadius(), 2); // absent from the file: untouched
+    QVERIFY(target.importFromJson(exported));
+    QCOMPARE(target.cornerRadius(), 7);
+    QCOMPARE(target.rowStyle(), QStringLiteral("extended"));
+    QCOMPARE(target.windowOpacityPercent(), 90);
+}
+
+void TestSettings::accentOverridesHighlightAndKeepsTextReadable()
+{
+    // The scheme's own palette: white surfaces, Breeze-like blue selection
+    // with white text on it.
+    QPalette scheme;
+    scheme.setColor(QPalette::Window, Qt::white);
+    scheme.setColor(QPalette::Base, Qt::white);
+    scheme.setColor(QPalette::Highlight, Qt::blue);
+    scheme.setColor(QPalette::HighlightedText, Qt::white);
+    const QColor accent(0x1d, 0x99, 0xf3);
+
+    QPalette result = TextAppearance::applyOverrides(scheme, {});
+    QCOMPARE(result.color(QPalette::Highlight), scheme.color(QPalette::Highlight));
+
+    TextAppearance::Overrides overrides;
+    overrides.customAccent = true;
+    overrides.accentColor = accent;
+    result = TextAppearance::applyOverrides(scheme, overrides);
+
+    // Active and Inactive follow the accent; Disabled keeps the scheme's muted
+    // selection so a disabled control still reads as disabled.
+    QCOMPARE(result.color(QPalette::Active, QPalette::Highlight), accent);
+    QCOMPARE(result.color(QPalette::Inactive, QPalette::Highlight), accent);
+    QCOMPARE(result.color(QPalette::Disabled, QPalette::Highlight),
+             scheme.color(QPalette::Disabled, QPalette::Highlight));
+    // Text on the accent stays at the body-text contrast floor.
+    QVERIFY(TextAppearance::contrastRatio(result.color(QPalette::HighlightedText), accent)
+            >= TextAppearance::kTextContrastRatio);
+    // Links follow the accent but are pushed readable against the surfaces.
+    const QColor link = result.color(QPalette::Link);
+    QVERIFY(TextAppearance::contrastRatio(link, scheme.color(QPalette::Base))
+            >= TextAppearance::kTextContrastRatio);
+}
+
 void TestSettings::autostartEntryPointsAtThisBinary()
 {
     SettingsManager settings;
@@ -658,6 +770,77 @@ void TestSettings::autostartCommandCanPointAtAnAppImage()
     entry.close();
 
     settings.setAutostartEnabled(false);
+}
+
+void TestSettings::importRejectsUnsafeAutostartCommand()
+{
+    SettingsManager settings;
+    settings.setAutostartEnabled(false);
+    settings.setAutostartCommand(QString());
+
+    QJsonObject base;
+    base.insert(QStringLiteral("format"), SettingsManager::settingsFormatTag());
+    base.insert(QStringLiteral("version"), SettingsManager::settingsFormatVersion());
+
+    // A missing path cannot be an executable the session should launch, so the
+    // whole autostart pair from the blob is ignored.
+    QJsonObject missing = base;
+    missing.insert(QStringLiteral("autostartEnabled"), true);
+    missing.insert(QStringLiteral("autostartCommand"),
+                   QDir::tempPath() + QStringLiteral("/egoboard-no-such-autostart-fixture"));
+    QString error;
+    QVERIFY2(settings.importFromJson(missing, &error), qPrintable(error));
+    QVERIFY(!settings.autostartEnabled());
+    QCOMPARE(settings.autostartCommand(), QString());
+
+    // A group/other-writable executable is another account's planting risk.
+    QTemporaryDir payloadDir;
+    QVERIFY(payloadDir.isValid());
+    const QString loosePath = payloadDir.filePath(QStringLiteral("loose"));
+    QFile loose(loosePath);
+    QVERIFY(loose.open(QIODevice::WriteOnly));
+    loose.write("#!/bin/sh\n");
+    loose.close();
+    QVERIFY(QFile::setPermissions(
+        loosePath, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner
+                       | QFile::ReadGroup | QFile::ExeGroup | QFile::WriteGroup
+                       | QFile::ReadOther | QFile::ExeOther | QFile::WriteOther));
+
+    QJsonObject looseBlob = base;
+    looseBlob.insert(QStringLiteral("autostartEnabled"), true);
+    looseBlob.insert(QStringLiteral("autostartCommand"), loosePath);
+    QVERIFY2(settings.importFromJson(looseBlob, &error), qPrintable(error));
+    QVERIFY(!settings.autostartEnabled());
+    QCOMPARE(settings.autostartCommand(), QString());
+
+    // The rejected command must never reach the generated desktop entry.
+    QFile entry(SettingsManager::autostartDesktopFilePath());
+    if (entry.exists()) {
+        QVERIFY(entry.open(QIODevice::ReadOnly));
+        const QByteArray contents = entry.readAll();
+        QVERIFY(!contents.contains(loosePath.toUtf8()));
+        QVERIFY(!contents.contains("egoboard-no-such-autostart-fixture"));
+        entry.close();
+    }
+
+    // A user-owned owner-only executable is accepted (same-machine restore).
+    const QString safePath = payloadDir.filePath(QStringLiteral("safe"));
+    QFile safe(safePath);
+    QVERIFY(safe.open(QIODevice::WriteOnly));
+    safe.write("#!/bin/sh\n");
+    safe.close();
+    QVERIFY(QFile::setPermissions(safePath, QFile::ReadOwner | QFile::ExeOwner));
+
+    QJsonObject safeBlob = base;
+    safeBlob.insert(QStringLiteral("autostartEnabled"), true);
+    safeBlob.insert(QStringLiteral("autostartCommand"), safePath);
+    QVERIFY2(settings.importFromJson(safeBlob, &error), qPrintable(error));
+    QVERIFY(settings.autostartEnabled());
+    QCOMPARE(settings.autostartCommand(), QFileInfo(safePath).absoluteFilePath());
+
+    // Leave the shared config clean for the tests that follow.
+    settings.setAutostartEnabled(false);
+    settings.setAutostartCommand(QString());
 }
 
 void TestSettings::persistsAcrossInstances()
@@ -852,11 +1035,19 @@ void TestSettings::listDisplayOptionsPersist()
         QCOMPARE(settings.showEntryIndex(), false);
         QCOMPARE(settings.showUseCountBadge(), false);
         QCOMPARE(settings.privacyBlur(), false);
+        QCOMPARE(settings.showSourceApp(), true);
+        QCOMPARE(settings.showPayloadSize(), true);
+        QCOMPARE(settings.alternateRowColors(), false);
+        QCOMPARE(settings.previewMonospace(), false);
 
         settings.setGroupByDay(true);
         settings.setShowEntryIndex(true);
         settings.setShowUseCountBadge(true);
         settings.setPrivacyBlur(true);
+        settings.setShowSourceApp(false);
+        settings.setShowPayloadSize(false);
+        settings.setAlternateRowColors(true);
+        settings.setPreviewMonospace(true);
     }
     {
         SettingsManager loaded;
@@ -864,6 +1055,10 @@ void TestSettings::listDisplayOptionsPersist()
         QCOMPARE(loaded.showEntryIndex(), true);
         QCOMPARE(loaded.showUseCountBadge(), true);
         QCOMPARE(loaded.privacyBlur(), true);
+        QCOMPARE(loaded.showSourceApp(), false);
+        QCOMPARE(loaded.showPayloadSize(), false);
+        QCOMPARE(loaded.alternateRowColors(), true);
+        QCOMPARE(loaded.previewMonospace(), true);
     }
 }
 
@@ -957,8 +1152,21 @@ void TestSettings::settingsJsonRoundTrip()
     settings.setQuickPasteCount(5);
     settings.setQuickPasteTwoLine(true);
     settings.setQuickPastePos(QStringLiteral("HDMI-1"), QPoint(120, 340));
+    // The imported-command trust check requires a real, user-owned executable,
+    // so the round-trip fixture is one (a bare /tmp path would be rejected).
+    const QString autostartFixture =
+        m_tempDir.filePath(QStringLiteral("egoboard-autostart-fixture"));
+    {
+        QFile fixture(autostartFixture);
+        QVERIFY(fixture.open(QIODevice::WriteOnly));
+        fixture.write("#!/bin/sh\n");
+        fixture.close();
+        QVERIFY(QFile::setPermissions(
+            autostartFixture,
+            QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    }
     settings.setAutostartEnabled(true);
-    settings.setAutostartCommand(QStringLiteral("/tmp/egoboard-test"));
+    settings.setAutostartCommand(autostartFixture);
     settings.setCaptureText(false);
     settings.setCaptureImages(false);
     settings.setDebounceMs(500);
@@ -1075,6 +1283,10 @@ void TestSettings::settingsJsonRoundTrip()
     QVERIFY(imported.groupByDay());
     QVERIFY(imported.showEntryIndex());
     QVERIFY(imported.showUseCountBadge());
+    QVERIFY(imported.showSourceApp());
+    QVERIFY(imported.showPayloadSize());
+    QVERIFY(!imported.alternateRowColors());
+    QVERIFY(!imported.previewMonospace());
     QVERIFY(imported.privacyBlur());
     QVERIFY(!imported.closeAfterPaste());
     QVERIFY(!imported.bumpOnPaste());
@@ -1290,6 +1502,10 @@ void TestSettings::resetAppearanceRestoresDefaults()
     settings.setTextColor(QStringLiteral("#123456"));
     settings.setDimTextColor(QStringLiteral("#654321"));
     settings.setListDensity(QStringLiteral("compact"));
+    settings.setRowStyle(QStringLiteral("extended"));
+    settings.setAccentColor(QStringLiteral("#abcdef"));
+    settings.setCornerRadius(10);
+    settings.setWindowOpacityPercent(70);
     settings.setTimestampStyle(QStringLiteral("absolute"));
     settings.setClock24h(false);
     settings.setToolbarIconOnly(true);
@@ -1297,6 +1513,12 @@ void TestSettings::resetAppearanceRestoresDefaults()
     settings.setGroupByDay(true);
     settings.setShowEntryIndex(true);
     settings.setShowUseCountBadge(true);
+    settings.setShowSourceApp(false);
+    settings.setShowPayloadSize(false);
+    settings.setAlternateRowColors(true);
+    settings.setPreviewMonospace(true);
+    settings.setTimelineEnabled(false);
+    settings.setQuickPasteTwoLine(true);
     settings.setPrivacyBlur(true);
     settings.setPreviewPlainTextOnly(false); // Search and Preview knob: must survive
     settings.setStartVisible(true); // General knob: must survive
@@ -1311,6 +1533,10 @@ void TestSettings::resetAppearanceRestoresDefaults()
     QCOMPARE(settings.textColor(), QString());
     QCOMPARE(settings.dimTextColor(), QString());
     QCOMPARE(settings.listDensity(), QStringLiteral("comfortable"));
+    QCOMPARE(settings.rowStyle(), QStringLiteral("double"));
+    QCOMPARE(settings.accentColor(), QString());
+    QCOMPARE(settings.cornerRadius(), 4);
+    QCOMPARE(settings.windowOpacityPercent(), 100);
     QCOMPARE(settings.timestampStyle(), QStringLiteral("relative"));
     QVERIFY(settings.clock24h());
     QVERIFY(!settings.toolbarIconOnly());
@@ -1318,6 +1544,12 @@ void TestSettings::resetAppearanceRestoresDefaults()
     QVERIFY(!settings.groupByDay());
     QVERIFY(!settings.showEntryIndex());
     QVERIFY(!settings.showUseCountBadge());
+    QVERIFY(settings.showSourceApp());
+    QVERIFY(settings.showPayloadSize());
+    QVERIFY(!settings.alternateRowColors());
+    QVERIFY(!settings.previewMonospace());
+    QVERIFY(settings.timelineEnabled());
+    QVERIFY(!settings.quickPasteTwoLine());
     QVERIFY(!settings.privacyBlur());
     QVERIFY(!settings.previewPlainTextOnly());
     QVERIFY(settings.startVisible());
@@ -1339,7 +1571,7 @@ void TestSettings::resetCaptureRestoresDefaults()
     settings.setMaxItemBytes(1024);
     settings.setMaxImageBytes(2048);
     settings.setQuickPasteCount(3);
-    settings.setQuickPasteTwoLine(true);
+    settings.setQuickPasteTwoLine(true); // Appearance knob: must survive
     settings.setIgnoredSourceApps(QStringList{QStringLiteral("game")});
     settings.setStartVisible(true); // General knob: must survive
 
@@ -1357,7 +1589,7 @@ void TestSettings::resetCaptureRestoresDefaults()
     QCOMPARE(settings.maxItemBytes(), qint64(5 * 1024 * 1024));
     QCOMPARE(settings.maxImageBytes(), qint64(8 * 1024 * 1024));
     QCOMPARE(settings.quickPasteCount(), 9);
-    QVERIFY(!settings.quickPasteTwoLine());
+    QVERIFY(settings.quickPasteTwoLine());
     QVERIFY(settings.ignoredSourceApps().isEmpty());
     QVERIFY(settings.startVisible());
 }
@@ -1385,7 +1617,7 @@ void TestSettings::resetPrivacyHistorySearchAutomationStorage()
     settings.setPreviewLinkify(false);
     settings.setPreviewColorSwatches(false);
     settings.setPreviewPlainTextOnly(false);
-    settings.setTimelineEnabled(false);
+    settings.setTimelineEnabled(false); // Appearance knob: must survive
     settings.setOcrEnabled(false);
     settings.setOcrLanguage(QStringLiteral("deu"));
     settings.setOcrMaxChars(1024);
@@ -1414,7 +1646,7 @@ void TestSettings::resetPrivacyHistorySearchAutomationStorage()
     QVERIFY(settings.previewLinkify());
     QVERIFY(settings.previewColorSwatches());
     QVERIFY(settings.previewPlainTextOnly());
-    QVERIFY(settings.timelineEnabled());
+    QVERIFY(!settings.timelineEnabled());
     QVERIFY(settings.ocrEnabled());
     QCOMPARE(settings.ocrLanguage(), QStringLiteral("eng"));
     QCOMPARE(settings.ocrMaxChars(), 8192);
