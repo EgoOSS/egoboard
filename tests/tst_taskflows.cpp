@@ -14,6 +14,7 @@
 #include "GroupsDock.h"
 #include "MainWindow.h"
 #include "PreviewPane.h"
+#include "DesignTokens.h"
 #include "SettingsDialog.h"
 #include "SettingsManager.h"
 #include "UiHelpers.h"
@@ -21,6 +22,7 @@
 #include "TimelineStrip.h"
 
 #include <QAbstractItemModel>
+#include <QAbstractSpinBox>
 #include <QAction>
 #include <QApplication>
 #include <QItemSelectionModel>
@@ -157,6 +159,7 @@ private slots:
     void flow5SettingsSearchEscapeAndRestorePage();
     void flowAppearanceKnobsApplyInstantlyAndPersist();
     void appearancePageIsKeyboardReachable();
+    void settingsSpinEditorsStayCenteredWithTheirLabels();
     void flow6RestoreMissingBackupWarnsBeforeOverwrite();
     void focusAreasAndModalFocusRestoration();
     void cheatsheetAndSearchShortcutsWorkFromFocusedViews();
@@ -637,6 +640,82 @@ void TestTaskFlows::flow5SettingsSearchEscapeAndRestorePage()
     QTest::keyClick(&dialog, Qt::Key_Escape);
     QVERIFY(!dialog.isVisible());
     QCOMPARE(dialog.result(), int(QDialog::Rejected));
+}
+
+void TestTaskFlows::settingsSpinEditorsStayCenteredWithTheirLabels()
+{
+    IsolatedContext env;
+    QVERIFY(env.init());
+
+    SettingsDialog dialog(*env.ctx);
+    dialog.resize(960, 720);
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+
+    QListWidget *sidebar = dialog.findChild<QListWidget *>();
+    QVERIFY(sidebar);
+
+    int spinsChecked = 0;
+    int editsChecked = 0;
+    int combosChecked = 0;
+    // Hidden stack pages have not been laid out, so each page is shown before
+    // its editors are measured against the control that owns them.
+    for (int row = 0; row < sidebar->count(); ++row) {
+        if (sidebar->isRowHidden(row))
+            continue;
+        sidebar->setCurrentRow(row);
+        QTest::qWait(20);
+
+        for (QSpinBox *spin : dialog.findChildren<QSpinBox *>()) {
+            if (!spin->isVisible())
+                continue;
+            QLineEdit *edit = spin->findChild<QLineEdit *>();
+            QVERIFY(edit);
+            QVERIFY2(spin->minimumHeight() >= DesignTokens::TouchTargetCompact,
+                     qPrintable(spin->accessibleName()));
+            // The spin box places this editor. A touch-target minimum on the
+            // child makes it taller than the field and drops the value text.
+            QCOMPARE(edit->minimumHeight(), 0);
+            QVERIFY2(edit->geometry().bottom() < spin->height(),
+                     qPrintable(QStringLiteral("%1 edit %2x%3 in spin %4")
+                                    .arg(spin->text())
+                                    .arg(edit->width())
+                                    .arg(edit->height())
+                                    .arg(spin->height())));
+            QVERIFY2(qAbs(edit->geometry().center().y() - spin->rect().center().y()) <= 1,
+                     qPrintable(QStringLiteral("%1 edit center %2 spin center %3")
+                                    .arg(spin->text())
+                                    .arg(edit->geometry().center().y())
+                                    .arg(spin->rect().center().y())));
+            ++spinsChecked;
+        }
+
+        for (QComboBox *combo : dialog.findChildren<QComboBox *>()) {
+            if (!combo->isVisible() || !combo->isEditable() || !combo->lineEdit())
+                continue;
+            QLineEdit *edit = combo->lineEdit();
+            QCOMPARE(edit->minimumHeight(), 0);
+            QVERIFY(edit->geometry().bottom() < combo->height());
+            QVERIFY(qAbs(edit->geometry().center().y() - combo->rect().center().y()) <= 1);
+            ++combosChecked;
+        }
+
+        for (QLineEdit *edit : dialog.findChildren<QLineEdit *>()) {
+            if (!edit->isVisible())
+                continue;
+            QWidget *owner = edit->parentWidget();
+            if (qobject_cast<QAbstractSpinBox *>(owner) || qobject_cast<QComboBox *>(owner))
+                continue;
+            QVERIFY2(edit->minimumHeight() >= DesignTokens::TouchTargetCompact,
+                     qPrintable(edit->accessibleName().isEmpty() ? edit->placeholderText()
+                                                                 : edit->accessibleName()));
+            ++editsChecked;
+        }
+    }
+
+    QVERIFY(spinsChecked >= 8);
+    QVERIFY(editsChecked >= 1);
+    QVERIFY(combosChecked >= 1);
 }
 
 void TestTaskFlows::flow6RestoreMissingBackupWarnsBeforeOverwrite()

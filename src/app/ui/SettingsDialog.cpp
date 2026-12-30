@@ -32,6 +32,7 @@
 #include <QGuiApplication>
 #include <QApplication>
 #include <QAbstractButton>
+#include <QAbstractSpinBox>
 #include <QIcon>
 #include <QInputDialog>
 #include <QJsonDocument>
@@ -114,8 +115,16 @@ QWidget *makeScrollable(QWidget *page)
         UiHelpers::ensureControlHeight(combo);
     for (QSpinBox *spin : page->findChildren<QSpinBox *>())
         UiHelpers::ensureControlHeight(spin);
-    for (QLineEdit *edit : page->findChildren<QLineEdit *>())
+    for (QLineEdit *edit : page->findChildren<QLineEdit *>()) {
+        // QSpinBox and an editable QComboBox place their own editor in the
+        // style's edit-field rect. A touch-target minimum on that child makes
+        // the editor taller than the field, so the value text drops below the
+        // arrows and the form label. The outer control already carries the floor.
+        QWidget *owner = edit->parentWidget();
+        if (qobject_cast<QAbstractSpinBox *>(owner) || qobject_cast<QComboBox *>(owner))
+            continue;
         UiHelpers::ensureControlHeight(edit);
+    }
     for (QFormLayout *form : page->findChildren<QFormLayout *>())
         form->setSpacing(DesignTokens::sectionSpacing());
     auto *scroll = new QScrollArea;
