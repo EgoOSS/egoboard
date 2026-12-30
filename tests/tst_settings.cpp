@@ -962,11 +962,19 @@ void TestSettings::listDisplayOptionsPersist()
         QCOMPARE(settings.showEntryIndex(), false);
         QCOMPARE(settings.showUseCountBadge(), false);
         QCOMPARE(settings.privacyBlur(), false);
+        QCOMPARE(settings.showSourceApp(), true);
+        QCOMPARE(settings.showPayloadSize(), true);
+        QCOMPARE(settings.alternateRowColors(), false);
+        QCOMPARE(settings.previewMonospace(), false);
 
         settings.setGroupByDay(true);
         settings.setShowEntryIndex(true);
         settings.setShowUseCountBadge(true);
         settings.setPrivacyBlur(true);
+        settings.setShowSourceApp(false);
+        settings.setShowPayloadSize(false);
+        settings.setAlternateRowColors(true);
+        settings.setPreviewMonospace(true);
     }
     {
         SettingsManager loaded;
@@ -974,6 +982,10 @@ void TestSettings::listDisplayOptionsPersist()
         QCOMPARE(loaded.showEntryIndex(), true);
         QCOMPARE(loaded.showUseCountBadge(), true);
         QCOMPARE(loaded.privacyBlur(), true);
+        QCOMPARE(loaded.showSourceApp(), false);
+        QCOMPARE(loaded.showPayloadSize(), false);
+        QCOMPARE(loaded.alternateRowColors(), true);
+        QCOMPARE(loaded.previewMonospace(), true);
     }
 }
 
@@ -1185,6 +1197,10 @@ void TestSettings::settingsJsonRoundTrip()
     QVERIFY(imported.groupByDay());
     QVERIFY(imported.showEntryIndex());
     QVERIFY(imported.showUseCountBadge());
+    QVERIFY(imported.showSourceApp());
+    QVERIFY(imported.showPayloadSize());
+    QVERIFY(!imported.alternateRowColors());
+    QVERIFY(!imported.previewMonospace());
     QVERIFY(imported.privacyBlur());
     QVERIFY(!imported.closeAfterPaste());
     QVERIFY(!imported.bumpOnPaste());
@@ -1411,6 +1427,12 @@ void TestSettings::resetAppearanceRestoresDefaults()
     settings.setGroupByDay(true);
     settings.setShowEntryIndex(true);
     settings.setShowUseCountBadge(true);
+    settings.setShowSourceApp(false);
+    settings.setShowPayloadSize(false);
+    settings.setAlternateRowColors(true);
+    settings.setPreviewMonospace(true);
+    settings.setTimelineEnabled(false);
+    settings.setQuickPasteTwoLine(true);
     settings.setPrivacyBlur(true);
     settings.setPreviewPlainTextOnly(false); // Search and Preview knob: must survive
     settings.setStartVisible(true); // General knob: must survive
@@ -1436,6 +1458,12 @@ void TestSettings::resetAppearanceRestoresDefaults()
     QVERIFY(!settings.groupByDay());
     QVERIFY(!settings.showEntryIndex());
     QVERIFY(!settings.showUseCountBadge());
+    QVERIFY(settings.showSourceApp());
+    QVERIFY(settings.showPayloadSize());
+    QVERIFY(!settings.alternateRowColors());
+    QVERIFY(!settings.previewMonospace());
+    QVERIFY(settings.timelineEnabled());
+    QVERIFY(!settings.quickPasteTwoLine());
     QVERIFY(!settings.privacyBlur());
     QVERIFY(!settings.previewPlainTextOnly());
     QVERIFY(settings.startVisible());
@@ -1457,7 +1485,7 @@ void TestSettings::resetCaptureRestoresDefaults()
     settings.setMaxItemBytes(1024);
     settings.setMaxImageBytes(2048);
     settings.setQuickPasteCount(3);
-    settings.setQuickPasteTwoLine(true);
+    settings.setQuickPasteTwoLine(true); // Appearance knob: must survive
     settings.setIgnoredSourceApps(QStringList{QStringLiteral("game")});
     settings.setStartVisible(true); // General knob: must survive
 
@@ -1475,7 +1503,7 @@ void TestSettings::resetCaptureRestoresDefaults()
     QCOMPARE(settings.maxItemBytes(), qint64(5 * 1024 * 1024));
     QCOMPARE(settings.maxImageBytes(), qint64(8 * 1024 * 1024));
     QCOMPARE(settings.quickPasteCount(), 9);
-    QVERIFY(!settings.quickPasteTwoLine());
+    QVERIFY(settings.quickPasteTwoLine());
     QVERIFY(settings.ignoredSourceApps().isEmpty());
     QVERIFY(settings.startVisible());
 }
@@ -1503,7 +1531,7 @@ void TestSettings::resetPrivacyHistorySearchAutomationStorage()
     settings.setPreviewLinkify(false);
     settings.setPreviewColorSwatches(false);
     settings.setPreviewPlainTextOnly(false);
-    settings.setTimelineEnabled(false);
+    settings.setTimelineEnabled(false); // Appearance knob: must survive
     settings.setOcrEnabled(false);
     settings.setOcrLanguage(QStringLiteral("deu"));
     settings.setOcrMaxChars(1024);
@@ -1532,7 +1560,7 @@ void TestSettings::resetPrivacyHistorySearchAutomationStorage()
     QVERIFY(settings.previewLinkify());
     QVERIFY(settings.previewColorSwatches());
     QVERIFY(settings.previewPlainTextOnly());
-    QVERIFY(settings.timelineEnabled());
+    QVERIFY(!settings.timelineEnabled());
     QVERIFY(settings.ocrEnabled());
     QCOMPARE(settings.ocrLanguage(), QStringLiteral("eng"));
     QCOMPARE(settings.ocrMaxChars(), 8192);

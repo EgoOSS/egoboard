@@ -771,6 +771,26 @@ QWidget *SettingsDialog::buildAppearancePage()
         boxLayout->addWidget(m_showUseCountBadge);
         connect(m_showUseCountBadge, &QCheckBox::toggled,
                 m_ctx.settings(), &SettingsManager::setShowUseCountBadge);
+        m_showSourceApp = new QCheckBox(tr("Show source application"), box);
+        m_showSourceApp->setToolTip(tr("Adds the app that copied the entry to the details line."));
+        boxLayout->addWidget(m_showSourceApp);
+        connect(m_showSourceApp, &QCheckBox::toggled, m_ctx.settings(),
+                &SettingsManager::setShowSourceApp);
+        m_showPayloadSize = new QCheckBox(tr("Show payload size"), box);
+        m_showPayloadSize->setToolTip(tr("Adds the stored size of the entry to the details line."));
+        boxLayout->addWidget(m_showPayloadSize);
+        connect(m_showPayloadSize, &QCheckBox::toggled, m_ctx.settings(),
+                &SettingsManager::setShowPayloadSize);
+        m_alternateRowColors = new QCheckBox(tr("Alternate row colors"), box);
+        m_alternateRowColors->setToolTip(tr("Tints every other row so long lists stay easier to scan."));
+        boxLayout->addWidget(m_alternateRowColors);
+        connect(m_alternateRowColors, &QCheckBox::toggled, m_ctx.settings(),
+                &SettingsManager::setAlternateRowColors);
+        m_timelineEnabled = new QCheckBox(tr("Show timeline strip (14-day histogram above the list)"), box);
+        m_timelineEnabled->setToolTip(tr("Thin histogram above the list — click a bar to filter that day. Hiding it leaves more room for the list."));
+        boxLayout->addWidget(m_timelineEnabled);
+        connect(m_timelineEnabled, &QCheckBox::toggled, m_ctx.settings(),
+                &SettingsManager::setTimelineEnabled);
         // Quick-paste rows are a presentation concern like the row extras
         // above, so the toggle lives with them (the count itself stays in
         // Capture limits).
@@ -779,6 +799,16 @@ QWidget *SettingsDialog::buildAppearancePage()
         boxLayout->addWidget(m_quickPasteTwoLine);
         connect(m_quickPasteTwoLine, &QCheckBox::toggled,
                 m_ctx.settings(), &SettingsManager::setQuickPasteTwoLine);
+    }
+
+    // --- Preview -------------------------------------------------------------
+    {
+        auto [box, boxLayout] = group(tr("Preview"));
+        m_previewMonospace = new QCheckBox(tr("Monospace preview text"), box);
+        m_previewMonospace->setToolTip(tr("Uses the system fixed-width font in the text preview, which keeps code and columns aligned."));
+        boxLayout->addWidget(m_previewMonospace);
+        connect(m_previewMonospace, &QCheckBox::toggled, m_ctx.settings(),
+                &SettingsManager::setPreviewMonospace);
         m_privacyBlur = new QCheckBox(tr("Blur sensitive previews until hovered"), box);
         m_privacyBlur->setToolTip(tr("Sensitive entries stay blurred in the preview until hovered or focused."));
         boxLayout->addWidget(m_privacyBlur);
@@ -787,7 +817,7 @@ QWidget *SettingsDialog::buildAppearancePage()
 
     layout->addLayout(makeResetRow(
         page, SettingsManager::SettingsPage::Appearance, tr("Reset Appearance page to defaults"),
-        tr("Restores theme, text, layout, window and list options to their defaults. History data is kept.")));
+        tr("Restores theme, text, layout, window, list, timeline and quick-paste row options to their defaults. History data is kept.")));
 
     layout->addStretch(1);
     return makeScrollable(page);
@@ -1278,13 +1308,10 @@ QWidget *SettingsDialog::buildSearchPreviewPage()
     m_previewColors = new QCheckBox(tr("Show color swatches for #RRGGBB (🎨)"), previewBox);
     m_previewPlainTextOnly = new QCheckBox(tr("Plain-text-only previews (default)"), previewBox);
     m_previewPlainTextOnly->setToolTip(tr("Text and HTML entries render as plain text, images as an OCR or size summary, and files as a text list. Use “Show formatted” on an HTML entry to reveal it. Stored data and paste output never change."));
-    m_timelineEnabled = new QCheckBox(tr("Show timeline strip (14-day histogram above the list)"), previewBox);
-    m_timelineEnabled->setToolTip(tr("Thin histogram above the list — click a bar to filter that day. Hiding it leaves more room for the list."));
     previewLayout->addWidget(m_previewCode);
     previewLayout->addWidget(m_previewLinks);
     previewLayout->addWidget(m_previewColors);
     previewLayout->addWidget(m_previewPlainTextOnly);
-    previewLayout->addWidget(m_timelineEnabled);
     // The sample swatch uses the scheme's own accent instead of a fixed red,
     // so it demonstrates the palette on whatever theme is loaded.
     m_previewSample = makeStatusPanel(QString(), previewBox);
@@ -2830,13 +2857,18 @@ void SettingsDialog::refreshDiagnostics()
                          m_ctx.settings()->textColor().isEmpty() ? QStringLiteral("theme") : m_ctx.settings()->textColor(),
                          m_ctx.settings()->dimTextColor().isEmpty() ? QStringLiteral("theme") : m_ctx.settings()->dimTextColor())
                     .arg(m_ctx.settings()->fontPointDelta());
-        diag += QStringLiteral("Appearance: accent=%1 radius=%2px density=%3 rows=%4 opacity=%5%%6\n")
+        diag += QStringLiteral("Appearance: accent=%1 radius=%2px density=%3 rows=%4 opacity=%5%%6 source=%7 size=%8 alternate=%9 mono=%10 timeline=%11\n")
                     .arg(m_ctx.settings()->accentColor().isEmpty() ? QStringLiteral("theme") : m_ctx.settings()->accentColor())
                     .arg(m_ctx.settings()->cornerRadius())
                     .arg(m_ctx.settings()->listDensity())
                     .arg(m_ctx.settings()->rowStyle())
                     .arg(m_ctx.settings()->windowOpacityPercent())
-                    .arg(m_ctx.settings()->windowOpacityPercent() == 100 ? QStringLiteral(" (opaque)") : QString());
+                    .arg(m_ctx.settings()->windowOpacityPercent() == 100 ? QStringLiteral(" (opaque)") : QString())
+                    .arg(m_ctx.settings()->showSourceApp() ? QStringLiteral("on") : QStringLiteral("off"))
+                    .arg(m_ctx.settings()->showPayloadSize() ? QStringLiteral("on") : QStringLiteral("off"))
+                    .arg(m_ctx.settings()->alternateRowColors() ? QStringLiteral("on") : QStringLiteral("off"))
+                    .arg(m_ctx.settings()->previewMonospace() ? QStringLiteral("on") : QStringLiteral("off"))
+                    .arg(m_ctx.settings()->timelineEnabled() ? QStringLiteral("on") : QStringLiteral("off"));
         diag += QStringLiteral("Platform: %1\n").arg(LayerShellHelper::diagnostics().remove(QRegularExpression(QStringLiteral("<[^>]*>"))));
         diag += QStringLiteral("DataControl: %1\n").arg(m_ctx.dataControl() ? m_ctx.dataControl()->diagnostics().remove(QRegularExpression(QStringLiteral("<[^>]*>"))) : QStringLiteral("n/a"));
         diag += QStringLiteral("Settings: debounce=%1 quickPaste=%2 maxItem=%3 maxImage=%4 diskCap=%5 maxEntries=%6\n")
@@ -3108,7 +3140,10 @@ void SettingsDialog::load()
     if (m_previewCode) m_previewCode->setChecked(m_ctx.settings()->previewCodeHighlight());
     if (m_previewLinks) m_previewLinks->setChecked(m_ctx.settings()->previewLinkify());
     if (m_previewColors) m_previewColors->setChecked(m_ctx.settings()->previewColorSwatches());
-    if (m_timelineEnabled) m_timelineEnabled->setChecked(m_ctx.settings()->timelineEnabled());
+    if (m_timelineEnabled) {
+        const QSignalBlocker timelineBlocker(m_timelineEnabled); // saves on change
+        m_timelineEnabled->setChecked(m_ctx.settings()->timelineEnabled());
+    }
     // --- appearance: every knob here saves on change, so loading must not emit
     {
         const QSignalBlocker densityBlocker(m_densityCombo);
@@ -3124,6 +3159,10 @@ void SettingsDialog::load()
         const QSignalBlocker groupByDayBlocker(m_groupByDay);
         const QSignalBlocker entryIndexBlocker(m_showEntryIndex);
         const QSignalBlocker useCountBlocker(m_showUseCountBadge);
+        const QSignalBlocker sourceAppBlocker(m_showSourceApp);
+        const QSignalBlocker payloadSizeBlocker(m_showPayloadSize);
+        const QSignalBlocker alternateBlocker(m_alternateRowColors);
+        const QSignalBlocker monoBlocker(m_previewMonospace);
         const QSignalBlocker blurBlocker(m_privacyBlur);
         if (m_densityCombo) {
             const int idx = m_densityCombo->findData(m_ctx.settings()->listDensity());
@@ -3204,6 +3243,14 @@ void SettingsDialog::load()
         m_showEntryIndex->setChecked(m_ctx.settings()->showEntryIndex());
     if (m_showUseCountBadge)
         m_showUseCountBadge->setChecked(m_ctx.settings()->showUseCountBadge());
+    if (m_showSourceApp)
+        m_showSourceApp->setChecked(m_ctx.settings()->showSourceApp());
+    if (m_showPayloadSize)
+        m_showPayloadSize->setChecked(m_ctx.settings()->showPayloadSize());
+    if (m_alternateRowColors)
+        m_alternateRowColors->setChecked(m_ctx.settings()->alternateRowColors());
+    if (m_previewMonospace)
+        m_previewMonospace->setChecked(m_ctx.settings()->previewMonospace());
     if (m_privacyBlur)
         m_privacyBlur->setChecked(m_ctx.settings()->privacyBlur());
     if (m_previewPlainTextOnly)
@@ -3277,7 +3324,6 @@ void SettingsDialog::save()
     if (m_previewCode) m_ctx.settings()->setPreviewCodeHighlight(m_previewCode->isChecked());
     if (m_previewLinks) m_ctx.settings()->setPreviewLinkify(m_previewLinks->isChecked());
     if (m_previewColors) m_ctx.settings()->setPreviewColorSwatches(m_previewColors->isChecked());
-    if (m_timelineEnabled) m_ctx.settings()->setTimelineEnabled(m_timelineEnabled->isChecked());
     if (m_closeAfterPaste) m_ctx.settings()->setCloseAfterPaste(m_closeAfterPaste->isChecked());
     if (m_bumpOnPaste) m_ctx.settings()->setBumpOnPaste(m_bumpOnPaste->isChecked());
     if (m_pasteAsPlainText) m_ctx.settings()->setPasteAsPlainText(m_pasteAsPlainText->isChecked());

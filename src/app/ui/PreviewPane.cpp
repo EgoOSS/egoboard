@@ -17,6 +17,7 @@
 #include <QDir>
 #include <QEvent>
 #include <QFileInfo>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QJsonArray>
@@ -494,15 +495,32 @@ QWidget *PreviewPane::pageText()
     m_textEdit->setAccessibleName(tr("Preview text"));
     m_textEdit->setFrameShape(QFrame::NoFrame);
     m_textEdit->setWordWrapMode(QTextOption::WrapAnywhere);
-    // Generous side padding: the payload reads as prose, not as a flush list.
-    m_textEdit->setStyleSheet(QStringLiteral(
-        "QPlainTextEdit { border: none; background: palette(base); "
-        "padding: %1px %2px; }")
-        .arg(DesignTokens::pageMargin())
-        .arg(DesignTokens::SpaceL * 2));
+    applyTextChrome();
     m_highlighter = new CodePreviewHighlighter(m_textEdit->document());
     layout->addWidget(m_textEdit);
     return page;
+}
+
+void PreviewPane::applyTextChrome()
+{
+    if (!m_textEdit)
+        return;
+    // Side padding follows the page margin so a density change reaches an
+    // already-open preview; the previous 32 px inset wasted a readable column.
+    const int pad = DesignTokens::pageMargin();
+    m_textEdit->setStyleSheet(QStringLiteral(
+        "QPlainTextEdit { border: none; background: palette(base); "
+        "padding: %1px %1px; }")
+                                  .arg(pad));
+    if (m_settings && m_settings->previewMonospace()) {
+        // Keep the appearance text-size delta: the fixed face replaces the
+        // family, not the point size the rest of the window is using.
+        QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+        mono.setPointSizeF(QApplication::font().pointSizeF());
+        m_textEdit->setFont(mono);
+    } else {
+        m_textEdit->setFont(QFont());
+    }
 }
 
 QWidget *PreviewPane::pageHtml()
@@ -675,7 +693,9 @@ void PreviewPane::setSettingsManager(SettingsManager *mgr)
         connect(m_settings, &SettingsManager::changed, this, [this] {
             updateBlurOverlay();
             reapplyPreviewSettings();
+            applyTextChrome();
         });
+        applyTextChrome();
     }
 }
 void PreviewPane::reapplyPreviewSettings()

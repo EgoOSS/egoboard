@@ -185,6 +185,8 @@ void EntryDelegate::refreshTimeFormats()
     m_dateTimeFormat = QStringLiteral("yyyy-MM-dd ") + timeFormat;
     m_showEntryIndex = m_settings && m_settings->showEntryIndex();
     m_showUseCountBadge = m_settings && m_settings->showUseCountBadge();
+    m_showSourceApp = !m_settings || m_settings->showSourceApp();
+    m_showPayloadSize = !m_settings || m_settings->showPayloadSize();
     m_groupCache.clear();
 }
 
@@ -344,11 +346,11 @@ void EntryDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     metaParts << relativeTime(index.data(ClipboardListModel::TimestampRole).toLongLong(),
                                m_dateTimeFormat, m_absoluteTimestamps);
     const QString app = index.data(ClipboardListModel::SourceAppRole).toString();
-    if (!app.isEmpty())
+    if (m_showSourceApp && !app.isEmpty())
         metaParts << app;
     const qint64 sizeBytes = index.data(ClipboardListModel::SizeRole).toLongLong();
     const QString sizeText = UiHelpers::humanSize(sizeBytes);
-    if (!sizeText.isEmpty())
+    if (m_showPayloadSize && !sizeText.isEmpty())
         metaParts << sizeText;
     // use_count counts re-copies/pastes after the initial capture, so the
     // badge shows the stored value rather than fudging it by one.

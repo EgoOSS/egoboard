@@ -1091,6 +1091,39 @@ void SettingsManager::setShowUseCountBadge(bool show)
     save();
 }
 
+bool SettingsManager::showSourceApp() const
+{
+    return m_config->group(kGroupUi).readEntry("ShowSourceApp", true);
+}
+
+void SettingsManager::setShowSourceApp(bool show)
+{
+    m_config->group(kGroupUi).writeEntry("ShowSourceApp", show);
+    save();
+}
+
+bool SettingsManager::showPayloadSize() const
+{
+    return m_config->group(kGroupUi).readEntry("ShowPayloadSize", true);
+}
+
+void SettingsManager::setShowPayloadSize(bool show)
+{
+    m_config->group(kGroupUi).writeEntry("ShowPayloadSize", show);
+    save();
+}
+
+bool SettingsManager::alternateRowColors() const
+{
+    return m_config->group(kGroupUi).readEntry("AlternateRowColors", false);
+}
+
+void SettingsManager::setAlternateRowColors(bool on)
+{
+    m_config->group(kGroupUi).writeEntry("AlternateRowColors", on);
+    save();
+}
+
 bool SettingsManager::privacyBlur() const
 {
     return m_config->group(kGroupUi).readEntry("PrivacyBlur", false);
@@ -1110,6 +1143,17 @@ bool SettingsManager::previewPlainTextOnly() const
 void SettingsManager::setPreviewPlainTextOnly(bool on)
 {
     m_config->group(kGroupUi).writeEntry("PreviewPlainTextOnly", on);
+    save();
+}
+
+bool SettingsManager::previewMonospace() const
+{
+    return m_config->group(kGroupUi).readEntry("PreviewMonospace", false);
+}
+
+void SettingsManager::setPreviewMonospace(bool on)
+{
+    m_config->group(kGroupUi).writeEntry("PreviewMonospace", on);
     save();
 }
 
@@ -1488,7 +1532,13 @@ void SettingsManager::resetPageToDefaults(SettingsPage page)
         setGroupByDay(false);
         setShowEntryIndex(false);
         setShowUseCountBadge(false);
+        setShowSourceApp(true);
+        setShowPayloadSize(true);
+        setAlternateRowColors(false);
+        setPreviewMonospace(false);
         setPrivacyBlur(false);
+        setTimelineEnabled(true);
+        setQuickPasteTwoLine(false);
         break;
     case SettingsPage::Capture:
         setMonitorPrimarySelection(false);
@@ -1501,7 +1551,6 @@ void SettingsManager::resetPageToDefaults(SettingsPage page)
         setMaxItemBytes(kDefaultMaxItemBytes);
         setMaxImageBytes(kDefaultMaxImageBytes);
         setQuickPasteCount(kDefaultQuickPasteCount);
-        setQuickPasteTwoLine(false);
         setIgnoredSourceApps(QStringList());
         break;
     case SettingsPage::Privacy:
@@ -1521,7 +1570,6 @@ void SettingsManager::resetPageToDefaults(SettingsPage page)
         setPreviewLinkify(true);
         setPreviewColorSwatches(true);
         setPreviewPlainTextOnly(true);
-        setTimelineEnabled(true);
         setOcrEnabled(true);
         setOcrLanguage(QStringLiteral("eng"));
         setOcrMaxChars(kDefaultOcrMaxChars);
@@ -1810,6 +1858,10 @@ QJsonObject SettingsManager::exportToJson() const
     root.insert(QStringLiteral("groupByDay"), groupByDay());
     root.insert(QStringLiteral("showEntryIndex"), showEntryIndex());
     root.insert(QStringLiteral("showUseCountBadge"), showUseCountBadge());
+    root.insert(QStringLiteral("showSourceApp"), showSourceApp());
+    root.insert(QStringLiteral("showPayloadSize"), showPayloadSize());
+    root.insert(QStringLiteral("alternateRowColors"), alternateRowColors());
+    root.insert(QStringLiteral("previewMonospace"), previewMonospace());
     root.insert(QStringLiteral("privacyBlur"), privacyBlur());
     root.insert(QStringLiteral("closeAfterPaste"), closeAfterPaste());
     root.insert(QStringLiteral("bumpOnPaste"), bumpOnPaste());
@@ -2016,6 +2068,14 @@ bool SettingsManager::importFromJson(const QJsonObject &root, QString *error)
         setShowEntryIndex(getBool("showEntryIndex"));
     if (has("showUseCountBadge"))
         setShowUseCountBadge(getBool("showUseCountBadge"));
+    if (has("showSourceApp"))
+        setShowSourceApp(getBool("showSourceApp"));
+    if (has("showPayloadSize"))
+        setShowPayloadSize(getBool("showPayloadSize"));
+    if (has("alternateRowColors"))
+        setAlternateRowColors(getBool("alternateRowColors"));
+    if (has("previewMonospace"))
+        setPreviewMonospace(getBool("previewMonospace"));
     if (has("privacyBlur"))
         setPrivacyBlur(getBool("privacyBlur"));
     if (has("previewPlainTextOnly"))

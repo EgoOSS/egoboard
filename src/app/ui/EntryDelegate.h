@@ -49,6 +49,10 @@ public:
     void setShowUseCountBadge(bool show) { m_showUseCountBadge = show; }
     bool showEntryIndex() const { return m_showEntryIndex; }
     bool showUseCountBadge() const { return m_showUseCountBadge; }
+    void setShowSourceApp(bool show) { m_showSourceApp = show; }
+    void setShowPayloadSize(bool show) { m_showPayloadSize = show; }
+    bool showSourceApp() const { return m_showSourceApp; }
+    bool showPayloadSize() const { return m_showPayloadSize; }
     // Compact one-line header text for group-by-day mode ("Monday, Sep 20").
     static QString dayHeaderText(qint64 timestampMs);
 
@@ -93,6 +97,8 @@ private:
     QString m_dateTimeFormat = QStringLiteral("yyyy-MM-dd HH:mm");
     bool m_showEntryIndex = false;
     bool m_showUseCountBadge = false;
+    bool m_showSourceApp = true;
+    bool m_showPayloadSize = true;
     int m_rowPadding = 8;
     DesignTokens::RowStyle m_rowStyle = DesignTokens::RowStyle::Double;
     bool m_absoluteTimestamps = false;

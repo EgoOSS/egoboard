@@ -72,6 +72,9 @@ private:
     // changes while a preview is open, without disturbing an edit or a
     // transformed view.
     void reapplyPreviewSettings();
+    // Padding and the optional monospace face; re-run when density or the
+    // preview font setting changes so an open pane follows immediately.
+    void applyTextChrome();
     void setEditing(bool editing);
     void saveEdit();
 

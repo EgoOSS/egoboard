@@ -236,8 +236,18 @@ public:
     void setShowEntryIndex(bool show);
     bool showUseCountBadge() const;
     void setShowUseCountBadge(bool show);
+    // Row meta extras. Defaults stay on so an existing history list keeps
+    // showing the source app and the payload size until the user hides them.
+    bool showSourceApp() const;
+    void setShowSourceApp(bool show);
+    bool showPayloadSize() const;
+    void setShowPayloadSize(bool show);
+    bool alternateRowColors() const; // zebra striping; default off
+    void setAlternateRowColors(bool on);
     bool privacyBlur() const; // blur payload previews until hover/focus
     void setPrivacyBlur(bool blur);
+    bool previewMonospace() const; // fixed-width face in the text preview
+    void setPreviewMonospace(bool on);
     // Preview pane renders rich (HTML) entries as plain text by default;
     // off reveals the formatted content.
     bool previewPlainTextOnly() const;

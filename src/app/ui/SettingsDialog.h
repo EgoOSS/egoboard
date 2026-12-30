@@ -164,6 +164,10 @@ private:
     QCheckBox *m_groupByDay = nullptr;
     QCheckBox *m_showEntryIndex = nullptr;
     QCheckBox *m_showUseCountBadge = nullptr;
+    QCheckBox *m_showSourceApp = nullptr;
+    QCheckBox *m_showPayloadSize = nullptr;
+    QCheckBox *m_alternateRowColors = nullptr;
+    QCheckBox *m_previewMonospace = nullptr;
     QCheckBox *m_privacyBlur = nullptr;
     QCheckBox *m_previewPlainTextOnly = nullptr;
     QCheckBox *m_closeAfterPaste = nullptr;
