@@ -400,10 +400,15 @@ public:
     ~Offer() override { if (isInitialized()) destroy(); }
 protected:
     void zwlr_data_control_offer_v1_offer(const QString &mime) override {
+        // The wrapper outlives the helper by design (deferred deletion, see
+        // destroyDevice()): a Wayland event still queued for this proxy on
+        // the next event-loop turn must not dereference a freed helper.
+        if (m_helper.isNull())
+            return;
         m_helper->onOfferMime(object(), mime);
     }
 private:
-    WlrDataControlHelper *m_helper = nullptr;
+    QPointer<WlrDataControlHelper> m_helper;
 };
 
 // wlr Device — forwards selection events to helper
@@ -414,6 +419,8 @@ public:
     ~Device() override { if (isInitialized()) destroy(); }
 protected:
     void zwlr_data_control_device_v1_data_offer(struct ::zwlr_data_control_offer_v1 *id) override {
+        if (m_helper.isNull())
+            return;
         if (m_helper->m_offers.contains(id)) return;
         OfferState st; st.id = id;
         m_helper->m_offers.insert(id, st);
@@ -421,14 +428,18 @@ protected:
         m_helper->m_offerObjects.insert(id, offerWrap);
     }
     void zwlr_data_control_device_v1_selection(struct ::zwlr_data_control_offer_v1 *id) override {
+        if (m_helper.isNull())
+            return;
         m_helper->onDeviceSelection(id, false);
     }
     void zwlr_data_control_device_v1_finished() override {}
     void zwlr_data_control_device_v1_primary_selection(struct ::zwlr_data_control_offer_v1 *id) override {
+        if (m_helper.isNull())
+            return;
         m_helper->onDeviceSelection(id, true);
     }
 private:
-    WlrDataControlHelper *m_helper = nullptr;
+    QPointer<WlrDataControlHelper> m_helper;
 };
 
 // ext Manager (standardized successor; what current KWin exposes)
@@ -446,10 +457,12 @@ public:
     ~ExtOffer() override { if (isInitialized()) destroy(); }
 protected:
     void ext_data_control_offer_v1_offer(const QString &mime) override {
+        if (m_helper.isNull())
+            return;
         m_helper->onExtOfferMime(object(), mime);
     }
 private:
-    WlrDataControlHelper *m_helper = nullptr;
+    QPointer<WlrDataControlHelper> m_helper;
 };
 
 // ext Device
@@ -460,6 +473,8 @@ public:
     ~ExtDevice() override { if (isInitialized()) destroy(); }
 protected:
     void ext_data_control_device_v1_data_offer(struct ::ext_data_control_offer_v1 *id) override {
+        if (m_helper.isNull())
+            return;
         if (m_helper->m_extOffers.contains(id)) return;
         OfferState st; st.id = id;
         m_helper->m_extOffers.insert(id, st);
@@ -467,14 +482,18 @@ protected:
         m_helper->m_extOfferObjects.insert(id, offerWrap);
     }
     void ext_data_control_device_v1_selection(struct ::ext_data_control_offer_v1 *id) override {
+        if (m_helper.isNull())
+            return;
         m_helper->onExtDeviceSelection(id, false);
     }
     void ext_data_control_device_v1_finished() override {}
     void ext_data_control_device_v1_primary_selection(struct ::ext_data_control_offer_v1 *id) override {
+        if (m_helper.isNull())
+            return;
         m_helper->onExtDeviceSelection(id, true);
     }
 private:
-    WlrDataControlHelper *m_helper = nullptr;
+    QPointer<WlrDataControlHelper> m_helper;
 };
 
 WlrDataControlHelper::WlrDataControlHelper(SettingsManager *settings, IActiveWindowTracker *tracker, QObject *parent)

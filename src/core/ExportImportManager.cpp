@@ -104,6 +104,13 @@ bool writeTextFile(const QString &path, const QString &content, QString *error)
             *error = QObject::tr("Cannot write %1: %2").arg(path, file.errorString());
         return false;
     }
+    // Exports can hold passwords: owner-only mode must already be set on the
+    // temporary handle BEFORE the commit renames it into place. QSaveFile
+    // creates the temp file with the umask default (typically 0644), so a
+    // chmod after commit() would leave the file group/world-readable for the
+    // window between the rename and the chmod — permanently, if the process
+    // dies inside that window.
+    file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
     const QByteArray payload = content.toUtf8();
     if (file.write(payload) != payload.size()) {
         file.cancelWriting();
@@ -116,8 +123,6 @@ bool writeTextFile(const QString &path, const QString &content, QString *error)
             *error = QObject::tr("Cannot write %1: %2").arg(path, file.errorString());
         return false;
     }
-    // Exports can hold passwords: never leave them world-readable.
-    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
     return true;
 }
 
@@ -1558,6 +1563,10 @@ bool ExportImportManager::exportToFile(const ExportRequest &request, QString *er
                          .arg(request.path, file.errorString());
         return false;
     }
+    // Full history (incl. secrets) as plaintext: owner-only mode on the
+    // temporary handle BEFORE the commit rename — a post-commit chmod would
+    // leave the file world-readable (umask default 0644) until it lands.
+    file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
     const QByteArray payload = QJsonDocument(root).toJson(QJsonDocument::Indented);
     if (file.write(payload) != payload.size()) {
         file.cancelWriting();
@@ -1571,8 +1580,6 @@ bool ExportImportManager::exportToFile(const ExportRequest &request, QString *er
                          .arg(request.path, file.errorString());
         return false;
     }
-    // Full history (incl. secrets) as plaintext: owner-only.
-    QFile::setPermissions(request.path, QFile::ReadOwner | QFile::WriteOwner);
     return true;
 }
 

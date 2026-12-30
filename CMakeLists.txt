@@ -445,14 +445,42 @@ endif()
 
 # --- Warnings + hardening --------------------------------------------------------
 
-foreach(target egoboard_core egoboard_support egoboard_runtime egoboard)
+# Every shipped target gets the same compile hardening — including the KRunner
+# plugin (a MODULE loaded into krunner), which previously fell outside these
+# loops and shipped without stack protector, fortify or the format-security
+# error. The plugin target only exists when KF6Runner was found.
+set(EGOBOARD_HARDENED_TARGETS egoboard_core egoboard_support egoboard_runtime egoboard)
+if(TARGET krunner_egoboard)
+    list(APPEND EGOBOARD_HARDENED_TARGETS krunner_egoboard)
+endif()
+foreach(target ${EGOBOARD_HARDENED_TARGETS})
     target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror=format-security
-        -fstack-protector-strong -D_FORTIFY_SOURCE=3)
+        -fstack-protector-strong -fstack-clash-protection -D_FORTIFY_SOURCE=3)
 endforeach()
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    foreach(target egoboard_core egoboard_support egoboard)
-        target_link_options(${target} PRIVATE LINKER:-z,relro,-z,now)
+
+# CET (Intel IBT + shadow stack) only exists on x86: GCC rejects the flag on
+# other architectures. Guarded so the build stays portable to e.g. aarch64.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND CMAKE_SYSTEM_PROCESSOR MATCHES "(x86_64|AMD64|i[3-6]86)")
+    foreach(target ${EGOBOARD_HARDENED_TARGETS})
+        target_compile_options(${target} PRIVATE -fcf-protection=full)
     endforeach()
+endif()
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    # Full RELRO + immediate binding for every linked artifact (the executable
+    # and the KRunner plugin; STATIC libraries only carry these to their own
+    # final link, which is why the loops list the concrete linked targets).
+    foreach(target egoboard_core egoboard_support egoboard)
+        target_link_options(${target} PRIVATE LINKER:-z,relro,-z,now LINKER:-z,noexecstack)
+    endforeach()
+    if(TARGET krunner_egoboard)
+        target_link_options(krunner_egoboard PRIVATE LINKER:-z,relro,-z,now LINKER:-z,noexecstack)
+    endif()
+    # PIE must not rely on distribution compiler defaults: build the main
+    # executable as position-independent explicitly. (The MODULE plugin is
+    # position-independent by nature of being a shared object.)
+    target_compile_options(egoboard PRIVATE -fPIE)
+    target_link_options(egoboard PRIVATE -pie)
 endif()
 
 # --- Tests --------------------------------------------------------------------

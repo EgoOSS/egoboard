@@ -16,14 +16,19 @@
 //   write; on timeout the caller must fall back to D-Bus ShowWindow
 //   activation (see main.cpp) so the window still appears.
 //
-// Identity: the socket name is derived from the numeric uid, never from
-// $USER (which may be empty in minimal environments, e.g. `env -i` or
-// systemd service units). An empty server name therefore falls back to
-// "egoboard-<uid>" instead of producing an invalid socket.
+// Identity: the socket name is resolved from standard per-user locations,
+// never from $USER (which may be empty in minimal environments, e.g. `env -i`
+// or systemd service units). Only when neither the runtime dir nor the
+// application data location can be resolved does the name fall back to the
+// numeric uid ("egoboard-<uid>") instead of producing an invalid socket.
 //
 // Transport hardening (security, P2):
-// - defaultServerName() prefers the per-UID RuntimeLocation (XDG_RUNTIME_DIR,
-//   0700) over a predictable /tmp name.
+// - defaultServerName() prefers the per-UID RuntimeLocation when that
+//   directory is actually private (0700, uid-owned, not a symlink); otherwise
+//   the per-user application data location (also validated by tryLock) —
+//   never a predictable shared /tmp name another local user could pre-create
+//   (the sticky bit blocks the unlink) to squat the socket or harvest the
+//   activation nonce.
 // - the server verifies the connecting peer's uid (SO_PEERCRED on Linux).
 // - requests carry the random nonce the primary wrote next to the lock file
 //   ("show <nonce>"), so a squatted or stale socket cannot be driven by stray

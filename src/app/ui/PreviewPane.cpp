@@ -44,6 +44,16 @@
 
 namespace {
 
+// GUI-thread budget for the text/rich-text preview: syntax highlighting,
+// JSON re-indentation and QTextDocument layout all run synchronously for
+// every showRecord() call. Entries may legally store up to maxItemBytes
+// (32 MiB ceiling) of text, so the payload fed into the widgets is bounded:
+// 256 KiB is far beyond a human-readable code preview and keeps the worst
+// case (a multi-megabyte single-line blob) at bounded cost. The truncation
+// is stated in the meta line — the full payload remains reachable through
+// copy/export, which never truncate.
+constexpr qsizetype kMaxPreviewChars = 256 * 1024;
+
 QStringList extractUrls(const QString &text)
 {
     static const QRegularExpression urlRe(QStringLiteral(R"(https?://[^\s"'<>]+)"), QRegularExpression::CaseInsensitiveOption);
@@ -757,6 +767,12 @@ void PreviewPane::setEditing(bool editing)
     const bool isText = m_current.type == ContentType::Text;
     if (!isText || !m_textEdit)
         return;
+    // The editor works on the bounded preview text (kMaxPreviewChars): an
+    // oversized entry would lose its tail on save. Copy/export still carry
+    // the full payload; editing them would need the unbounded widget the
+    // GUI-thread budget exists to avoid.
+    if (editing && m_originalText.size() > kMaxPreviewChars)
+        return;
     m_editing = editing;
     m_textEdit->setReadOnly(!editing);
     // Keep read-only preview keyboard-scrollable without trapping Tab; when
@@ -948,7 +964,7 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
     }
     const bool isTextEntry = record.type == ContentType::Text;
     if (m_editBtn)
-        m_editBtn->setVisible(isTextEntry);
+        m_editBtn->setVisible(isTextEntry && record.textData.size() <= kMaxPreviewChars);
     if (m_wrapBtn)
         m_wrapBtn->setVisible(isTextEntry);
     // The formatted view only exists for rich text; keep it from lingering on
@@ -985,6 +1001,16 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
     switch (record.type) {
     case ContentType::Text: {
         QString display = record.textData;
+        // Bound the payload before any per-character work below (detect(),
+        // JSON re-indent, setPlainText, per-block highlighting, link/color
+        // scans): everything past the cap is skipped, never silently
+        // half-processed.
+        if (display.size() > kMaxPreviewChars) {
+            display.truncate(kMaxPreviewChars);
+            extraMeta += QStringLiteral("<br/>⚠ ") + tr("preview truncated at %1 of %2 characters — copy and export use the full entry")
+                                  .arg(kMaxPreviewChars)
+                                  .arg(record.textData.size());
+        }
         // Text-only mode suppresses syntax colours, links and swatches: the
         // preview must be plain text, not rendered extras.
         const bool codeEnabled =
@@ -1035,9 +1061,18 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
         break;
     }
     case ContentType::RichText: {
+        // Same GUI-thread budget as the text branch: setHtml/QTextDocument
+        // parse and lay out the whole payload synchronously.
+        QString html = record.textData;
+        if (html.size() > kMaxPreviewChars) {
+            html.truncate(kMaxPreviewChars);
+            extraMeta += QStringLiteral("<br/>⚠ ") + tr("preview truncated at %1 of %2 characters — copy and export use the full entry")
+                                  .arg(kMaxPreviewChars)
+                                  .arg(record.textData.size());
+        }
         if (plainOnly) {
             QTextDocument doc;
-            doc.setHtml(record.textData);
+            doc.setHtml(html);
             m_textEdit->setPlainText(doc.toPlainText());
             m_stack->setCurrentWidget(m_textEdit->parentWidget());
             if (m_revealRichBtn) {
@@ -1046,7 +1081,7 @@ void PreviewPane::showRecord(const ClipboardRecord &record)
                 m_revealRichBtn->setChecked(false);
             }
         } else {
-            m_htmlView->setHtml(record.textData);
+            m_htmlView->setHtml(html);
             m_stack->setCurrentWidget(m_htmlView);
             if (m_revealRichBtn) {
                 m_revealRichBtn->setVisible(false);

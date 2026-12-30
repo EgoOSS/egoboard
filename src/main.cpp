@@ -83,15 +83,18 @@ int runCrashReportMode(const QString &targetDir, const QString &reportFile, bool
             << QStringLiteral("Cannot write %1: %2.\n").arg(path, file.errorString());
         return 1;
     }
+    // The bundle is redacted, but it still lists apps and session details:
+    // keep it owner-only instead of the umask's typical 0644 in /tmp. The
+    // mode must be set on the temp handle BEFORE the commit rename — a
+    // chmod after the rename leaves the file world-readable for the window
+    // between the two (or permanently if the process dies inside it).
+    file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
     const QByteArray payload = QJsonDocument(CrashReport::toJson(data)).toJson(QJsonDocument::Indented);
     if (file.write(payload) != payload.size() || !file.commit()) {
         QTextStream(stderr)
             << QStringLiteral("Write to %1 failed: %2.\n").arg(path, file.errorString());
         return 1;
     }
-    // The bundle is redacted, but it still lists apps and session details:
-    // keep it owner-only instead of the umask's typical 0644 in /tmp.
-    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
     out << QStringLiteral("Report written to %1.\n").arg(path);
     out << CrashReport::renderSummary(data);
     return 0;

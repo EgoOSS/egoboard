@@ -91,6 +91,7 @@ private slots:
     void previewBarsShareTheHairlineStyle();
     void blurOverlayRevealsOnKeyboardFocusAndControlsExposeNames();
     void zoomControlsNeverLieAboutFitState();
+    void oversizedPayloadsArePreviewedBoundedAndHonestly();
 
 private:
     QTemporaryDir m_tempDir;
@@ -499,6 +500,53 @@ void TestPreview::zoomControlsNeverLieAboutFitState()
                               ->pixmap(Qt::ReturnByValue)
                               .toImage();
     QVERIFY(!fitted.isNull());
+}
+
+void TestPreview::oversizedPayloadsArePreviewedBoundedAndHonestly()
+{
+    // GUI-thread budget: entries can legally store multi-megabyte text; the
+    // preview must bound what it renders instead of feeding the whole
+    // payload through highlighting/JSON re-indent/document layout, and the
+    // truncation must be stated. Keep in sync with kMaxPreviewChars.
+    constexpr qsizetype kPreviewCapChars = 256 * 1024;
+
+    SettingsManager settings;
+    PreviewPane pane;
+    pane.setSettingsManager(&settings);
+    pane.resize(420, 320);
+    pane.show();
+    auto *edit = pane.findChild<QPlainTextEdit *>();
+    auto *meta = pane.findChild<QLabel *>(QStringLiteral("previewMetadata"));
+    QVERIFY(edit);
+    QVERIFY(meta);
+
+    const QString big = QString(kPreviewCapChars + 100000, QLatin1Char('x'));
+    const ClipboardRecord textRecord = makeRecord(ContentType::Text, big);
+    pane.showRecord(textRecord);
+    QCOMPARE(edit->toPlainText().size(), int(kPreviewCapChars));
+    QVERIFY(meta->text().contains(QStringLiteral("truncated")));
+    QVERIFY(meta->text().contains(QString::number(big.size())));
+
+    const ClipboardRecord richRecord = makeRecord(ContentType::RichText, big);
+    pane.showRecord(richRecord);
+    QVERIFY(edit->toPlainText().size() <= int(kPreviewCapChars));
+    QVERIFY(meta->text().contains(QStringLiteral("truncated")));
+
+    // Editing works on the bounded preview text: for an oversized entry the
+    // Edit control must be absent instead of silently saving a truncated
+    // copy over the full payload.
+    pane.showRecord(textRecord);
+    QToolButton *editBtn = nullptr;
+    for (auto *button : pane.findChildren<QToolButton *>()) {
+        if (button->text() == QStringLiteral("Edit"))
+            editBtn = button;
+    }
+    QVERIFY(editBtn);
+    QVERIFY(!editBtn->isVisible());
+    // A normal-sized entry keeps its Edit control.
+    const ClipboardRecord small = makeRecord(ContentType::Text, QStringLiteral("short"));
+    pane.showRecord(small);
+    QVERIFY(editBtn->isVisible());
 }
 QTEST_MAIN(TestPreview)
 #include "tst_preview.moc"
