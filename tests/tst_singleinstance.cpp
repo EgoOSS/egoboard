@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QLocalSocket>
+#include <QStandardPaths>
 #include <QRandomGenerator>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -35,6 +36,7 @@ private slots:
     void peerIsSameUserChecksOwnSockets();
     void acceptsAnAbsoluteServerName();
     void refusesSymlinkLockDirAndNeverWritesNonceThroughSymlink();
+    void defaultServerNameAvoidsNonPrivateRuntimeDirs();
 
 private:
     QTemporaryDir m_tempDir;
@@ -258,6 +260,65 @@ void TestSingleInstance::refusesSymlinkLockDirAndNeverWritesNonceThroughSymlink(
                            | QFile::WriteGroup | QFile::WriteOther)));
     }
     QVERIFY(!QFile::exists(noncePath)); // lock holder cleanup unchanged
+}
+
+void TestSingleInstance::defaultServerNameAvoidsNonPrivateRuntimeDirs()
+{
+    // Security hardening: with XDG_RUNTIME_DIR unset, Qt falls back to the
+    // predictable /tmp/runtime-<user> path — and returns an EMPTY location
+    // when even that path is squatted by another local user (pre-created
+    // world-accessible; the sticky bit stops the unlink). The old code then
+    // used the bare relative name "egoboard-<uid>", which QLocalServer
+    // resolves under the SHARED /tmp: a squatter could plant that name,
+    // harvest the activation nonce from second launches and block socket
+    // activation. defaultServerName() must use a runtime dir only when it is
+    // genuinely private (0700, uid-owned, not a symlink) and otherwise fall
+    // back to the per-user application data location.
+    const QByteArray originalRuntime = qgetenv("XDG_RUNTIME_DIR");
+
+    // (a) A genuinely private runtime dir hosts the socket.
+    QTemporaryDir privateRuntime;
+    QVERIFY(privateRuntime.isValid());
+    QVERIFY(QFile::setPermissions(privateRuntime.path(),
+                                  QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    qputenv("XDG_RUNTIME_DIR", privateRuntime.path().toUtf8());
+    QCOMPARE(SingleInstanceGuard::defaultServerName(),
+             QDir(privateRuntime.path()).filePath(QStringLiteral("egoboard.sock")));
+
+    // (b) A shared world-accessible "runtime" dir must never host the socket,
+    // whatever Qt substitutes for it (its own private fallback or an empty
+    // location, which then resolves to the app-data dir).
+    QTemporaryDir sharedRuntime;
+    QVERIFY(sharedRuntime.isValid());
+    QVERIFY(QFile::setPermissions(sharedRuntime.path(),
+                                  QFile::Permissions(QFile::ReadOwner | QFile::WriteOwner
+                                                     | QFile::ExeOwner | QFile::ReadGroup
+                                                     | QFile::ExeGroup | QFile::ReadOther
+                                                     | QFile::ExeOther)));
+    qputenv("XDG_RUNTIME_DIR", sharedRuntime.path().toUtf8());
+    const QString avoided =
+        QDir(sharedRuntime.path()).filePath(QStringLiteral("egoboard.sock"));
+    QVERIFY(SingleInstanceGuard::defaultServerName() != avoided);
+
+    // (c) Without any runtime dir the name must still resolve to a
+    // per-user, absolute location: Qt then either hands out its own private
+    // /tmp/runtime-<user> dir (fine) or an empty location, which the guard
+    // resolves to the app-data dir. Either way it must never be the bare
+    // "egoboard-<uid>" relative name that QLocalServer would resolve under
+    // the SHARED /tmp.
+    qunsetenv("XDG_RUNTIME_DIR");
+    const QString noRuntime = SingleInstanceGuard::defaultServerName();
+    const QString appData =
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (!appData.isEmpty())
+        QVERIFY2(QFileInfo(noRuntime).isAbsolute(),
+                 qPrintable(QStringLiteral("relative activation socket name: %1")
+                                .arg(noRuntime)));
+
+    if (originalRuntime.isEmpty())
+        qunsetenv("XDG_RUNTIME_DIR");
+    else
+        qputenv("XDG_RUNTIME_DIR", originalRuntime);
 }
 
 QTEST_GUILESS_MAIN(TestSingleInstance)

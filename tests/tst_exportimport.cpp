@@ -32,6 +32,7 @@ private slots:
     void initTestCase();
     void init();
     void exportImportRoundTrip();
+    void exportsAreOwnerOnlyRegardlessOfUmask();
     void mergeKeepsNewerTimestamp();
     void blockedMergeAbortsImportAndRollsBack();
     void blockedUseCountRestoreAbortsImportAndRollsBack();
@@ -548,6 +549,50 @@ void TestExportImport::importBatchesSignalsIntoOneReset()
     QCOMPARE(resetSpy.count(), 1);
     QCOMPARE(m_storage->stats().entryCount, qint64(3));
     QCOMPARE(m_storage->savedSearches().size(), 0); // nothing pending from the bulk
+}
+
+void TestExportImport::exportsAreOwnerOnlyRegardlessOfUmask()
+{
+    // History exports can hold passwords (includeSensitive) and settings
+    // exports hold recent searches: every writer must commit the file with
+    // owner-only mode already applied on the QSaveFile temp handle. A chmod
+    // issued only after the rename would leave the file group/world-readable
+    // (umask default 0644) for the window between commit and chmod — and
+    // permanently if the process dies inside that window. QSaveFile's temp
+    // file is NOT owner-only by itself (verified: 0644 under umask 022).
+    seed(m_storage, m_bookmarks);
+
+    const auto assertOwnerOnly = [](const QString &path) {
+        const QFile::Permissions perms = QFileInfo(path).permissions();
+        QVERIFY2(!(perms & (QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup
+                            | QFile::ReadOther | QFile::WriteOther | QFile::ExeOther)),
+                 qPrintable(QStringLiteral("%1 is not owner-only").arg(path)));
+        QVERIFY2(perms & QFile::ReadOwner && perms & QFile::WriteOwner,
+                 qPrintable(QStringLiteral("%1 lost owner access").arg(path)));
+    };
+
+    ExportImportManager::ExportRequest request;
+    request.scope = ExportImportManager::Scope::Everything;
+    request.includeSensitive = true; // secrets on disk: mode matters most here
+    request.path = m_dir.filePath(QStringLiteral("owner-only.json"));
+    QString error;
+    QVERIFY2(m_io->exportToFile(request, &error), qPrintable(error));
+    assertOwnerOnly(request.path);
+
+    const QList<QPair<ExportImportManager::ExportFormat, QString>> formats = {
+        {ExportImportManager::ExportFormat::Csv, QStringLiteral("owner-only.csv")},
+        {ExportImportManager::ExportFormat::Markdown, QStringLiteral("owner-only.md")},
+        {ExportImportManager::ExportFormat::Html, QStringLiteral("owner-only.html")},
+    };
+    for (const auto &entry : formats) {
+        ExportImportManager::ExportRequest textRequest;
+        textRequest.scope = ExportImportManager::Scope::Everything;
+        textRequest.includeSensitive = true;
+        textRequest.format = entry.first;
+        textRequest.path = m_dir.filePath(entry.second);
+        QVERIFY2(m_io->exportToFile(textRequest, &error), qPrintable(error));
+        assertOwnerOnly(textRequest.path);
+    }
 }
 
 void TestExportImport::exportsReadingFormats()

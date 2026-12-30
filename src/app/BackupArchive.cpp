@@ -37,6 +37,7 @@
 #ifdef EGOBOARD_HAVE_ZIP_BACKUPS
 #include <zip.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #endif
 
 namespace BackupArchive {
@@ -630,6 +631,28 @@ bool isBundlePath(const QString &path)
         || (info.isFile() && info.suffix().compare(QLatin1String("zip"), Qt::CaseInsensitive) == 0);
 }
 
+bool payloadFitsAvailableSpace(quint64 neededBytes, const QString &probePath)
+{
+    if (neededBytes == 0)
+        return true;
+    // Fail open when the query itself fails: the per-member caps in extract()
+    // still bound what a crafted backup can stream, and an unreadable
+    // statvfs (unusual filesystems) must not block legitimate restores.
+    struct statvfs vfs {};
+    if (::statvfs(QFile::encodeName(probePath).constData(), &vfs) != 0)
+        return true;
+    if (vfs.f_bavail == 0)
+        return false;
+    const quint64 blockSize = quint64(vfs.f_bsize ? vfs.f_bsize : vfs.f_frsize);
+    if (blockSize == 0)
+        return true;
+    // f_bavail * blockSize can overflow quint64 in theory (filesystems do
+    // not exist at that scale): treat the unrepresentable case as infinite.
+    if (quint64(vfs.f_bavail) > std::numeric_limits<quint64>::max() / blockSize)
+        return true;
+    return neededBytes <= quint64(vfs.f_bavail) * blockSize;
+}
+
 bool write(StorageManager *storage, ExportImportManager *io, const QString &folder, int keep,
            const QByteArray &settingsJson, const QString &encryptionKey,
            std::atomic<bool> *cancel, Progress progress, QString *path, QString *error)
@@ -1035,6 +1058,20 @@ bool extract(const QString &path, const QString &destinationFolder,
         zip_discard(archive);
         if (error)
             *error = QObject::tr("The ZIP backup manifest contains invalid member metadata.");
+        return false;
+    }
+    // Disk-fill guard: the manifest sizes are attacker-controlled up to the
+    // 32 GiB payload cap, and the hash check that would reject a forged
+    // backup runs only AFTER the member has been streamed to the temp dir.
+    // A small crafted ZIP could therefore fill the volume (or drain a
+    // tmpfs-backed temp dir, i.e. RAM) before rejection. Refuse up front
+    // when the declared members cannot fit; a legitimate backup always
+    // fits or would have failed mid-write anyway.
+    if (!payloadFitsAvailableSpace(payloadSize + settingsSize, destinationFolder)) {
+        zip_discard(archive);
+        if (error)
+            *error = QObject::tr("The backup payload does not fit on the volume holding %1.")
+                         .arg(QFileInfo(destinationFolder).absolutePath());
         return false;
     }
 

@@ -1,5 +1,6 @@
 #include <QtTest>
 
+#include "../src/app/BackupArchive.h"
 #include "../src/app/BackupService.h"
 #include "../src/app/SettingsManager.h"
 #include "BookmarkManager.h"
@@ -20,6 +21,10 @@
 #include <QSqlQuery>
 #include <QTemporaryDir>
 
+#ifdef EGOBOARD_HAVE_ZIP_BACKUPS
+#include <zip.h>
+#endif
+
 // Automatic backups: the service schedules the work, the worker opens its own
 // connection on its own thread and the written file must restore cleanly.
 class TestBackupService : public QObject
@@ -36,6 +41,8 @@ private slots:
     void encryptedBackupIsRejectedBeforePlaintextOverwrite();
     void hostileNativeBackupTriggersAreRejectedBeforeOverwrite();
     void oversizedMetadataIsRejectedBeforeReadingPayloads();
+    void payloadFitsAvailableSpaceBoundaries();
+    void zipRestoreRefusesPayloadBeyondFreeSpace();
     void backupFormatUsesAvailableDependencies();
     void fiftyThousandEntryBackupRestoreStaysWithinExportBudget();
     void failedFirstBackupDoesNotRetryStorm();
@@ -514,6 +521,81 @@ void TestBackupService::oversizedMetadataIsRejectedBeforeReadingPayloads()
     FilterSpec filter;
     filter.searchText = QStringLiteral("keep this entry");
     QCOMPARE(unchanged.fetchPage(filter, {}, 10).size(), 1);
+}
+
+void TestBackupService::payloadFitsAvailableSpaceBoundaries()
+{
+    // The disk-fill guard used before streaming a ZIP payload into the temp
+    // dir: a manifest-declared multi-gigabyte payload must be refused up
+    // front instead of filling the volume (or a tmpfs-backed temp dir) before
+    // the hash check rejects it.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    // Zero demand always fits.
+    QVERIFY(BackupArchive::payloadFitsAvailableSpace(0, dir.path()));
+    // A demand beyond any real volume is refused on the real temp dir.
+    QVERIFY(!BackupArchive::payloadFitsAvailableSpace(
+        quint64(1) << 62, dir.path()));
+    // Fails open when the free-space query itself cannot run (no such path).
+    QVERIFY(BackupArchive::payloadFitsAvailableSpace(
+        quint64(1) << 62, dir.filePath(QStringLiteral("no-such-directory"))));
+}
+
+void TestBackupService::zipRestoreRefusesPayloadBeyondFreeSpace()
+{
+#ifdef EGOBOARD_HAVE_ZIP_BACKUPS
+    // End-to-end guard: a small ZIP whose manifest declares a 32 GiB payload
+    // (the per-member cap) must be refused BEFORE the member is streamed into
+    // the temp dir — the hash rejection would otherwise run only after the
+    // whole volume (or a tmpfs temp dir) has been filled.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString zipPath = dir.filePath(QStringLiteral("diskfill.zip"));
+
+    // Manifest sizes need no real data behind them: the free-space check
+    // runs before any member is opened.
+    const QByteArray sha = QByteArrayLiteral(
+        "0000000000000000000000000000000000000000000000000000000000000000");
+    const QByteArray manifest = QByteArrayLiteral(
+        "{\"format\":\"egoboard-backup\",\"version\":1,"
+        "\"payload\":\"database.sqlite\",\"payloadFormat\":\"sqlite\","
+        "\"databaseEncrypted\":false,\"entries\":{"
+        "\"database.sqlite\":{\"size\":34359738368,\"sha256\":\"")
+        + sha + QByteArrayLiteral("\"},"
+        "\"settings.json\":{\"size\":2,\"sha256\":\"") + sha
+        + QByteArrayLiteral("\"}}}");
+
+    int zipError = 0;
+    zip_t *archive = zip_open(QFile::encodeName(zipPath).constData(),
+                              ZIP_CREATE | ZIP_TRUNCATE, &zipError);
+    QVERIFY2(archive, "cannot create the fixture ZIP");
+    const auto addMember = [&archive](const char *name, const QByteArray &bytes) {
+        zip_source_t *source = zip_source_buffer(archive, bytes.constData(),
+                                                 quint64(bytes.size()), 0);
+        QVERIFY2(source, "zip_source_buffer failed");
+        QVERIFY2(zip_file_add(archive, name, source, ZIP_FL_ENC_UTF_8) >= 0,
+                 "zip_file_add failed");
+        // zip_file_add takes ownership of the source only on success.
+    };
+    addMember("manifest.json", manifest);
+    addMember("settings.json", QByteArrayLiteral("{}"));
+    addMember("database.sqlite", QByteArrayLiteral("x"));
+    QVERIFY2(zip_close(archive) == 0, "zip_close failed");
+
+    QTemporaryDir destination;
+    QVERIFY(destination.isValid());
+    BackupArchive::Package package;
+    QString error;
+    const bool extracted = BackupArchive::extract(zipPath, destination.path(),
+                                                  nullptr, nullptr, &package, &error);
+    QVERIFY(!extracted);
+    QVERIFY2(error.contains(QStringLiteral("does not fit")),
+             qPrintable(QStringLiteral("unexpected error: %1").arg(error)));
+    // Nothing was streamed into the destination.
+    QVERIFY(QDir(destination.path()).isEmpty());
+#else
+    QSKIP("ZIP backups are not available in this build");
+#endif
 }
 
 void TestBackupService::backupFormatUsesAvailableDependencies()

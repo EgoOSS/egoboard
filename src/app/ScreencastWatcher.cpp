@@ -47,7 +47,9 @@ void onRegistryGlobal(void *data, uint32_t id, uint32_t permissions, const char 
     Q_UNUSED(permissions);
     Q_UNUSED(version);
     auto *dump = static_cast<RegistryDump *>(data);
-    if (strcmp(type, PW_TYPE_INTERFACE_Node) != 0 || !props)
+    // A hostile or buggy daemon may deliver a global without an interface
+    // name; props is already null-checked, type must be too before strcmp.
+    if (!type || strcmp(type, PW_TYPE_INTERFACE_Node) != 0 || !props)
         return;
     QMap<QString, QString> map;
     if (!props->items)

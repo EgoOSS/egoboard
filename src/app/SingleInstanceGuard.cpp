@@ -39,14 +39,35 @@ SingleInstanceGuard::~SingleInstanceGuard()
 
 QString SingleInstanceGuard::defaultServerName()
 {
-    // Per-UID runtime dir first (security hardening): XDG_RUNTIME_DIR is
-    // 0700 and private to the user, so the socket cannot be squatted from
-    // another account — unlike a predictable /tmp name. ::getuid() is stable
-    // even when $USER is unset/empty; $USER is never consulted for identity.
+    // Per-UID runtime dir first (security hardening): a runtime dir that is
+    // ours alone (0700, uid-owned, not a symlink) is the ideal home for the
+    // activation socket. ::getuid() is stable even when $USER is unset/empty;
+    // $USER is never consulted for identity.
     const QString runtime =
         QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
-    if (!runtime.isEmpty())
-        return QDir(runtime).filePath(QStringLiteral("egoboard.sock"));
+    if (!runtime.isEmpty()) {
+        const QFileInfo info(runtime);
+        const QFile::Permissions perms = info.permissions();
+        const bool privateDir = info.isDir() && !info.isSymLink()
+            && info.ownerId() == uint(::getuid())
+            && !(perms & (QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup
+                          | QFile::ReadOther | QFile::WriteOther | QFile::ExeOther));
+        if (privateDir)
+            return QDir(runtime).filePath(QStringLiteral("egoboard.sock"));
+        // Not private: with XDG_RUNTIME_DIR unset Qt itself falls back to the
+        // predictable /tmp/runtime-<user> path, which another local user can
+        // pre-create (the sticky bit stops our removeServer unlink) to squat
+        // the activation socket and harvest the activation nonce from second
+        // launches. Prefer the validated app-data dir instead.
+    }
+    // The per-user application data location is 0700 and uid-owned by the
+    // time tryLock() listens: it is the same directory the lock-file path
+    // (main.cpp) lives in and that tryLock() validates fail-closed.
+    const QString appData =
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (!appData.isEmpty())
+        return QDir(appData).filePath(QStringLiteral("egoboard.sock"));
+    // Last resort (no resolvable per-user location): a uid-derived name.
     return QStringLiteral("egoboard-%1").arg(::getuid());
 }
 

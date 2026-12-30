@@ -1530,20 +1530,25 @@ QWidget *SettingsDialog::buildStoragePage()
         if (path.isEmpty())
             return;
         path = ExportImportDialogs::canonicalSavePath(path, QStringLiteral("egoboard-settings.json"));
-        // QSaveFile commits atomically and its temp file is owner-only; the
-        // explicit chmod also tightens a pre-existing world-readable target
-        // once the rename lands.
+        // QSaveFile commits atomically. Its temporary file carries the umask
+        // default (typically 0644), so owner-only mode must be set on the
+        // handle BEFORE the commit rename — settings exports hold recent
+        // searches and custom sensitive patterns.
         QSaveFile file(path);
         const QByteArray payload =
             QJsonDocument(m_ctx.settings()->exportToJson()).toJson(QJsonDocument::Indented);
-        if (!file.open(QIODevice::WriteOnly)
-            || file.write(payload) != payload.size()
-            || !file.commit()) {
+        if (!file.open(QIODevice::WriteOnly)) {
             QMessageBox::warning(this, tr("Export settings"),
                                  tr("Cannot write %1: %2").arg(path, file.errorString()));
             return;
         }
-        QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+        file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+        const bool wrote = file.write(payload) == payload.size() && file.commit();
+        if (!wrote) {
+            QMessageBox::warning(this, tr("Export settings"),
+                                 tr("Cannot write %1: %2").arg(path, file.errorString()));
+            return;
+        }
         QMessageBox::information(this, tr("Export settings"),
                                  tr("Settings exported to %1.").arg(path));
     });
@@ -3040,14 +3045,19 @@ void SettingsDialog::previewCrashReport(const CrashReport::Data &data, const QSt
         QSaveFile file(path);
         const QByteArray payload =
             QJsonDocument(CrashReport::toJson(data)).toJson(QJsonDocument::Indented);
-        if (!file.open(QIODevice::WriteOnly)
-            || file.write(payload) != payload.size()
-            || !file.commit()) {
+        // Owner-only on the temp handle before the rename (umask default is
+        // world-readable): reports carry session details and app names.
+        if (!file.open(QIODevice::WriteOnly)) {
             QMessageBox::warning(this, tr("Crash report"),
                                  tr("Cannot write %1: %2").arg(path, file.errorString()));
             return;
         }
-        QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+        file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+        if (file.write(payload) != payload.size() || !file.commit()) {
+            QMessageBox::warning(this, tr("Crash report"),
+                                 tr("Cannot write %1: %2").arg(path, file.errorString()));
+            return;
+        }
         QMessageBox::information(this, tr("Crash report"),
                                  tr("Report written to %1.").arg(path));
         preview.accept();
