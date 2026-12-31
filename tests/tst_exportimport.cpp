@@ -2861,8 +2861,13 @@ void TestExportImport::klipperFlagsSecretsAndDedupKeepsSensitive()
     QCOMPARE(result.entriesSkipped, 0);
 
     QMap<QString, bool> byText;
-    for (const ClipboardRecord &r : m_storage->fetchAll(FilterSpec{}))
-        byText.insert(r.textData, r.sensitive);
+    for (const ClipboardRecord &r : m_storage->fetchAll(FilterSpec{})) {
+        // fetchAll is payload-less by design: read the stored text through
+        // the same full-fetch path the UI uses before asserting on it.
+        ClipboardRecord full;
+        QVERIFY(m_storage->fetchFull(r.id, &full));
+        byText.insert(full.textData, full.sensitive);
+    }
     QCOMPARE(byText.value(secretText, false), true);
     QCOMPARE(byText.value(QStringLiteral("4111 1111 1111 1111"), false), true);
     QCOMPARE(byText.value(flaggedOnlyText, false), true);
@@ -3018,7 +3023,9 @@ void TestExportImport::copyQBoundsLyingSmallHeaderInflationAndSkipsNonRetained()
     QCOMPARE(mixedResult.entriesSkipped, 0);
     const auto rows = m_storage->fetchAll(FilterSpec{});
     QCOMPARE(rows.size(), 1);
-    QCOMPARE(rows.first().textData, QStringLiteral("real entry text"));
+    ClipboardRecord storedFull;
+    QVERIFY(m_storage->fetchFull(rows.first().id, &storedFull));
+    QCOMPARE(storedFull.textData, QStringLiteral("real entry text"));
 }
 
 void TestExportImport::groupImportBoundedDepthAndSlashSafeNames()
