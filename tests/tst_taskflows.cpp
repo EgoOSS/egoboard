@@ -168,6 +168,7 @@ private slots:
     void searchEnterPastesTheFirstMatch();
     void filterSelectsTheFirstMatchAndCtrlCCopiesIt();
     void shiftEnterPastesAndKeepsTheWindowOpen();
+    void settingsClearHistoryKeepsPinnedEntries();
 
 private:
     std::unique_ptr<EnvRestore> m_envRestore;
@@ -1079,6 +1080,48 @@ void TestTaskFlows::shiftEnterPastesAndKeepsTheWindowOpen()
     QTest::keyClick(list, Qt::Key_Return, Qt::ShiftModifier);
     QTRY_COMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("keep open note"));
     QVERIFY(win->isVisible());
+}
+
+void TestTaskFlows::settingsClearHistoryKeepsPinnedEntries()
+{
+    // The maintenance button and its confirmation both promise "Pinned
+    // stays" — the clear must not delete pinned entries.
+    IsolatedContext env;
+    QVERIFY(env.init());
+
+    const qint64 pinnedId = env.addText(QStringLiteral("pinned keeper"), 1700000000);
+    const qint64 looseId = env.addText(QStringLiteral("loose note"), 1700000001);
+    QVERIFY(pinnedId > 0 && looseId > 0);
+    QVERIFY(env.ctx->storage()->setPinned(pinnedId, true));
+
+    SettingsDialog dialog(*env.ctx);
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+
+    QPushButton *clearButton = nullptr;
+    for (QPushButton *button : dialog.findChildren<QPushButton *>()) {
+        if (button->text() == SettingsDialog::tr("Clear history (keep pinned)"))
+            clearButton = button;
+    }
+    QVERIFY(clearButton);
+
+    // Answer the modal confirmation with Yes as soon as it opens.
+    QTimer::singleShot(0, this, [] {
+        for (QWidget *widget : QApplication::topLevelWidgets()) {
+            if (QMessageBox *box = qobject_cast<QMessageBox *>(widget)) {
+                if (QAbstractButton *yes = box->button(QMessageBox::Yes))
+                    yes->click();
+            }
+        }
+    });
+    clearButton->click();
+
+    ClipboardRecord pinned;
+    QVERIFY(env.ctx->storage()->fetchFull(pinnedId, &pinned));
+    QCOMPARE(pinned.textData, QStringLiteral("pinned keeper"));
+    QVERIFY(pinned.pinned);
+    ClipboardRecord loose;
+    QVERIFY(!env.ctx->storage()->fetchFull(looseId, &loose));
 }
 
 QTEST_MAIN(TestTaskFlows)

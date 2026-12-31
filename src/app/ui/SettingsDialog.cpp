@@ -1790,7 +1790,9 @@ QWidget *SettingsDialog::buildStoragePage()
     auto *clearHistoryBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-delete")), tr("Clear history (keep pinned)"), maintenanceBox);
     connect(clearHistoryBtn, &QPushButton::clicked, this, [this]{
         if (QMessageBox::question(this, tr("Clear history"), tr("Remove all non-pinned entries? Pinned stays. This cannot be undone."))==QMessageBox::Yes) {
-            m_ctx.storage()->clearHistory(true);
+            // false = keep pinned: the button and the confirmation both
+            // promise that pinned entries survive the clear.
+            m_ctx.storage()->clearHistory(false);
             refreshDiagnostics();
         }
     });
