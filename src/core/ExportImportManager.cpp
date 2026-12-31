@@ -104,6 +104,10 @@ bool writeTextFile(const QString &path, const QString &content, QString *error)
             *error = QObject::tr("Cannot write %1: %2").arg(path, file.errorString());
         return false;
     }
+    // Exports can hold passwords: 0600 goes on the temp handle before the
+    // first byte, so the complete file is never world-readable, not even
+    // between commit and a later chmod.
+    file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
     const QByteArray payload = content.toUtf8();
     if (file.write(payload) != payload.size()) {
         file.cancelWriting();
@@ -116,8 +120,6 @@ bool writeTextFile(const QString &path, const QString &content, QString *error)
             *error = QObject::tr("Cannot write %1: %2").arg(path, file.errorString());
         return false;
     }
-    // Exports can hold passwords: never leave them world-readable.
-    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
     return true;
 }
 
@@ -177,6 +179,31 @@ QString markdownFence(const QString &text)
         longest = qMax(longest, current);
     }
     return QString(QLatin1Char('`')).repeated(qMax(3, longest + 1));
+}
+
+// Metadata lines (source app, window title, tags) come from other
+// applications — a window title is attacker-influenceable web content — and
+// must not inject headings, links or inline HTML into a rendered Markdown
+// export: one line, no control characters, HTML-escaped angle brackets and
+// ampersands, backslash-escaped Markdown active characters.
+QString markdownSafeMetadata(const QString &value)
+{
+    const QString line = value.simplified().left(512);
+    QString out;
+    out.reserve(line.size());
+    for (const QChar c : line) {
+        switch (c.unicode()) {
+        case '<': out += QStringLiteral("&lt;"); break;
+        case '>': out += QStringLiteral("&gt;"); break;
+        case '&': out += QStringLiteral("&amp;"); break;
+        case '[': case ']': case '`': case '*': case '_':
+            out += QLatin1Char('\\');
+            out += c;
+            break;
+        default: out += c; break;
+        }
+    }
+    return out;
 }
 
 QStringList backupFiles(const QString &folder)
@@ -1558,6 +1585,9 @@ bool ExportImportManager::exportToFile(const ExportRequest &request, QString *er
                          .arg(request.path, file.errorString());
         return false;
     }
+    // Full history (incl. secrets) as plaintext: 0600 on the temp handle
+    // before the first byte, never only after the rename.
+    file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
     const QByteArray payload = QJsonDocument(root).toJson(QJsonDocument::Indented);
     if (file.write(payload) != payload.size()) {
         file.cancelWriting();
@@ -1571,8 +1601,6 @@ bool ExportImportManager::exportToFile(const ExportRequest &request, QString *er
                          .arg(request.path, file.errorString());
         return false;
     }
-    // Full history (incl. secrets) as plaintext: owner-only.
-    QFile::setPermissions(request.path, QFile::ReadOwner | QFile::WriteOwner);
     return true;
 }
 
@@ -2590,17 +2618,22 @@ bool ExportImportManager::writeMarkdownExport(const ExportRequest &request,
                             .toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")),
                         QString::fromLatin1(contentTypeTag(record.type)));
         if (!record.sourceApp.isEmpty())
-            out += QStringLiteral(" · ") + record.sourceApp;
+            out += QStringLiteral(" · ") + markdownSafeMetadata(record.sourceApp);
         if (record.pinned)
             out += QStringLiteral(" · pinned");
         if (record.sensitive)
             out += QStringLiteral(" · sensitive");
         out += QStringLiteral("\n");
         const QStringList tags = tagsByEntry.value(record.id);
-        if (!tags.isEmpty())
-            out += tr("Tags: %1\n").arg(tags.join(QStringLiteral(", ")));
+        if (!tags.isEmpty()) {
+            QStringList safeTags;
+            safeTags.reserve(tags.size());
+            for (const QString &tag : tags)
+                safeTags.append(markdownSafeMetadata(tag));
+            out += tr("Tags: %1\n").arg(safeTags.join(QStringLiteral(", ")));
+        }
         if (record.sourceWindow.isEmpty() == false)
-            out += tr("Window: %1\n").arg(record.sourceWindow);
+            out += tr("Window: %1\n").arg(markdownSafeMetadata(record.sourceWindow));
         const QString text = record.textData.isEmpty() ? record.preview : record.textData;
         const QString fence = markdownFence(text);
         out += QStringLiteral("\n") + fence + QStringLiteral("\n") + text + QStringLiteral("\n")

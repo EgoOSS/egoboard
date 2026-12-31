@@ -49,6 +49,7 @@ private slots:
     void importsKlipperHistory();
     void exportsReadingFormats();
     void csvExportNeutralizesFormulas();
+    void markdownExportNeutralizesMetadata();
     void exportsImagesForSelectionScope();
     void exportsImagesForFilterScope();
     void exportsImagesForPinnedAndGroupSubtree();
@@ -677,6 +678,49 @@ void TestExportImport::csvExportNeutralizesFormulas()
         QVERIFY(!textCell.startsWith(QLatin1Char('@')));
         QVERIFY(!textCell.startsWith(QLatin1Char('+')));
     }
+}
+
+void TestExportImport::markdownExportNeutralizesMetadata()
+{
+    // Markdown metadata injection (security hardening): source app, window
+    // title and tags come from other applications; a hostile window title
+    // must not inject headings, links or inline HTML into the rendered
+    // export.
+    ClipboardRecord hostile;
+    hostile.hash = QByteArrayLiteral("md-metadata");
+    hostile.type = ContentType::Text;
+    hostile.textData = QStringLiteral("body stays fenced");
+    hostile.preview = hostile.textData;
+    hostile.timestamp = 6000;
+    hostile.sourceApp = QStringLiteral("app *with* markers");
+    hostile.sourceWindow = QStringLiteral("Invoice\n\n<script>alert(1)</script> [x](javascript:alert(2)) `code`");
+    const qint64 id = m_storage->insertOrUpdate(hostile);
+    QVERIFY(id > 0);
+    QVERIFY(m_storage->addTag(id, QStringLiteral("tag<script>")));
+    QVERIFY(m_storage->addTag(id, QStringLiteral("[link](javascript:x)")));
+
+    ExportImportManager::ExportRequest request;
+    request.path = m_dir.filePath(QStringLiteral("hostile.md"));
+    request.format = ExportImportManager::ExportFormat::Markdown;
+    QString error;
+    QVERIFY2(m_io->exportToFile(request, &error), qPrintable(error));
+    QFile file(request.path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const QString md = QString::fromUtf8(file.readAll());
+
+    // No raw HTML and no new markdown blocks from the window title.
+    QVERIFY(!md.contains(QStringLiteral("<script>")));
+    QVERIFY(!md.contains(QStringLiteral("<script>alert(1)</script>")));
+    // The window title collapses to one line...
+    QVERIFY(!md.contains(QStringLiteral("Window: Invoice\n")));
+    // ...with HTML-escaped angle brackets and backslashed markdown syntax.
+    QVERIFY(md.contains(QStringLiteral("&lt;script&gt;alert(1)&lt;/script&gt;")));
+    QVERIFY(md.contains(QStringLiteral("\\[x\\](javascript:alert(2))")));
+    QVERIFY(md.contains(QStringLiteral("app \\*with\\* markers")));
+    QVERIFY(md.contains(QStringLiteral("tag&lt;script&gt;")));
+    QVERIFY(md.contains(QStringLiteral("\\[link\\](javascript:x)")));
+    // The fenced body itself is untouched.
+    QVERIFY(md.contains(QStringLiteral("\n```\nbody stays fenced\n```\n")));
 }
 
 void TestExportImport::writesAndPrunesAutomaticBackups()
