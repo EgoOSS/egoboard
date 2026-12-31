@@ -209,7 +209,23 @@ bool ScriptActionManager::isTrustedScriptFile(const QFileInfo &info)
     if (info.ownerId() != uint(::getuid()))
         return false;
     const QFile::Permissions perms = info.permissions();
-    return !(perms & (QFile::WriteGroup | QFile::WriteOther));
+    if (perms & (QFile::WriteGroup | QFile::WriteOther))
+        return false;
+    // The approval manifest is a "<64-hex> <id>" line format: an id with
+    // whitespace would desync the line (the entry drops out on every reload)
+    // and an embedded newline could inject an arbitrary allowlist line. Only
+    // plain [A-Za-z0-9._-] names can be pinned.
+    const QString id = info.completeBaseName();
+    if (id.isEmpty() || id.size() > 128)
+        return false;
+    for (const QChar c : id) {
+        const ushort u = c.unicode();
+        const bool plain = (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z')
+            || (u >= '0' && u <= '9') || u == '.' || u == '_' || u == '-';
+        if (!plain)
+            return false;
+    }
+    return true;
 }
 
 bool ScriptActionManager::ensureTrustedActionsDir(const QString &dirPath)

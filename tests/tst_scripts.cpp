@@ -49,6 +49,7 @@ private slots:
     void oversizedManifestIsIgnored();
     void trustBoundaryRefusesUntrustedDirAndFiles();
     void approvedManifestIsOwnerOnlyAndCompleteAfterAtomicWrite();
+    void manifestBreakingScriptNamesAreRefused();
 
 private:
     void writeScript(const QString &name, const QByteArray &source);
@@ -795,6 +796,34 @@ void TestScripts::approvedManifestIsOwnerOnlyAndCompleteAfterAtomicWrite()
     QVERIFY(QFile::remove(QDir(dirPath).filePath(QStringLiteral("manperm-a.js"))));
     QVERIFY(QFile::remove(QDir(dirPath).filePath(QStringLiteral("manperm-b.js"))));
     QFile::remove(manifestPath);
+}
+
+void TestScripts::manifestBreakingScriptNamesAreRefused()
+{
+    // The approval manifest is a "<64-hex> <id>" line format: a script id
+    // containing whitespace or a newline must never be loaded — the space
+    // would drop the entry from the allowlist on every reload and a newline
+    // could inject an arbitrary approval line.
+    const QString dirPath = ScriptActionManager::actionsDir();
+    const QByteArray source = "function transform(text) { return text; }\n";
+    writeScript(QStringLiteral("space name.js"), source);
+    writeScript(QStringLiteral("linebreak\nname.js"), source);
+    writeScript(QStringLiteral("tab\tname.js"), source);
+    writeScript(QStringLiteral("ok-name_2.js"), source);
+
+    ScriptActionManager manager;
+    QVERIFY(manager.hasAction(QStringLiteral("ok-name_2")));
+    QVERIFY(!manager.hasAction(QStringLiteral("space name")));
+    QVERIFY(!manager.hasAction(QStringLiteral("linebreak\nname")));
+    QVERIFY(!manager.hasAction(QStringLiteral("tab\tname")));
+    QVERIFY2(manager.problems().size() >= 3,
+             "each manifest-breaking name must surface as a load problem");
+
+    QFile::remove(QDir(dirPath).filePath(QStringLiteral("space name.js")));
+    QFile::remove(QDir(dirPath).filePath(QStringLiteral("linebreak\nname.js")));
+    QFile::remove(QDir(dirPath).filePath(QStringLiteral("tab\tname.js")));
+    QFile::remove(QDir(dirPath).filePath(QStringLiteral("ok-name_2.js")));
+    QFile::remove(ScriptActionManager::manifestPath());
 }
 
 QTEST_GUILESS_MAIN(TestScripts)
