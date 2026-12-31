@@ -11,6 +11,7 @@
 #include <QTemporaryDir>
 
 #ifdef Q_OS_UNIX
+#include <algorithm>
 #include <csignal>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -258,6 +259,42 @@ void TestSingleInstance::refusesSymlinkLockDirAndNeverWritesNonceThroughSymlink(
                            | QFile::WriteGroup | QFile::WriteOther)));
     }
     QVERIFY(!QFile::exists(noncePath)); // lock holder cleanup unchanged
+
+    // 3) A symlink CHAIN at .nonce (nonce -> mid -> victim) is also replaced
+    // at the entry, never followed: the write must not land on the victim and
+    // the chain must be gone after the guard takes over.
+    const QString chainDir = m_tempDir.filePath(QStringLiteral("chain-lock-dir"));
+    QVERIFY(QDir().mkpath(chainDir));
+    const QString chainVictim = QDir(chainDir).filePath(QStringLiteral("victim2.txt"));
+    {
+        QFile victim(chainVictim);
+        QVERIFY(victim.open(QIODevice::WriteOnly));
+        QCOMPARE(victim.write("SECOND VICTIM"), qint64(13));
+    }
+    const QString midLink = QDir(chainDir).filePath(QStringLiteral("mid.link"));
+    const QString chainNonce = QDir(chainDir).filePath(QStringLiteral("instance.lock.nonce"));
+    QVERIFY(QFile::link(chainVictim, midLink));
+    QVERIFY(QFile::link(midLink, chainNonce));
+
+    {
+        SingleInstanceGuard guard(QDir(chainDir).filePath(QStringLiteral("instance.lock")),
+                                  m_serverName + QStringLiteral("-c"));
+        QVERIFY(guard.tryLock());
+        QVERIFY(!QFileInfo(chainNonce).isSymLink()); // chain replaced, not followed
+        QVERIFY(QFileInfo(midLink).isSymLink()); // middle link untouched
+        QFile victim(chainVictim);
+        QVERIFY(victim.open(QIODevice::ReadOnly));
+        QCOMPARE(victim.readAll(), QByteArray("SECOND VICTIM"));
+        QFile nonce(chainNonce);
+        QVERIFY(nonce.open(QIODevice::ReadOnly));
+        const QByteArray written = nonce.readAll();
+        QCOMPARE(written.size(), 16);
+        QVERIFY(std::all_of(written.cbegin(), written.cend(), [](char c) {
+            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+        }));
+    }
+    QVERIFY(!QFile::exists(chainNonce));
+    QVERIFY(!QFile::exists(QDir(chainDir).filePath(QStringLiteral("instance.lock"))));
 }
 
 QTEST_GUILESS_MAIN(TestSingleInstance)

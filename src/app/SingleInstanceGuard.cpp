@@ -5,10 +5,12 @@
 #include <QFileInfo>
 #include <QLocalSocket>
 #include <QRandomGenerator>
-#include <QSaveFile>
 #include <QStandardPaths>
 
+#include <fcntl.h>
 #include <unistd.h>
+
+#include <cerrno>
 
 #ifdef Q_OS_LINUX
 #include <sys/socket.h>
@@ -18,6 +20,44 @@ namespace {
 // Suffix of the companion file that holds the activation nonce, written next
 // to the lock file (both live in the same owner-only directory).
 constexpr QLatin1String kNonceSuffix(".nonce");
+
+// Atomically create-or-replace `path` with `bytes`, never writing through a
+// symlink. QSaveFile is deliberately NOT used here: it resolves symlinks
+// before creating its temporary file (see QSaveFile::open in Qt 6), so a
+// planted `<lock>.nonce -> <victim>` symlink would redirect the write onto
+// the victim and destroy it. This helper instead creates a uniquely named
+// temporary file with mkstemp (O_CREAT|O_EXCL, mode 0600, never following a
+// symlink) and rename(2)s it onto the target: rename replaces the directory
+// entry itself — a planted symlink is replaced, its target is never touched.
+bool writeNonceFileAtomically(const QString &path, const QByteArray &bytes)
+{
+    const QByteArray templatePath = QFile::encodeName(path) + ".XXXXXX";
+    QByteArray name(templatePath);
+    const int fd = ::mkstemp(name.data());
+    if (fd < 0)
+        return false;
+    bool ok = false;
+    // mkstemp already created the file with 0600.
+    qint64 written = 0;
+    while (written < bytes.size()) {
+        const ssize_t n = ::write(fd, bytes.constData() + written,
+                                  size_t(bytes.size() - written));
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            break;
+        }
+        written += n;
+    }
+    if (written == bytes.size() && ::fsync(fd) == 0) {
+        ok = ::close(fd) == 0 && ::rename(name.constData(), QFile::encodeName(path)) == 0;
+    } else {
+        ::close(fd);
+    }
+    if (!ok)
+        ::unlink(name.constData());
+    return ok;
+}
 } // namespace
 
 SingleInstanceGuard::SingleInstanceGuard(const QString &lockFilePath, const QString &serverName,
@@ -104,18 +144,9 @@ bool SingleInstanceGuard::tryLock()
     // the lock is released (destructor).
     m_nonce = QByteArray::number(QRandomGenerator::system()->generate64(), 16)
                   .rightJustified(16, '0');
-    bool nonceWritten = false;
-    {
-        // QSaveFile creates a fresh temp file and renames over any planted
-        // symlink (never truncating through a symlink like QFile::Truncate),
-        // with 0600 set on the temp handle before commit.
-        QSaveFile nonceFile(m_lockFilePath + kNonceSuffix);
-        nonceFile.setDirectWriteFallback(false);
-        if (nonceFile.open(QIODevice::WriteOnly)) {
-            nonceFile.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
-            nonceWritten = nonceFile.write(m_nonce) == m_nonce.size() && nonceFile.commit();
-        }
-    }
+    // Atomic no-symlink-follow write: a planted .nonce symlink is replaced by
+    // the rename, never written through (see writeNonceFileAtomically).
+    const bool nonceWritten = writeNonceFileAtomically(m_lockFilePath + kNonceSuffix, m_nonce);
     if (!nonceWritten) {
         // Never run with an on-disk nonce that differs from m_nonce (sendShow
         // reads the file while the server checks m_nonce) or missing nonce.
