@@ -11,6 +11,9 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QVariantMap>
+
+#include <climits>
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -26,15 +29,39 @@ constexpr double kReadPerSecond = 20.0;
 // Search text is bounded before it reaches FTS.
 constexpr int kMaxQueryChars = 256;
 
-// Same-UID peer check shared by both interfaces.
-bool sameUidCaller(const QString &service, const QDBusConnection &bus)
+// Same-UID peer check shared by both interfaces. UID and PID come from ONE
+// GetConnectionCredentials snapshot where the broker supports it, so the PID
+// used for the executable lookup cannot belong to a different connection
+// than the UID that was checked.
+struct CallerCredentials {
+    uint uid = 0;
+    uint pid = 0;
+};
+
+CallerCredentials callerCredentials(const QString &service, const QDBusConnection &bus)
 {
+    CallerCredentials out;
     if (service.isEmpty())
-        return false;
+        return out;
     QDBusConnectionInterface *iface = bus.interface();
     if (!iface)
-        return false;
-    return iface->serviceUid(service) == uint(::getuid());
+        return out;
+    const QDBusMessage reply = iface->callWithArgumentList(
+        QDBus::Block, QStringLiteral("GetConnectionCredentials"), {QVariant(service)});
+    if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
+        const QVariantMap map = qdbus_cast<QVariantMap>(reply.arguments().constFirst());
+        const auto uidIt = map.constFind(QStringLiteral("UnixUserID"));
+        const auto pidIt = map.constFind(QStringLiteral("ProcessID"));
+        if (uidIt != map.constEnd() && pidIt != map.constEnd()) {
+            out.uid = uidIt->toUInt();
+            out.pid = pidIt->toUInt();
+            return out;
+        }
+    }
+    // Broker without GetConnectionCredentials: the two separate calls.
+    out.uid = iface->serviceUid(service);
+    out.pid = iface->servicePid(service);
+    return out;
 }
 
 const QStringList &systemInstallRoots()
@@ -74,16 +101,23 @@ bool liveExecutableMetadataAllowed(const QString &canonicalPath)
 }
 
 // The caller's process executable (/proc/<pid>/exe), empty when it cannot be
-// determined. Only meaningful for same-UID callers (checked first).
-QString callerExecutable(const QString &service, const QDBusConnection &bus)
+// determined. The /proc/<pid> directory is pinned by fd before the exe link
+// is read: the kernel keeps the task alive for the fd's lifetime, so the
+// readlink can never resolve through a recycled PID to a different process.
+QString callerExecutable(uint pid)
 {
-    QDBusConnectionInterface *iface = bus.interface();
-    if (!iface)
-        return {};
-    const uint pid = iface->servicePid(service);
     if (!pid)
         return {};
-    return QFile::symLinkTarget(QStringLiteral("/proc/%1/exe").arg(pid));
+    const QByteArray procPath = QByteArrayLiteral("/proc/") + QByteArray::number(pid);
+    const int dir = ::open(procPath.constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dir < 0)
+        return {};
+    char buffer[PATH_MAX];
+    const ssize_t length = ::readlinkat(dir, "exe", buffer, sizeof(buffer) - 1);
+    ::close(dir);
+    if (length <= 0)
+        return {};
+    return QFile::decodeName(QByteArray(buffer, int(length)));
 }
 
 } // namespace
@@ -202,19 +236,27 @@ bool EgoboardDbusAdaptor::controlMethodAllowed(const QString &methodName,
 {
     if (!isTrustedControlClient(executablePath))
         return false;
+    const QString base = QFileInfo(executablePath).fileName();
     // KWin only needs to report the cursor position back. Its scripting
     // interface is reachable by any same-UID process, so letting the KWin
     // process invoke the mutating/window methods would be a confused-deputy
     // bypass of the client allowlist.
-    if (methodName != QLatin1String("ReportCursorPos")) {
-        const QString base = QFileInfo(executablePath).fileName();
-        if (base == QLatin1String("kwin")
-            || base == QLatin1String("kwin_wayland")
-            || base == QLatin1String("kwin_x11")) {
-            return false;
-        }
+    if (base == QLatin1String("kwin")
+        || base == QLatin1String("kwin_wayland")
+        || base == QLatin1String("kwin_x11")) {
+        return methodName == QLatin1String("ReportCursorPos");
     }
-    return true;
+    // KRunner is equally scriptable (any runner plugin runs inside it), so it
+    // is scoped to exactly the per-match actions it ships: Paste, Copy, Pin
+    // and Delete. The window-raising methods stay reserved for a second
+    // egoboard instance.
+    if (base == QLatin1String("krunner")) {
+        return methodName == QLatin1String("Paste")
+            || methodName == QLatin1String("Copy")
+            || methodName == QLatin1String("Pin")
+            || methodName == QLatin1String("Delete");
+    }
+    return true; // our own binary (second-instance activation, dev builds)
 }
 
 QStringList EgoboardDbusAdaptor::Search(const QString &query, int limit)
@@ -348,7 +390,7 @@ bool EgoboardReadAdaptor::isCallerAuthorized() const
 {
     if (!calledFromDBus())
         return true;
-    return sameUidCaller(message().service(), connection());
+    return callerCredentials(message().service(), connection()).uid == uint(::getuid());
 }
 
 bool EgoboardReadAdaptor::takeReadToken()
@@ -425,13 +467,17 @@ bool EgoboardControlAdaptor::isCallerAuthorized() const
         return true; // in-process wiring and tests
     const QDBusMessage current = message();
     const QString service = current.service();
-    if (!sameUidCaller(service, connection()))
+    // One credentials snapshot: the UID check and the executable lookup
+    // below describe the same connection (see callerCredentials).
+    const CallerCredentials creds = callerCredentials(service, connection());
+    if (creds.uid != uint(::getuid()))
         return false;
     // Beyond same-UID: only the known automation clients may drive the
     // control interface, and each client is scoped to the methods it actually
-    // needs (KWin: cursor reports only). Also verify the executable inode's
-    // ownership and write bits via open()+fstat(), not path text alone.
-    const QString rawExe = callerExecutable(service, connection());
+    // needs (KWin: cursor reports; KRunner: its per-match actions). Also
+    // verify the executable inode's ownership and write bits via
+    // open()+fstat(), not path text alone.
+    const QString rawExe = callerExecutable(creds.pid);
     if (rawExe.isEmpty())
         return false;
     const QFileInfo info(rawExe);

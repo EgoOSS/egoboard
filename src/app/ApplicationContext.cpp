@@ -386,7 +386,13 @@ ApplicationContext::~ApplicationContext()
 
 void ApplicationContext::start()
 {
-    if (m_dbus) m_dbus->registerService();
+    if (m_dbus && !m_dbus->registerService()) {
+        // A same-UID process already owns the name (or the bus refused the
+        // export): KRunner search and second-instance activation go to the
+        // squatter, so say so instead of failing silently.
+        qWarning("egoboard: cannot own the D-Bus name org.egoboard.Egoboard "
+                 "(another instance or squatter owns it)");
+    }
 
     if (!m_fullGui) return;
 

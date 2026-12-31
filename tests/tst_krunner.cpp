@@ -564,6 +564,26 @@ void TestKRunner::controlMethodScopeLimitsKwinToCursorReport()
     QVERIFY(EgoboardDbusAdaptor::controlMethodAllowed(
         QStringLiteral("Delete"), QStringLiteral("/usr/bin/egoboard")));
 
+    // KRunner is equally scriptable (any runner plugin runs inside it), so it
+    // is scoped to exactly its per-match actions; window-raising stays
+    // reserved for a second egoboard instance.
+    QVERIFY(EgoboardDbusAdaptor::controlMethodAllowed(
+        QStringLiteral("Copy"), QStringLiteral("/usr/bin/krunner")));
+    QVERIFY(EgoboardDbusAdaptor::controlMethodAllowed(
+        QStringLiteral("Pin"), QStringLiteral("/usr/bin/krunner")));
+    QVERIFY(!EgoboardDbusAdaptor::controlMethodAllowed(
+        QStringLiteral("ShowWindow"), QStringLiteral("/usr/bin/krunner")));
+    QVERIFY(!EgoboardDbusAdaptor::controlMethodAllowed(
+        QStringLiteral("ShowQuickPaste"), QStringLiteral("/usr/bin/krunner")));
+    QVERIFY(!EgoboardDbusAdaptor::controlMethodAllowed(
+        QStringLiteral("ReportCursorPos"), QStringLiteral("/usr/bin/krunner")));
+    // Our own binary keeps the full control surface (second-instance
+    // activation, dev builds).
+    QVERIFY(EgoboardDbusAdaptor::controlMethodAllowed(
+        QStringLiteral("ShowWindow"), QStringLiteral("/usr/bin/egoboard")));
+    QVERIFY(EgoboardDbusAdaptor::controlMethodAllowed(
+        QStringLiteral("ShowQuickPaste"), QStringLiteral("/usr/bin/egoboard")));
+
     // An untrusted path is refused for every method, cursor reports included.
     QVERIFY(!EgoboardDbusAdaptor::controlMethodAllowed(
         QStringLiteral("ReportCursorPos"), QStringLiteral("/tmp/kwin_wayland")));

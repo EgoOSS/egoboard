@@ -291,7 +291,11 @@ void EgoboardRunner::run(const KRunner::RunnerContext &context, const KRunner::Q
             QProcess::startDetached(executable, {});
             return;
         }
-        QProcess::startDetached(QStringLiteral("egoboard"), {});
+        // No bare-name fallback: startDetached would re-resolve through PATH
+        // (the same lookup that just failed), so a same-UID plant named
+        // "egoboard" in a user-writable PATH directory would be launched.
+        // With no service entry and no PATH hit there is nothing trusted to
+        // start.
         return;
     }
     if (data.isEmpty())
