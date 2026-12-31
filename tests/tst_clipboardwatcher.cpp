@@ -807,11 +807,23 @@ void TestClipboardWatcher::customRedactTimeoutDropsInsteadOfStoringPartialSecret
     QSignalSpy excludedSpy(&watcher, &ClipboardWatcher::excludedSensitive);
     QSignalSpy redactedSpy(&watcher, &ClipboardWatcher::redactedSensitive);
 
-    // Catastrophic-backtracking pattern on non-matching subject: unbounded
-    // QString::replace used to try every offset for tens of seconds; with a
-    // shared budget it aborts quickly and must NEVER store partial output.
-    settings.setCustomSensitivePatterns({QStringLiteral("(a+)+$")});
-    QString evilText(120, QLatin1Char('a'));
+    // Catastrophic-backtracking patterns on a non-matching subject: the
+    // shared budget must abort the redaction and the entry must be dropped,
+    // never stored partially redacted.
+    //
+    // The patterns are overlapping-alternation nests (each resists PCRE2's
+    // auto-possessification, unlike a bare "(a+)+$" which newer PCRE2
+    // optimizes to a linear scan, making the test silently stop exercising
+    // the budget). PCRE2's internal match limit bounds each individual
+    // attempt to a few tens of milliseconds; the point here is that 32 of
+    // them accumulate past the shared 150 ms redaction budget on any
+    // realistic CPU, so the fail-closed drop path always runs.
+    QStringList evilPatterns;
+    for (int i = 0; i < 32; ++i)
+        evilPatterns << QStringLiteral("(?:a|(?:%1))+$")
+                            .arg(QString(i + 1, QLatin1Char('a')));
+    settings.setCustomSensitivePatterns(evilPatterns);
+    QString evilText(90, QLatin1Char('a'));
     evilText += QLatin1Char('!');
     QElapsedTimer timer;
     timer.start();
