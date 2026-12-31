@@ -10,6 +10,8 @@
 
 #include <limits>
 
+#include <atomic>
+
 namespace DatabaseSchema {
 
 namespace {
@@ -392,11 +394,24 @@ QString cipherVersion(QSqlDatabase &db)
 
 static QString keyBlobLiteral(const QString &key)
 {
-    // PRAGMA key/rekey parameters cannot be bound, so avoid string quoting
-    // entirely: pass the UTF-8 bytes as a hex blob literal x'...'. Hex has no
-    // quoting/escaping surface (no '', ;, --, NUL-truncation ambiguity).
-    return QStringLiteral("x'%1'").arg(
+    // PRAGMA key/rekey parameters cannot be bound, and the pragma grammar
+    // only accepts string literals, identifiers and numbers — a bare blob
+    // token (x'...') is a syntax error on every SQLite/SQLCipher. The
+    // SQLCipher-documented raw-key form is a double-quoted string wrapping
+    // the blob syntax: "x'...'". Hex keeps the payload free of quoting
+    // characters ('', ;, --, NUL-truncation ambiguity) and the double quotes
+    // keep the whole value a single SQL string token.
+    return QStringLiteral("\"x'%1'\"").arg(
         QString::fromLatin1(key.toUtf8().toHex()));
+}
+
+// SQL string literal with '' doubling — the only quoting surface for file
+// paths passed to ATTACH.
+static QString sqlStringLiteral(const QString &value)
+{
+    QString escaped = value;
+    escaped.replace(QLatin1Char('\''), QStringLiteral("''"));
+    return QStringLiteral("'%1'").arg(escaped);
 }
 
 bool setKey(QSqlDatabase &db, const QString &key)
@@ -414,17 +429,79 @@ bool setKey(QSqlDatabase &db, const QString &key)
 
 bool rekey(QSqlDatabase &db, const QString &newKey)
 {
-    QSqlQuery q(db);
-    QString sql;
+    // SQLCipher cannot decrypt via PRAGMA rekey: an empty key would either be
+    // rejected or — on builds that accept a bare blob token — silently
+    // re-encrypt under a constant passphrase instead of decrypting.
+    // Decryption is exportWithKey() with an empty key; refuse it here.
     if (newKey.isEmpty())
-        sql = QStringLiteral("PRAGMA rekey = x''");
-    else
-        sql = QStringLiteral("PRAGMA rekey = %1").arg(keyBlobLiteral(newKey));
+        return false;
+    QSqlQuery q(db);
+    const QString sql = QStringLiteral("PRAGMA rekey = %1").arg(keyBlobLiteral(newKey));
     if (!q.exec(sql)) {
         qWarning("egoboard: PRAGMA rekey failed: %s", qPrintable(q.lastError().text()));
         return false;
     }
-    return true;
+    // The pragma reports success even when nothing was re-encrypted: prove
+    // the key is live before the caller flips its encrypted state.
+    return probeKey(db);
+}
+
+bool exportWithKey(QSqlDatabase &db, const QString &targetPath, const QString &key)
+{
+    if (targetPath.trimmed().isEmpty())
+        return false;
+    // sqlcipher_export() is SQLCipher's only conversion primitive: it copies
+    // schema and pages of the (unlocked) main database into an attached
+    // target. A target attached with KEY '' is plaintext; a keyed target is
+    // encrypted under that key. No transaction may be open on the source
+    // connection while this runs.
+    QSqlQuery attach(db);
+    if (!attach.exec(QStringLiteral("ATTACH DATABASE %1 AS egoboard_export KEY %2")
+                         .arg(sqlStringLiteral(targetPath),
+                              key.isEmpty() ? QStringLiteral("''") : keyBlobLiteral(key)))) {
+        qWarning("egoboard: cannot attach the conversion target: %s",
+                 qPrintable(attach.lastError().text()));
+        return false;
+    }
+    bool ok = false;
+    {
+        QSqlQuery exportQuery(db);
+        if (exportQuery.exec(QStringLiteral("SELECT sqlcipher_export('egoboard_export')"))
+            && exportQuery.next()) {
+            ok = true;
+        } else {
+            qWarning("egoboard: sqlcipher_export failed: %s",
+                     qPrintable(exportQuery.lastError().text()));
+        }
+    }
+    QSqlQuery detach(db);
+    detach.exec(QStringLiteral("DETACH DATABASE egoboard_export"));
+    return ok;
+}
+
+bool verifyFile(const QString &path, const QString &key, QString *error)
+{
+    static std::atomic_int connectionCounter{0};
+    const QString connectionName =
+        QStringLiteral("egoboard-verify-%1").arg(connectionCounter.fetch_add(1));
+    bool ok = false;
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+        db.setDatabaseName(path);
+        if (!db.open()) {
+            if (error)
+                *error = db.lastError().text();
+        } else if (!key.isEmpty() && !setKey(db, key)) {
+            if (error)
+                *error = QStringLiteral("the converted database rejected its key");
+        } else {
+            ok = quickCheck(db, error);
+        }
+        db.close();
+        db = QSqlDatabase();
+    }
+    QSqlDatabase::removeDatabase(connectionName);
+    return ok;
 }
 
 bool probeKey(QSqlDatabase &db)

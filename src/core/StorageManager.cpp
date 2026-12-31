@@ -98,6 +98,14 @@ void lockDownDatabaseFiles(const QString &databasePath)
     }
 }
 
+// Removes a database file and its WAL sidecars (conversion staging).
+void removeDatabaseFiles(const QString &path)
+{
+    QFile::remove(path);
+    QFile::remove(path + QStringLiteral("-wal"));
+    QFile::remove(path + QStringLiteral("-shm"));
+}
+
 } // namespace
 
 StorageManager::StorageManager(const QString &databasePath, QObject *parent)
@@ -1658,28 +1666,144 @@ bool StorageManager::setEncryptionKey(const QString &key)
 
 bool StorageManager::changeEncryptionKey(const QString &newKey)
 {
-    if (newKey.isEmpty()) {
-        if (!m_encrypted)
-            return true; // already plaintext, nothing to decrypt
-        if (!DatabaseSchema::rekey(m_db, QString())) {
-            qWarning("egoboard: could not decrypt the database");
-            return false;
-        }
-        m_encrypted = false;
-        return true;
+    // Never convert under an open bulk transaction: the file swap below would
+    // break the import's rollback guarantees.
+    if (m_bulkDepth > 0) {
+        qWarning("egoboard: refusing to convert encryption while an import is running");
+        return false;
     }
+    if (m_encrypted) {
+        if (!newKey.isEmpty())
+            return rotateEncryptionKey(newKey);
+        return convertStorage(QString()); // decrypt
+    }
+    if (newKey.isEmpty())
+        return true; // already plaintext, nothing to do
     if (!isSqlCipherAvailable()) {
         // Plain SQLite ignores PRAGMA rekey and reports success; refuse instead
         // of claiming the database is encrypted when it is not.
         qWarning("egoboard: cannot encrypt the database: SQLCipher is not available in this build");
         return false;
     }
+    return convertStorage(newKey); // encrypt
+}
+
+bool StorageManager::rotateEncryptionKey(const QString &newKey)
+{
+    // In-place re-encryption of an already-unlocked database (PRAGMA rekey is
+    // the documented SQLCipher rotation path). m_encrypted stays true.
     if (!DatabaseSchema::rekey(m_db, newKey)) {
-        qWarning("egoboard: could not encrypt the database");
+        qWarning("egoboard: could not rotate the database key");
         return false;
     }
-    m_encrypted = true;
     return true;
+}
+
+bool StorageManager::convertStorage(const QString &newKey)
+{
+    // SQLCipher has no decrypt pragma and PRAGMA rekey refuses plaintext
+    // sources, so both directions go through sqlcipher_export() into a
+    // sibling file, verified before it is swapped in. The previous file is
+    // kept aside until the converted one has been reopened, so a failure at
+    // any step leaves the original database recoverable.
+    const QString convertedPath = m_path + QStringLiteral(".convert-tmp");
+    const QString previousPath = m_path + QStringLiteral(".convert-old");
+    removeDatabaseFiles(convertedPath);
+    removeDatabaseFiles(previousPath);
+
+    if (!DatabaseSchema::exportWithKey(m_db, convertedPath, newKey)) {
+        removeDatabaseFiles(convertedPath);
+        qWarning("egoboard: could not %s the database: export failed",
+                 newKey.isEmpty() ? "decrypt" : "encrypt");
+        return false;
+    }
+    // History holds secrets: the converted file is owner-only from the first
+    // byte on disk, not only after the rename.
+    QFile::setPermissions(convertedPath, QFile::ReadOwner | QFile::WriteOwner);
+
+    QString verifyError;
+    if (!DatabaseSchema::verifyFile(convertedPath, newKey, &verifyError)) {
+        removeDatabaseFiles(convertedPath);
+        qWarning("egoboard: converted database failed verification: %s",
+                 qPrintable(verifyError));
+        return false;
+    }
+
+    // Swap under a closed connection. Renaming the original aside before the
+    // converted file takes its place means a crash between the two renames
+    // leaves the original recoverable at previousPath.
+    clearPrepared();
+    m_db.close();
+    if (!QFile::rename(m_path, previousPath)) {
+        tryReopenOriginal(); // original never moved
+        qWarning("egoboard: could not stage the database for conversion");
+        return false;
+    }
+    if (!QFile::rename(convertedPath, m_path)) {
+        QFile::rename(previousPath, m_path);
+        tryReopenOriginal();
+        qWarning("egoboard: could not install the converted database");
+        return false;
+    }
+    if (!reopenConverted(newKey)) {
+        // The verified file still failed to come up: restore the original.
+        m_db.close();
+        removeDatabaseFiles(m_path);
+        QFile::rename(previousPath, m_path);
+        tryReopenOriginal();
+        qWarning("egoboard: converted database did not reopen; the original was restored");
+        return false;
+    }
+    removeDatabaseFiles(previousPath);
+    notifyStorageReset();
+    return true;
+}
+
+bool StorageManager::reopenConverted(const QString &key)
+{
+    // Reopens m_path after a conversion: an empty key means the converted
+    // file is plaintext; a non-empty key is applied (and proven) before any
+    // schema statement runs.
+    m_db.setDatabaseName(m_path);
+    if (!m_db.open()) {
+        qWarning("egoboard: cannot reopen the database after conversion: %s",
+                 qPrintable(m_db.lastError().text()));
+        return false;
+    }
+    if (!key.isEmpty()) {
+        if (!DatabaseSchema::setKey(m_db, key)) {
+            qWarning("egoboard: the key was rejected by the converted database");
+            return false;
+        }
+        m_encrypted = true;
+    } else {
+        m_encrypted = false;
+    }
+    if (!DatabaseSchema::ensure(m_db)) {
+        qWarning("egoboard: schema setup failed after conversion");
+        return false;
+    }
+    lockDownDatabaseFiles(m_path);
+    return true;
+}
+
+void StorageManager::tryReopenOriginal()
+{
+    // Best-effort rollback reopen. A plaintext original reopens directly; an
+    // encrypted one needs its key, which this manager never stores — its
+    // connection stays closed and the next start unlocks from KWallet (the
+    // wallet entry is only dropped after a successful conversion).
+    if (fileLooksEncrypted(m_path)) {
+        qWarning("egoboard: original encrypted database restored; "
+                 "it will be unlocked from KWallet on the next start");
+        return;
+    }
+    m_encrypted = false;
+    m_db.setDatabaseName(m_path);
+    if (!m_db.open())
+        return;
+    if (DatabaseSchema::ensure(m_db))
+        lockDownDatabaseFiles(m_path);
 }
 
 bool StorageManager::verifyEncryptionKey() const

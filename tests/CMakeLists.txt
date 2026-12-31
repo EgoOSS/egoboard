@@ -84,6 +84,12 @@ add_test(NAME tst_snippets COMMAND tst_snippets)
 egoboard_add_test(tst_encryption)
 target_sources(tst_encryption PRIVATE ../src/app/EncryptionManager.cpp)
 target_include_directories(tst_encryption PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+# The round-trip test needs SQLCipher reachable through the QSQLITE driver:
+# linking it here makes its sqlite3 symbols win the interposition that the
+# app gets from BackupArchive's direct sqlite3 calls.
+if(TARGET PkgConfig::SQLCIPHER)
+    target_link_libraries(tst_encryption PRIVATE PkgConfig::SQLCIPHER)
+endif()
 egoboard_add_test(tst_searchengine)
 # P10-34: locale search matrix (tr-TR, de-DE, ja-JP) against the shipped FTS5
 # tokenizer. Known gaps carry QEXPECT_FAIL, so a fix fails this test as XPASS.

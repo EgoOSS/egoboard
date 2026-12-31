@@ -87,8 +87,10 @@ public:
     // encrypted and this finishes it. False when SQLCipher is unavailable or
     // the key is rejected.
     bool setEncryptionKey(const QString &key);
-    // Encrypts the open plaintext database in place (non-empty key) or decrypts
-    // it (empty key). Refuses to enable encryption when SQLCipher is not built.
+    // Encrypts the open plaintext database (non-empty key) or decrypts it
+    // (empty key). Both conversions go through a verified sqlcipher_export()
+    // file swap; rotation of an already-encrypted database uses PRAGMA rekey.
+    // Refuses to enable encryption when SQLCipher is not built.
     bool changeEncryptionKey(const QString &newKey);
     bool verifyEncryptionKey() const;
     bool isSqlCipherAvailable() const;
@@ -151,6 +153,12 @@ private:
     bool commitTransaction();
     void rollbackTransaction();
     bool signalsSuppressed() const { return m_bulkDepth > 0; }
+
+    // Encryption-conversion internals (changeEncryptionKey).
+    bool rotateEncryptionKey(const QString &newKey);
+    bool convertStorage(const QString &newKey);
+    bool reopenConverted(const QString &key);
+    void tryReopenOriginal();
 
     // Prepared-statement cache for the fixed-SQL statements that run per row
     // (per capture, per pasted entry, per bulk-import row): SQLite re-uses the
