@@ -1024,35 +1024,50 @@ void ApplicationContext::cycleRecentClipboard(int steps)
                          KNotification::CloseOnTimeout);
 }
 
-void ApplicationContext::watchSessionLock()
+void ApplicationContext::onSessionLockChanged(bool locked)
 {
-    const bool want = m_settings && m_settings->pauseOnLock();
-    QDBusConnection bus = QDBusConnection::sessionBus();
-    // Follows the live toggle (P4-11): connect when enabled, disconnect when
-    // disabled, so the setting does not need a restart. Idempotent: safe to
-    // call on every SettingsManager::changed.
-    if (want == m_sessionLockWatched)
-        return;
-    if (!want) {
-        bus.disconnect(QStringLiteral("org.freedesktop.ScreenSaver"),
-                       QStringLiteral("/ScreenSaver"),
-                       QStringLiteral("org.freedesktop.ScreenSaver"),
-                       QStringLiteral("ActiveChanged"), this, nullptr);
-        m_sessionLockWatched = false;
-        // If capture was paused only because of the lock, resume it.
-        if (m_lockPause && !m_manualPause)
-            setCapturePaused(false, true);
+    if (locked) {
+        // Capture pause follows the live pause-on-lock setting; the trash
+        // purge below happens on every lock regardless of it.
+        if (m_settings && m_settings->pauseOnLock())
+            setCapturePaused(true, true);
+        // Soft-deleted rows keep their full payloads (text, blobs, OCR) for
+        // the undo window; locking the session is the boundary where that
+        // window closes, so deleted secrets must not sit on disk past the
+        // lock. secure_delete=ON zeroes the purged pages.
+        if (m_storage)
+            m_storage->purgeTrash(QDateTime::currentMSecsSinceEpoch());
         return;
     }
-    if (!bus.isConnected())
-        return;
-    // KDE's screen locker (and the freedesktop interface generally) announces
-    // lock state on the session bus; a missing service simply means no lock
-    // awareness and the connect does nothing.
-    bus.connect(QStringLiteral("org.freedesktop.ScreenSaver"), QStringLiteral("/ScreenSaver"),
-                QStringLiteral("org.freedesktop.ScreenSaver"), QStringLiteral("ActiveChanged"),
-                this, SLOT(onSessionLockChanged(bool)));
-    m_sessionLockWatched = true;
+    // Unlock: resume unless the user paused capture manually. Also reached
+    // when pause-on-lock is off (m_lockPause never set), where it is a no-op.
+    if (m_lockPause)
+        setCapturePaused(false, true);
+}
+
+void ApplicationContext::watchSessionLock()
+{
+    // The lock signal is always watched: the capture pause follows the live
+    // pause-on-lock setting (checked at event time), while the on-lock trash
+    // purge is unconditional. KDE's screen locker (and the freedesktop
+    // interface generally) announces lock state on the session bus; a missing
+    // service simply means no lock awareness and the connect does nothing.
+    if (!m_sessionLockWatched) {
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        if (bus.isConnected()) {
+            bus.connect(QStringLiteral("org.freedesktop.ScreenSaver"),
+                        QStringLiteral("/ScreenSaver"),
+                        QStringLiteral("org.freedesktop.ScreenSaver"),
+                        QStringLiteral("ActiveChanged"),
+                        this, SLOT(onSessionLockChanged(bool)));
+            m_sessionLockWatched = true;
+        }
+    }
+    // Follows the live toggle: disabling pause-on-lock while the session is
+    // locked resumes capture immediately (the purge already ran at lock
+    // time). Idempotent: safe to call on every SettingsManager::changed.
+    if ((!m_settings || !m_settings->pauseOnLock()) && m_lockPause && !m_manualPause)
+        setCapturePaused(false, true);
 }
 
 int ApplicationContext::benchmark(int entryCount, const QString &baselinePath, bool recordBaseline)

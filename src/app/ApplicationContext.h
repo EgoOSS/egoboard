@@ -119,8 +119,11 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private slots:
-    // DBus ScreenSaver ActiveChanged → pause/resume while locked.
-    void onSessionLockChanged(bool locked) { setCapturePaused(locked, true); }
+    // DBus ScreenSaver ActiveChanged: pause/resume capture while locked (per
+    // the pause-on-lock setting), and purge the soft-delete trash when the
+    // session locks — deleted entries carry full payloads, and a lock is the
+    // natural boundary for "the undo window is over".
+    void onSessionLockChanged(bool locked);
 
 private:
     void onCaptured(const ClipboardRecord &record);
