@@ -1,5 +1,6 @@
 #include <QtTest>
 
+#include "../src/app/BackupArchive.h"
 #include "../src/app/BackupService.h"
 #include "../src/app/SettingsManager.h"
 #include "BookmarkManager.h"
@@ -36,6 +37,7 @@ private slots:
     void encryptedBackupIsRejectedBeforePlaintextOverwrite();
     void hostileNativeBackupTriggersAreRejectedBeforeOverwrite();
     void oversizedMetadataIsRejectedBeforeReadingPayloads();
+    void spaceGuardRejectsImpossiblyLargePayloads();
     void backupFormatUsesAvailableDependencies();
     void fiftyThousandEntryBackupRestoreStaysWithinExportBudget();
     void failedFirstBackupDoesNotRetryStorm();
@@ -514,6 +516,32 @@ void TestBackupService::oversizedMetadataIsRejectedBeforeReadingPayloads()
     FilterSpec filter;
     filter.searchText = QStringLiteral("keep this entry");
     QCOMPARE(unchanged.fetchPage(filter, {}, 10).size(), 1);
+}
+
+void TestBackupService::spaceGuardRejectsImpossiblyLargePayloads()
+{
+    // Disk-exhaustion guard for restores: a crafted backup must not be able
+    // to announce (and stream) more payload than the target volume holds.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const qint64 available = BackupArchive::availableBytesOnVolume(dir.path());
+    QVERIFY2(available > 1024, "free-space probe must report a sane positive value");
+
+    // A payload that fits: small need, plenty of room.
+    QVERIFY(BackupArchive::hasSpaceFor(1024, dir.path()));
+    // A payload larger than the whole volume is refused (bounded by the
+    // 32 GiB absolute cap, so this needs less free space than that).
+    if (quint64(available) < 32ULL * 1024 * 1024 * 1024) {
+        const quint64 impossible = quint64(available) + 1024ULL * 1024 * 1024;
+        QVERIFY(!BackupArchive::hasSpaceFor(impossible, dir.path()));
+    }
+    // Exactly the available bytes still fails: the guard keeps headroom for
+    // the WAL/journal of the growing database.
+    QVERIFY(!BackupArchive::hasSpaceFor(quint64(available), dir.path()));
+    // Unknown volumes never block (the absolute size caps still apply).
+    QVERIFY(BackupArchive::hasSpaceFor(quint64(1024) * 1024 * 1024 * 1024 * 1024,
+                                       QStringLiteral("/nonexistent-volume-root")));
 }
 
 void TestBackupService::backupFormatUsesAvailableDependencies()

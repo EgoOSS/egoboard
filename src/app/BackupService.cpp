@@ -9,6 +9,8 @@
 #include "StorageManager.h"
 
 #include <QDateTime>
+#include <QFileInfo>
+#include <QLocale>
 #include <QFile>
 #include <QJsonDocument>
 #include <QTemporaryDir>
@@ -229,6 +231,21 @@ void BackupWorker::restore(const QString &path, ExportImportManager::ImportMode 
             }
             if (mode == ExportImportManager::ImportMode::Overwrite) {
                 const int entryCount = int(archiveStorage->stats().entryCount);
+                // The restore grows the live database by roughly the payload's
+                // size on the user's data volume; refuse up front instead of
+                // filling the disk mid-copy (the extract step already checked
+                // the extraction workspace itself).
+                const qint64 payloadBytes = QFileInfo(package.payloadPath).size();
+                if (!BackupArchive::hasSpaceFor(quint64(payloadBytes),
+                                                m_storage->databasePath())) {
+                    emit restoreFinished(
+                        false, path,
+                        tr("There is not enough free space for this backup "
+                           "(it holds %1).")
+                            .arg(QLocale().formattedDataSize(payloadBytes)),
+                        0, 0, 0, {});
+                    return;
+                }
                 if (!BackupArchive::restoreDatabase(
                         archiveStorage->database(), m_storage->database(), &m_cancel,
                         [this](int done, int total) { emit restoreProgress(done, total); },

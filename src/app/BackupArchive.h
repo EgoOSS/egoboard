@@ -24,6 +24,14 @@ bool zipAvailable();
 bool databaseSnapshotAvailable();
 bool isBundlePath(const QString &path);
 
+// Free space on the filesystem containing path, or -1 when it cannot be
+// determined (the caller must then skip the space check).
+qint64 availableBytesOnVolume(const QString &path);
+// True when the filesystem containing volumeRoot can hold needed bytes plus
+// headroom. A volume whose free space is unknown always passes (the existing
+// size caps still bound the payload).
+bool hasSpaceFor(quint64 needed, const QString &volumeRoot);
+
 bool write(StorageManager *storage, ExportImportManager *io, const QString &folder, int keep,
            const QByteArray &settingsJson, const QString &encryptionKey,
            std::atomic<bool> *cancel, Progress progress, QString *path, QString *error);

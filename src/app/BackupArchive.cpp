@@ -12,6 +12,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QLocale>
 #include <QJsonObject>
 #include <QMap>
 #include <QSaveFile>
@@ -37,6 +38,7 @@
 #ifdef EGOBOARD_HAVE_ZIP_BACKUPS
 #include <zip.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #endif
 
 namespace BackupArchive {
@@ -614,6 +616,43 @@ bool zipAvailable()
 #endif
 }
 
+qint64 availableBytesOnVolume(const QString &path)
+{
+#ifdef EGOBOARD_HAVE_ZIP_BACKUPS
+    // statvfs on any existing ancestor; a path that does not exist yet
+    // (the extraction target file) still answers for its directory.
+    QString probe = path;
+    while (!probe.isEmpty() && !QFileInfo::exists(probe)) {
+        const int slash = probe.lastIndexOf(QLatin1Char('/'));
+        if (slash <= 0)
+            return -1;
+        probe = probe.left(slash == 0 ? 1 : slash);
+    }
+    struct statvfs vfs = {};
+    if (::statvfs(QFile::encodeName(probe).constData(), &vfs) != 0)
+        return -1;
+    if (vfs.f_frsize > 0
+        && vfs.f_bavail > quint64(std::numeric_limits<qint64>::max() / vfs.f_frsize))
+        return std::numeric_limits<qint64>::max();
+    return qint64(vfs.f_bavail) * qint64(vfs.f_frsize);
+#else
+    Q_UNUSED(path)
+    return -1;
+#endif
+}
+
+bool hasSpaceFor(quint64 needed, const QString &volumeRoot)
+{
+    // Headroom for the WAL/journal the restored database creates while it
+    // grows into the copied pages.
+    constexpr quint64 kHeadroomBytes = 64ULL * 1024 * 1024;
+    const qint64 available = availableBytesOnVolume(volumeRoot);
+    if (available < 0)
+        return true; // unknown volume: the absolute size caps still apply
+    const quint64 availableU = quint64(available);
+    return needed <= availableU && (availableU - needed) >= kHeadroomBytes;
+}
+
 bool databaseSnapshotAvailable()
 {
 #ifdef EGOBOARD_HAVE_SQLITE_BACKUP
@@ -1041,6 +1080,19 @@ bool extract(const QString &path, const QString &destinationFolder,
     zip_int64_t totalRaw = zip_int64_t(payloadSize + settingsSize);
     qint64 totalDone = 0;
     const QString payloadOut = QDir(destinationFolder).filePath(expectedPayload);
+    // Disk-exhaustion guard: the declared sizes bound what readZipEntry will
+    // write, but nothing else did — a small compressed .zip could otherwise
+    // legally announce and stream gigabytes into the (possibly tmpfs-backed)
+    // extraction workspace. Refuse before the first byte is written.
+    if (!hasSpaceFor(payloadSize + settingsSize, destinationFolder)) {
+        zip_discard(archive);
+        if (error)
+            *error = QObject::tr("There is not enough free space to extract this backup "
+                                 "(it holds %1).")
+                         .arg(QLocale().formattedDataSize(
+                             qint64(payloadSize + settingsSize)));
+        return false;
+    }
     if (payloadIsDatabase) {
         if (!readZipEntry(archive, expectedPayload, payloadOut, payloadSize, payloadHash,
                           nullptr, cancel, progress, &totalDone, totalRaw, error)) {
