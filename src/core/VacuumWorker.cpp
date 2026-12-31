@@ -35,27 +35,24 @@ void VacuumWorker::run()
             // buffer is wiped as soon as this connection is done with it
             // (src/core must not depend on EncryptionManager, so clear it
             // code-unit-wise the same way EncryptionManager::wipeKey does).
+            bool canProceed = true;
             if (m_keyProvider) {
                 QString key = m_keyProvider();
                 if (!key.isEmpty()) {
-                    const bool unlocked = DatabaseSchema::setKey(db, key);
+                    canProceed = DatabaseSchema::setKey(db, key);
                     for (int i = 0; i < key.size(); ++i)
                         key[i] = QChar(0);
-                    if (!unlocked) {
+                    if (!canProceed)
                         qWarning("egoboard: vacuum cannot unlock the encrypted database");
-                        db.close();
-                        db = QSqlDatabase();
-                        QSqlDatabase::removeDatabase(connectionName);
-                        emit finished(false, QFile(m_databasePath).size());
-                        return;
-                    }
                 }
             }
-            QSqlQuery query(db);
-            ok = query.exec(QStringLiteral("PRAGMA wal_checkpoint(TRUNCATE)"));
-            ok = query.exec(QStringLiteral("VACUUM")) && ok;
-            if (!ok)
-                qWarning("egoboard: vacuum failed: %s", qPrintable(query.lastError().text()));
+            if (canProceed) {
+                QSqlQuery query(db);
+                ok = query.exec(QStringLiteral("PRAGMA wal_checkpoint(TRUNCATE)"));
+                ok = query.exec(QStringLiteral("VACUUM")) && ok;
+                if (!ok)
+                    qWarning("egoboard: vacuum failed: %s", qPrintable(query.lastError().text()));
+            }
             db.close();
         }
         db = QSqlDatabase(); // release the handle before removing the connection
