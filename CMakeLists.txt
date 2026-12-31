@@ -445,15 +445,31 @@ endif()
 
 # --- Warnings + hardening --------------------------------------------------------
 
-foreach(target egoboard_core egoboard_support egoboard_runtime egoboard)
-    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror=format-security
-        -fstack-protector-strong -D_FORTIFY_SOURCE=3)
+# All targets that ship code — the three static libs, the executable, and the
+# KRunner plugin (a MODULE loaded into krunner's process) — get the same
+# compiler hardening: stack canaries, fortified libc calls, stack-clash
+# probes, and (on x86 GNU) CET control-flow protection. The executable also
+# gets PIE codegen plus a PIE link (text base randomized even on toolchains
+# whose distro default is no-PIE); the plugin is position-independent by
+# nature as a MODULE and must NOT be compiled -fPIE (text relocations).
+set(EGOBOARD_HARDEN_COMPILE_OPTIONS -Wall -Wextra -Wpedantic -Werror=format-security
+    -fstack-protector-strong -D_FORTIFY_SOURCE=3 -fstack-clash-protection)
+set(EGOBOARD_HARDEN_LINK_OPTIONS LINKER:-z,relro,-z,now)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "(x86_64|AMD64|i[3-6]86)"
+    AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    list(APPEND EGOBOARD_HARDEN_COMPILE_OPTIONS -fcf-protection=full)
+endif()
+
+foreach(target egoboard_core egoboard_support egoboard_runtime egoboard krunner_egoboard)
+    target_compile_options(${target} PRIVATE ${EGOBOARD_HARDEN_COMPILE_OPTIONS})
 endforeach()
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    foreach(target egoboard_core egoboard_support egoboard)
-        target_link_options(${target} PRIVATE LINKER:-z,relro,-z,now)
-    endforeach()
+    target_compile_options(egoboard PRIVATE -fPIE)
+    target_link_options(egoboard PRIVATE -pie)
 endif()
+foreach(target egoboard krunner_egoboard)
+    target_link_options(${target} PRIVATE ${EGOBOARD_HARDEN_LINK_OPTIONS})
+endforeach()
 
 # --- Tests --------------------------------------------------------------------
 

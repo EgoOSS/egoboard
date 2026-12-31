@@ -32,3 +32,12 @@ leak:QDBusMetaObject::createMetaObject
 # library frames so an egoboard leak through a Wayland helper stays visible.
 leak:wl_display_read_events
 leak:wl_proxy_marshal_array_flags
+
+# QScroller::grabGesture (UiHelpers::enableTouchScroll) allocates the
+# scroller's internal gesture filter inside libQt6Widgets and parks it in
+# QScroller's process-global registry; the registry releases scrollers for
+# destroyed QObjects lazily, so at LSan's exit check the last batch of
+# grabbed viewports still holds live-but-unreferenced filters. The stack has
+# no egoboard frame beyond the initial grab call (Qt 6.8.2 host, seen in
+# tst_uidesign/tst_taskflows), matching this file's third-party policy.
+leak:QScroller::grabGesture
