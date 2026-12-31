@@ -14,6 +14,11 @@ endfunction()
 egoboard_add_test(tst_storage)
 egoboard_add_test(tst_schema)
 egoboard_add_test(tst_vacuum)
+# The encrypted-database vacuum test needs SQLCipher reachable through the
+# QSQLITE driver (see the tst_encryption note above).
+if(TARGET PkgConfig::SQLCIPHER)
+    target_link_libraries(tst_vacuum PRIVATE PkgConfig::SQLCIPHER)
+endif()
 # Auto-paste MIME reconstruction is headless-safe with the offscreen platform
 add_executable(tst_autopaster tst_autopaster.cpp ../src/app/AutoPaster.cpp ../src/app/PortalPaster.cpp)
 target_include_directories(tst_autopaster PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app ${CMAKE_CURRENT_SOURCE_DIR}/../src/core ${CMAKE_CURRENT_SOURCE_DIR}/../src)

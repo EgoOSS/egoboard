@@ -179,6 +179,10 @@ ApplicationContext::ApplicationContext(const QString &databasePath, bool fullGui
     // responsive while the database is being compacted.
     m_vacuumThread = new QThread(this);
     m_vacuumWorker = new VacuumWorker(databasePath);
+    // Encrypted databases need the key on the worker's own connection, or
+    // every scheduled VACUUM/checkpoint silently fails ("file is not a
+    // database") and the database never compacts.
+    m_vacuumWorker->setKeyProvider([this] { return maintenanceEncryptionKey(); });
     m_vacuumWorker->moveToThread(m_vacuumThread);
     connect(m_vacuumThread, &QThread::finished, m_vacuumWorker, &QObject::deleteLater);
     connect(m_vacuumWorker, &VacuumWorker::finished, this, &ApplicationContext::vacuumFinished);
@@ -516,12 +520,7 @@ void ApplicationContext::start()
     // Automatic JSON backups: daily, on a worker thread with its own database
     // connection, and only when the user enabled them.
     m_backup = new BackupService(m_storage->databasePath(), m_settings, this);
-    m_backup->setKeyProvider([this] {
-        if (!m_settings->encryptionEnabled() || !m_encryption)
-            return QString();
-        QString key;
-        return m_encryption->readKey(&key) == EncryptionManager::Status::Ok ? key : QString();
-    });
+    m_backup->setKeyProvider([this] { return maintenanceEncryptionKey(); });
     connect(m_backup, &BackupService::finished, this,
             [](bool ok, const QString &path, const QString &error) {
                 if (ok) {
@@ -849,6 +848,14 @@ void ApplicationContext::deleteLastEntry()
 void ApplicationContext::vacuumNow()
 {
     QMetaObject::invokeMethod(m_vacuumWorker, &VacuumWorker::run, Qt::QueuedConnection);
+}
+
+QString ApplicationContext::maintenanceEncryptionKey() const
+{
+    if (!m_settings->encryptionEnabled() || !m_encryption)
+        return QString();
+    QString key;
+    return m_encryption->readKey(&key) == EncryptionManager::Status::Ok ? key : QString();
 }
 
 void ApplicationContext::scheduleVacuumChecks()

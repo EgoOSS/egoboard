@@ -143,6 +143,9 @@ private:
     // it for delayed/destruction cleanup (P4-11: previously leaked in /tmp).
     ClipboardRecord imageAsPngFileRecord(const ClipboardRecord &image);
     void cleanupTempPngs();
+    // The KWallet-held SQLCipher key for off-thread maintenance connections
+    // (backup service, vacuum worker); empty when encryption is off.
+    QString maintenanceEncryptionKey() const;
     // Window opacity: pushed to every top-level window that is already up.
     void applyWindowOpacityToOpenWindows();
 
