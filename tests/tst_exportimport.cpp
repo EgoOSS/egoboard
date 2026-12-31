@@ -50,6 +50,8 @@ private slots:
     void exportsReadingFormats();
     void csvExportNeutralizesFormulas();
     void markdownExportNeutralizesMetadata();
+    void jsonImportReflagsUnflaggedSecrets();
+    void klipperImportRefusesOversizedFiles();
     void exportsImagesForSelectionScope();
     void exportsImagesForFilterScope();
     void exportsImagesForPinnedAndGroupSubtree();
@@ -2747,6 +2749,80 @@ void TestExportImport::copyQTenThousandEntriesWithinBudget()
     QVERIFY2(ms <= 5000, qPrintable(QStringLiteral("10k CopyQ import took %1 ms").arg(ms)));
     QVERIFY(progressCalls > 0);
     qInfo("P2-C 10k-entry CopyQ import: %lld ms", ms);
+}
+
+void TestExportImport::jsonImportReflagsUnflaggedSecrets()
+{
+    // Local-trust re-flag (security hardening): a JSON entry whose payload
+    // matches a built-in secret pattern must arrive sensitive=true even when
+    // the file says false — a hand-edited or foreign export must not make
+    // secrets eligible for non-sensitive exports.
+    QJsonObject secret;
+    secret.insert(QStringLiteral("hash"), QStringLiteral("unflagged-secret"));
+    secret.insert(QStringLiteral("type"),
+                  QString::fromLatin1(contentTypeTag(ContentType::Text)));
+    secret.insert(QStringLiteral("text"), QStringLiteral("password=Kx9ReflagMe!"));
+    secret.insert(QStringLiteral("timestamp"), 10);
+    secret.insert(QStringLiteral("sensitive"), false);
+    QJsonObject plain;
+    plain.insert(QStringLiteral("hash"), QStringLiteral("plain-note"));
+    plain.insert(QStringLiteral("type"), QString::fromLatin1(contentTypeTag(ContentType::Text)));
+    plain.insert(QStringLiteral("text"), QStringLiteral("plain shopping list"));
+    plain.insert(QStringLiteral("timestamp"), 11);
+    plain.insert(QStringLiteral("sensitive"), false);
+    QJsonObject flaggedByUser;
+    flaggedByUser.insert(QStringLiteral("hash"), QStringLiteral("user-flagged"));
+    flaggedByUser.insert(QStringLiteral("type"),
+                         QString::fromLatin1(contentTypeTag(ContentType::Text)));
+    flaggedByUser.insert(QStringLiteral("text"), QStringLiteral("nothing detectable"));
+    flaggedByUser.insert(QStringLiteral("timestamp"), 12);
+    flaggedByUser.insert(QStringLiteral("sensitive"), true);
+    QJsonObject root;
+    root.insert(QStringLiteral("format"), ExportImportManager::exportFormatTag());
+    root.insert(QStringLiteral("version"), ExportImportManager::exportFormatVersion());
+    QJsonArray entries;
+    entries.append(secret);
+    entries.append(plain);
+    entries.append(flaggedByUser);
+    root.insert(QStringLiteral("entries"), entries);
+    const QString path = m_dir.filePath(QStringLiteral("reflag.json"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(QJsonDocument(root).toJson());
+    file.close();
+
+    const auto result = m_io->importFromFile(path, ExportImportManager::ImportMode::Merge);
+    QVERIFY2(result.ok, qPrintable(result.error));
+    QCOMPARE(result.entriesImported, 3);
+
+    QMap<QString, bool> byText;
+    for (const ClipboardRecord &row : m_storage->fetchAll(FilterSpec{})) {
+        ClipboardRecord full;
+        QVERIFY(m_storage->fetchFull(row.id, &full));
+        byText.insert(full.textData, full.sensitive);
+    }
+    QCOMPARE(byText.value(QStringLiteral("password=Kx9ReflagMe!"), false), true);
+    QCOMPARE(byText.value(QStringLiteral("plain shopping list"), true), false);
+    QCOMPARE(byText.value(QStringLiteral("nothing detectable"), false), true);
+}
+
+void TestExportImport::klipperImportRefusesOversizedFiles()
+{
+    // The Klipper importer materializes every row before the insert loop:
+    // refuse a file above the cap before opening it (sparse file, so the
+    // test costs no disk space).
+    constexpr qint64 kCap = 512LL * 1024 * 1024;
+    const QString path = m_dir.filePath(QStringLiteral("klipper-huge.sqlite"));
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.resize(kCap + 1024 * 1024));
+    }
+    const auto result = m_io->importKlipperHistory(path);
+    QVERIFY(!result.ok);
+    QVERIFY(result.error.contains(QStringLiteral("too large")));
+    QCOMPARE(result.entriesImported, 0);
+    QCOMPARE(m_storage->stats().entryCount, qint64(0));
 }
 
 void TestExportImport::importInnerWriteFailureRollsBackWholeBatchAndOverwrite()

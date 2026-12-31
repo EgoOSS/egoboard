@@ -2356,7 +2356,12 @@ ExportImportManager::importFromFile(const QString &path, ImportMode mode,
             ? qint64(record.blobData.size())
             : record.textData.toUtf8().size();
         record.pinned = object.value(QStringLiteral("pinned")).toBool(false);
-        record.sensitive = object.value(QStringLiteral("sensitive")).toBool(false);
+        // Local-trust re-flag like the Klipper/CopyQ importers: a secret
+        // un-flagged in a hand-edited (or detector-less) export must not
+        // become eligible for non-sensitive exports here. Imported flags are
+        // kept (OR), never cleared.
+        record.sensitive = object.value(QStringLiteral("sensitive")).toBool(false)
+            || SensitiveDataDetector::isSensitive(record.textData);
         record.useCount = qBound(0, object.value(QStringLiteral("useCount")).toInt(), 1000000000);
         record.sourceApp = object.value(QStringLiteral("sourceApp")).toString().left(256);
         record.sourceWindow = object.value(QStringLiteral("sourceWindow")).toString().left(512);
@@ -2733,6 +2738,16 @@ ExportImportManager::importKlipperHistory(const QString &databasePath, std::atom
     static std::atomic_int connectionCounter{0};
     const QString connectionName =
         QStringLiteral("egoboard-klipper-%1").arg(connectionCounter.fetch_add(1));
+    // Size cap like the CopyQ/JSON importers: every row is materialized into
+    // a QString before the insert loop, so a multi-gigabyte file would
+    // allocate a multiple of its size on the GUI thread before the first
+    // progress callback fires.
+    constexpr qint64 kMaxKlipperFileBytes = 512LL * 1024 * 1024;
+    if (QFileInfo(databasePath).size() > kMaxKlipperFileBytes) {
+        result.error = tr("%1 is too large to import (max %2).")
+                           .arg(databasePath, QLocale().formattedDataSize(kMaxKlipperFileBytes));
+        return result;
+    }
     QVector<ClipboardRecord> records;
     {
         QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
