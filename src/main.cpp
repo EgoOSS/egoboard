@@ -131,10 +131,14 @@ static bool prepareScratchDir(const QString &dirPath, const char *label)
     // scratch dir is only safe once the directory that actually exists is our
     // own non-symlink directory.
     const QFileInfo created(dirPath);
-    if (created.isSymLink() || created.ownerId() != uint(::getuid())) {
+    const QFile::Permissions createdPerms = created.permissions();
+    if (created.isSymLink() || created.ownerId() != uint(::getuid())
+        || (createdPerms & (QFile::WriteGroup | QFile::WriteOther
+                            | QFile::ReadGroup | QFile::ReadOther
+                            | QFile::ExeGroup | QFile::ExeOther))) {
         QTextStream(stderr)
-            << QStringLiteral("%1 scratch folder %2 is a symlink or not owned by this "
-                              "user; refusing.\n")
+            << QStringLiteral("%1 scratch folder %2 is a symlink, not owned by this "
+                              "user, or still group/other accessible; refusing.\n")
                    .arg(label, dirPath);
         return false;
     }
